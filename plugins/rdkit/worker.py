@@ -849,10 +849,15 @@ def smiles_of(mol):
 # for one (it said "Unrecognized hybridization" for Pd, and with no terms for
 # its bonds pushed it 8 to 25 A away or crashed). So what Meno sends to hold
 # (`holds`: lib/chem/metalHolds - a metal's bonds' lengths, how far apart its
-# ligands are kept, its eta rings, which metals are square planar, the
-# stand-ins it allows) is made RDKit's bounds and UFF's restraints here, and a
-# metal typed for UFF as a geometry UFF has for it; where UFF has none,
-# nothing is optimised, and the chip says so.
+# ligands are kept, its eta rings, which metals are square planar, which of a
+# metal's donors are across from each other, the stand-ins it allows) is made
+# RDKit's bounds and UFF's restraints here, and a metal typed for UFF as a
+# geometry UFF has for it; where UFF has none, nothing is optimised, and the
+# chip says so. Which donors are across is set as RDKit's own square-planar or
+# octahedral configuration of the metal (`arranged`), as a centre's is set
+# from Meno's configuration: so that the arrangement given is the one
+# embedded, and held so (`planar_angles`). Which of what was made keep it is
+# Meno's to judge.
 
 
 def holds_of(m):
@@ -881,6 +886,8 @@ def holds_of(m):
         "bridges": [(int(b["metals"][0]), int(b["halogen"]), int(b["metals"][1])) for b in h.get("bridges") or []],
         "bridge_slack": float(h.get("bridgeSlack", 0)),
         "stand_in": {s["el"]: s["as"] for s in h.get("standIn") or []},
+        # (which donors are across from each other at a metal whose arrangement is given; none from a Meno that sends none)
+        "across": {int(x["metal"]): [pair(p, q) for p, q in x["pairs"]] for x in h.get("across") or []},
     }
 
 
@@ -898,6 +905,60 @@ def with_hydrides(mol, holds):
 def bond_length(holds, i, j):
     """The length Meno gives a metal's bond between atoms `i` and `j` (A), or None."""
     return (holds or {}).get("length", {}).get((min(i, j), max(i, j)))
+
+
+#: Which of four or six neighbours - in the order of the atom's bonds - lie across from each other, for each of RDKit's
+#: permutations of a square-planar (`@SP1`-`@SP3`) and an octahedral (`@OH1`-`@OH30`) centre, as the OpenSMILES
+#: specification defines them: the four round a square in the shape U (first across third, second across fourth),
+#: Z (first across fourth) or 4 (first across second); of six, the first across the one named, the other four round
+#: the square between them in that shape. Each pairing of six is two permutations, mirror images of each other.
+SQUARE_SHAPES = {"U": lambda r: [(r[0], r[2]), (r[1], r[3])], "Z": lambda r: [(r[0], r[3]), (r[1], r[2])], "4": lambda r: [(r[0], r[1]), (r[2], r[3])]}
+SQUARE_PLANAR = {1: "U", 2: "4", 3: "Z"}
+OCTAHEDRAL = {
+    1: (5, "U"), 2: (5, "U"), 3: (4, "U"), 16: (4, "U"), 6: (3, "U"), 18: (3, "U"), 19: (2, "U"), 24: (2, "U"), 25: (1, "U"), 30: (1, "U"),
+    4: (5, "Z"), 14: (5, "Z"), 5: (4, "Z"), 15: (4, "Z"), 7: (3, "Z"), 17: (3, "Z"), 20: (2, "Z"), 23: (2, "Z"), 26: (1, "Z"), 29: (1, "Z"),
+    10: (5, "4"), 8: (5, "4"), 11: (4, "4"), 9: (4, "4"), 13: (3, "4"), 12: (3, "4"), 22: (2, "4"), 21: (2, "4"), 28: (1, "4"), 27: (1, "4"),
+}
+
+
+def across_in(n, permutation):
+    """The neighbours across from each other at a centre of `n` neighbours (four or six) given RDKit's `permutation`
+    (SQUARE_PLANAR, OCTAHEDRAL), by their places in its bonds' order: a set of pairs, each lower first."""
+    if n == 4:
+        pairs = SQUARE_SHAPES[SQUARE_PLANAR[permutation]]([0, 1, 2, 3])
+    else:
+        partner, shape = OCTAHEDRAL[permutation]
+        pairs = [(0, partner)] + SQUARE_SHAPES[shape]([k for k in range(1, 6) if k != partner])
+    return frozenset((min(p, q), max(p, q)) for p, q in pairs)
+
+
+def arranged(mol, holds):
+    """`mol` with each metal whose donors across Meno gives (`holds` `across`) set as RDKit's own square-planar or
+    octahedral centre with those donors across: the permutation whose pairs are the ones given - of six, the first of
+    the two mirror images that give them, which ETKDG embeds alike: it sets a centre of either by the distances
+    between its neighbours alone. A metal whose bonds are not the donors given - four or six, each in one pair - is
+    left as it is."""
+    given = (holds or {}).get("across") or {}
+    if not given:
+        return mol
+    out = Chem.Mol(mol)
+    for metal, pairs in given.items():
+        if metal >= out.GetNumAtoms():
+            continue
+        atom = out.GetAtomWithIdx(metal)
+        order = [b.GetOtherAtomIdx(metal) for b in atom.GetBonds()]
+        if len(order) not in (4, 6) or sorted(order) != sorted(i for p in pairs for i in p):
+            continue
+        place = {a: k for k, a in enumerate(order)}
+        want = frozenset((min(place[p], place[q]), max(place[p], place[q])) for p, q in pairs)
+        table = SQUARE_PLANAR if len(order) == 4 else OCTAHEDRAL
+        found = [n for n in table if across_in(len(order), n) == want]
+        if not found:
+            continue
+        atom.SetChiralTag(Chem.ChiralType.CHI_SQUAREPLANAR if len(order) == 4 else Chem.ChiralType.CHI_OCTAHEDRAL)
+        atom.SetUnsignedProp("_chiralPermutation", found[0])
+    return out
+
 
 
 #: UFF's geometries for a metal, in the digit its atom types use, and the
@@ -978,8 +1039,16 @@ def metal_bounds(mol, holds):
     for m in sorted((m.GetIdx() for m in metals), reverse=True):
         for n in [n.GetIdx() for n in apart.GetAtomWithIdx(m).GetNeighbors()]:
             apart.RemoveBond(m, n)
+    # (the bounds RDKit gives the molecule as drawn: a metal `arranged` set square planar or octahedral has its donors'
+    #  distances set at RDKit's lengths, which its bonds at Meno's lengths cannot reach - its form is set again below,
+    #  at Meno's, from RDKit's bounds for it, `shaped`)
+    plain = Chem.Mol(mol)
+    shaped = [a.GetIdx() for a in plain.GetAtoms() if a.GetChiralTag() in (Chem.ChiralType.CHI_SQUAREPLANAR, Chem.ChiralType.CHI_OCTAHEDRAL)]
+    for i in shaped:
+        plain.GetAtomWithIdx(i).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
     try:
-        bm = rdDistGeom.GetMoleculeBoundsMatrix(mol)
+        bm = rdDistGeom.GetMoleculeBoundsMatrix(plain)
+        own = rdDistGeom.GetMoleculeBoundsMatrix(mol) if shaped else None
     except RuntimeError:
         # (RDKit's own bounds can fail for a ring closed only through metals - two metals bridged by
         # two halides: then those of the molecule without its metals' bonds, which the rest sets)
@@ -987,6 +1056,7 @@ def metal_bounds(mol, holds):
         free.UpdatePropertyCache(strict=False)
         Chem.GetSymmSSSR(free)
         bm = rdDistGeom.GetMoleculeBoundsMatrix(free)
+        own = None
 
     def put(i, j, low, high):
         i, j = min(i, j), max(i, j)
@@ -1015,6 +1085,24 @@ def metal_bounds(mol, holds):
             low = math.sqrt(dj * dj + dk * dk - 2 * dj * dk * cos)
             lo, hi = min(j, k), max(j, k)
             put(j, k, max(bm[hi][lo], low), max(dj + dk + 2 * slack, low))
+        # (a metal set square planar or octahedral with the donors across Meno gives (`arranged`): its form as RDKit sets
+        #  it - two donors across at 180 degrees, the rest at 90, each within RDKit's own margin - at Meno's lengths, within
+        #  their slack; two donors of one ligand, whose own bonds set how far apart they are - a chelate's bite - are left
+        #  to them)
+        if own is not None and i in shaped:
+            across = set(holds.get("across", {}).get(i, []))
+            ligand = {a: f for f, atoms in enumerate(Chem.GetMolFrags(apart.GetMol(), sanitizeFrags=False)) for a in atoms}
+            donors = sorted(length)
+            for x, j in enumerate(donors):
+                for k in donors[x + 1:]:
+                    if ligand.get(j) == ligand.get(k):
+                        continue
+                    margin = (own[j][k] - own[k][j]) / 2
+                    if (j, k) in across:
+                        low, high = length[j] + length[k] - 2 * slack, length[j] + length[k] + 2 * slack
+                    else:
+                        low, high = math.hypot(length[j] - slack, length[k] - slack), math.hypot(length[j] + slack, length[k] + slack)
+                    put(j, k, max(bm[k][j], low - margin), max(high + margin, bm[k][j]))
     # an eta system over its metal: each of its atoms at its eta length, its star anywhere (set at its
     # centre after), the atoms on it let come near the metal, and other ligands' donors kept off it
     n = mol.GetNumAtoms()
@@ -1048,11 +1136,12 @@ def metal_bounds(mol, holds):
 
 def planar_angles(mol, cid, holds):
     """The angles to hold at each square-planar metal with four bonds, in one
-    conformer, as Meno holds them: its two trans pairs those of its ligands
-    that are furthest apart there as embedded (`trans`), the rest `cis` -
-    so that cis and trans isomers both come out of a search, as embedding
-    left them. A metal UFF types square planar whose four Meno says lie
-    tetrahedral (d10) is held so by nothing. [(i, metal, j, (low, high))]"""
+    conformer, as Meno holds them: its two trans pairs those Meno gives as
+    across (`across`) - else those of its ligands that are furthest apart
+    there as embedded, so that cis and trans isomers both come out of a
+    search where the drawing gives neither - held `trans`, the rest `cis`.
+    A metal UFF types square planar whose four Meno says lie tetrahedral
+    (d10) is held so by nothing. [(i, metal, j, (low, high))]"""
     pos = mol.GetConformer(cid).GetPositions()
     held = []
     for atom in mol.GetAtoms():
@@ -1069,7 +1158,9 @@ def planar_angles(mol, cid, holds):
             return math.degrees(math.acos(max(-1.0, min(1.0, cos))))
 
         pairings = [((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2))]
-        trans = max(pairings, key=lambda pr: sum(angle(nb[a], nb[b]) for a, b in pr))
+        given = {(min(p, q), max(p, q)) for p, q in holds.get("across", {}).get(c, [])}
+        named = [pr for pr in pairings if {(min(nb[a], nb[b]), max(nb[a], nb[b])) for a, b in pr} == given]
+        trans = named[0] if named else max(pairings, key=lambda pr: sum(angle(nb[a], nb[b]) for a, b in pr))
         for x in range(4):
             for y in range(x + 1, 4):
                 held.append((nb[x], c, nb[y], holds["trans"] if (x, y) in trans else holds["cis"]))
@@ -1389,7 +1480,8 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
     if not count:
         raise ValueError("How many conformers to try was not given.")
     eta = holds["eta"] if holds else []
-    mol = Chem.AddHs(mol)
+    # (each metal whose donors across Meno gives set so, as RDKit's own configuration of it: `arranged`)
+    mol = Chem.AddHs(arranged(mol, holds))
     holds = with_hydrides(mol, holds)
     refused_without_mmff(mol, field, fallback)
     params = rdDistGeom.ETKDGv3()

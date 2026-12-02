@@ -480,6 +480,101 @@ class Metals(unittest.TestCase):
 
 
 @unittest.skipUnless(Chem, "RDKit is not installed here")
+class DonorsAcross(unittest.TestCase):
+    """Which of a metal's donors are across from each other, where Meno gives them (`holds` `across`), is set as RDKit's
+    own square-planar or octahedral configuration of the metal and held so: the arrangement given is the one made, and
+    which of what was made keep it is Meno's to judge. Holds without them - from a Meno that sends none - are as before."""
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+
+        spec = importlib.util.spec_from_file_location("plugin_rdkit", WORKER)
+        cls.worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.worker)
+        cls.known = json.loads(METAL_HOLDS.read_text())
+
+    def complex_of(self, metal, donors):
+        """The structure of METAL_HOLDS whose `metal` has the donors `donors` (their elements, sorted), with its holds:
+        (molblock, holds, the metal's index, its donors by element)."""
+        for c in self.known:
+            mol = Chem.MolFromMolBlock(c["molblock"], sanitize=False, removeHs=False)
+            for a in mol.GetAtoms():
+                near = sorted((n.GetSymbol(), n.GetIdx()) for n in a.GetNeighbors())
+                if a.GetSymbol() == metal and [el for el, _ in near] == donors:
+                    by = {}
+                    for el, i in near:
+                        by.setdefault(el, []).append(i)
+                    return c["molblock"], c["holds"], a.GetIdx(), by
+        self.fail(f"{METAL_HOLDS.name} has no {metal} with {donors}")
+
+    def angles(self, entry, metal, i, j):
+        """The angle i-metal-j in each conformer of `entry` (degrees)."""
+        out = []
+        for f in entry["frames"]:
+            u = [f[3 * i + k] - f[3 * metal + k] for k in range(3)]
+            v = [f[3 * j + k] - f[3 * metal + k] for k in range(3)]
+            cos = sum(p * q for p, q in zip(u, v)) / math.sqrt(sum(p * p for p in u) * sum(q * q for q in v))
+            out.append(math.degrees(math.acos(max(-1.0, min(1.0, cos)))))
+        return out
+
+    def made(self, molblock, holds, metal, pairs, count):
+        given = {**holds, "across": [{"metal": metal, "pairs": pairs}]} if pairs else holds
+        return self.worker.op_conformers({"molblock": molblock, "holds": given, "count": count})["isomers"][0]
+
+    def test_reads_each_permutation_s_pairs_as_the_opensmiles_specification_draws_them(self):
+        # (of four: U, 4 and Z; of six: the first across the sixth in the shape U, across the second in the shape U)
+        self.assertEqual(self.worker.across_in(4, 1), {(0, 2), (1, 3)})
+        self.assertEqual(self.worker.across_in(4, 2), {(0, 1), (2, 3)})
+        self.assertEqual(self.worker.across_in(4, 3), {(0, 3), (1, 2)})
+        self.assertEqual(self.worker.across_in(6, 1), {(0, 5), (1, 3), (2, 4)})
+        self.assertEqual(self.worker.across_in(6, 25), {(0, 1), (2, 4), (3, 5)})
+        # (each of the fifteen pairings of six twice - mirror images - and each of the three of four once)
+        pairings = [self.worker.across_in(6, n) for n in range(1, 31)]
+        self.assertEqual(len(set(pairings)), 15)
+        self.assertTrue(all(pairings.count(p) == 2 for p in pairings))
+        self.assertEqual(len({self.worker.across_in(4, n) for n in (1, 2, 3)}), 3)
+
+    def test_reads_the_donors_across_from_the_holds_and_none_from_holds_that_give_none(self):
+        molblock, holds, pt, by = self.complex_of("Pt", ["Cl", "Cl", "N", "N"])
+        (c1, c2), (n1, n2) = by["Cl"], by["N"]
+        given = self.worker.holds_of({"holds": {**holds, "across": [{"metal": pt, "pairs": [[c2, c1], [n1, n2]]}]}})
+        self.assertEqual(given["across"], {pt: [(min(c1, c2), max(c1, c2)), (min(n1, n2), max(n1, n2))]})
+        self.assertEqual(self.worker.holds_of({"holds": holds})["across"], {})
+        mol = self.worker.read(molblock)
+        self.assertEqual(self.worker.arranged(mol, self.worker.holds_of({"holds": holds})).GetAtomWithIdx(pt).GetChiralTag(), Chem.ChiralType.CHI_UNSPECIFIED)
+        self.assertEqual(self.worker.arranged(mol, given).GetAtomWithIdx(pt).GetChiralTag(), Chem.ChiralType.CHI_SQUAREPLANAR)
+        # (a pairing that names a donor the metal has not: left as it is)
+        wrong = self.worker.holds_of({"holds": {**holds, "across": [{"metal": pt, "pairs": [[c1, c2], [n1, pt]]}]}})
+        self.assertEqual(self.worker.arranged(mol, wrong).GetAtomWithIdx(pt).GetChiralTag(), Chem.ChiralType.CHI_UNSPECIFIED)
+
+    def test_makes_a_square_planar_ma2b2_trans_or_cis_as_given(self):
+        molblock, holds, pt, by = self.complex_of("Pt", ["Cl", "Cl", "N", "N"])
+        (c1, c2), (n1, n2) = by["Cl"], by["N"]
+        trans = self.made(molblock, holds, pt, [[c1, c2], [n1, n2]], 12)
+        self.assertTrue(all(a > 150 for a in self.angles(trans, pt, c1, c2)), self.angles(trans, pt, c1, c2))
+        cis = self.made(molblock, holds, pt, [[c1, n1], [c2, n2]], 12)
+        self.assertTrue(all(a < 120 for a in self.angles(cis, pt, c1, c2)), self.angles(cis, pt, c1, c2))
+        # (embedded with its bonds at Meno's lengths still: the form set at them, not at RDKit's, whose distances between
+        #  donors those bonds could not reach - the bounds would not agree, and none of Meno's would be held)
+        for pairs in ([[c1, c2], [n1, n2]], [[c1, n1], [c2, n2]]):
+            given = self.worker.holds_of({"holds": {**holds, "across": [{"metal": pt, "pairs": pairs}]}})
+            mol = Chem.AddHs(self.worker.arranged(self.worker.read(molblock), given))
+            bm = self.worker.metal_bounds(mol, given)
+            self.assertIsNotNone(bm)
+            self.assertAlmostEqual(bm[max(pt, c1)][min(pt, c1)], 2.22 - holds["slack"], places=3)
+
+    def test_makes_an_octahedral_ma4b2_trans_or_cis_as_given_mostly_and_meno_judges_the_rest(self):
+        molblock, holds, os_, by = self.complex_of("Os", ["Cl", "Cl", "Cl", "Cl", "P", "P"])
+        (c1, c2, c3, c4), (p1, p2) = by["Cl"], by["P"]
+        # (which Cl lies across which, of four alike: one pairing of the many that are this compound)
+        trans = self.angles(self.made(molblock, holds, os_, [[p1, p2], [c1, c2], [c3, c4]], 10), os_, p1, p2)
+        self.assertGreaterEqual(sum(a > 135 for a in trans), 8, trans)
+        cis = self.angles(self.made(molblock, holds, os_, [[p1, c1], [p2, c2], [c3, c4]], 10), os_, p1, p2)
+        self.assertGreaterEqual(sum(a < 120 for a in cis), 8, cis)
+
+
+@unittest.skipUnless(Chem, "RDKit is not installed here")
 class RingChairs(unittest.TestCase):
     """A ring's two chairs are both conformers of it: pruning while embedding, on coordinates no force field had
     touched yet, kept whichever chair came first and threw the other away."""
