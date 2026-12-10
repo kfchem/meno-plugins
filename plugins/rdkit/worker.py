@@ -247,11 +247,13 @@ def sanitized(mol):
     raise ValueError(f"cannot make sense of the structure ({problem})")
 
 
-def read(molblock, sanitize=True):
+def read(molblock, sanitize=True, axes=None):
     """A molecule from a MOL block, kept as drawn: no hydrogens removed, and
     none taken by a coordination bond (`acceptors_as_drawn`); one to a full
     group-13 acceptor held in its dipolar form (`dipolar_adducts`), whether
-    sanitised or not, so that every op reads an adduct the same way."""
+    sanitised or not, so that every op reads an adduct the same way.
+    Sanitised, its stereo is read from its wedges, its axes those Meno
+    gives and no others (`axes_given`)."""
     mol = Chem.MolFromMolBlock(molblock, sanitize=False, removeHs=False)
     if mol is None:
         raise ValueError("This structure could not be read.")
@@ -261,6 +263,46 @@ def read(molblock, sanitize=True):
         sanitized(mol)
         Chem.AssignChiralTypesFromBondDirs(mol)
         Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
+        axes_given(mol, axes)
+    return mol
+
+
+#: RDKit's two configurations of a single bond about which its ends are held turned (an atropisomer's).
+ATROPISOMERS = (Chem.BondStereo.STEREOATROPCW, Chem.BondStereo.STEREOATROPCCW)
+
+
+def axes_given(mol, axes):
+    """`mol` holding the axes Meno gives (lib/chem/perception/stereo/
+    configuration `ConfiguredAxis`, sent as a request's `axes`) and no
+    other: which single bonds are axes, and how each turns, is Meno's, read
+    from the drawing's wedges. Every axis read from the block is let go -
+    a wedge at an N of three bonds that is no stereocentre can be read as
+    one of the bond beside it, a carbamate's N-C(=O) - and each axis given
+    whose two atoms are bonded (a biaryl's) is made RDKit's, its sense
+    Meno's; an allene's, its ends not bonded, is not one RDKit holds, and
+    Meno keeps among what is made those that have it. Meno's sense is the
+    sign of the torsion refs[0]-atoms[0]-atoms[1]-refs[1]; RDKit's
+    STEREOATROPCW is the one whose torsion from each end's lowest-numbered
+    other neighbour to the other's is positive, whichever end the bond
+    begins at (measured on RDKit 2026.03.6, and held by
+    tests/test_plugin_rdkit.py): the sense is turned once for each ref that
+    is not its end's lowest-numbered."""
+    for b in mol.GetBonds():
+        if b.GetStereo() in ATROPISOMERS:
+            b.SetStereo(Chem.BondStereo.STEREONONE)
+    for x in axes or []:
+        ends, refs = [int(a) for a in x["atoms"]], [int(r) for r in x["refs"]]
+        bond = mol.GetBondBetweenAtoms(*ends)
+        if bond is None:
+            continue
+        sense = int(x["sense"])
+        for end, other, ref in ((ends[0], ends[1], refs[0]), (ends[1], ends[0], refs[1])):
+            others = [n for n in neighbours_of(mol.GetAtomWithIdx(end)) if n != other]
+            if ref not in others:
+                raise ValueError(f"atom {ref} is not bonded to atom {end}, an end of the axis {ends[0]}-{ends[1]}")
+            if ref != min(others):
+                sense = -sense
+        bond.SetStereo(Chem.BondStereo.STEREOATROPCW if sense > 0 else Chem.BondStereo.STEREOATROPCCW)
     return mol
 
 
@@ -533,11 +575,12 @@ STATES = {
 }
 
 
-def stereo_read(blocks):
+def stereo_read(blocks, axes=None):
     """A structure drawn, its parts read as one (`drawing_of_parts`) and
-    sanitised, its stereo assigned from its wedges - or what kept it from
-    being: None where it cannot be read at all, else RDKit's sanitisation
-    problem by name."""
+    sanitised, its stereo assigned from its wedges, its axes those Meno
+    gives and no others (`axes_given`) - or what kept it from being: None
+    where it cannot be read at all, else RDKit's sanitisation problem by
+    name."""
     mol = drawing_of_parts(blocks)
     if mol is None:
         return None, None
@@ -546,6 +589,7 @@ def stereo_read(blocks):
         return None, str(problem).split(".")[-1]
     Chem.AssignChiralTypesFromBondDirs(mol)
     Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
+    axes_given(mol, axes)
     return mol, None
 
 
@@ -733,10 +777,11 @@ def op_stereoisomers(m):
     and double bonds), its SMILES and, with `drawings`, itself as a drawing
     (`drawing_block`) with its whole configuration beside it
     (`configuration_written`) - or why it cannot be one; and `free` where none was
-    made: none can be made in 3D with its stereo held."""
+    made: none can be made in 3D with its stereo held. The axes held in 3D
+    are those Meno gives (`axes`), and no others (`axes_given`)."""
     started = time.monotonic()
     deadline = started + m["withinMs"] / 1000 if m.get("withinMs") else None
-    mol, problem = stereo_read(blocks_of(m))
+    mol, problem = stereo_read(blocks_of(m), m.get("axes"))
     if mol is None:
         raise ValueError(f"cannot make sense of the structure ({problem})" if problem else "This structure could not be read.")
     mol = configured(mol, m.get("configured"))
@@ -1536,8 +1581,11 @@ def op_conformers(m):
     openStereo) - or, none named, of the structure as drawn. Each goes back
     with the CIP label of every stereocentre and double bond (`cip`), atom
     by atom and bond by bond, and its SMILES. Each is every conformer RDKit
-    made, in the order it embedded them (`conformers`), each made itself."""
-    drawn = read(m["molblock"])
+    made, in the order it embedded them (`conformers`), each made itself.
+    Its axes held as Meno gives them (`axes`: those it reads from the
+    drawing's wedges), and no others (`axes_given`): none given - by a
+    Meno that sends none - and none is held."""
+    drawn = read(m["molblock"], axes=m.get("axes"))
     holds = holds_of(m)
     as_ligand_anions(drawn, holds)
     made, cache = [], {}

@@ -1514,6 +1514,122 @@ class StereoRequests(unittest.TestCase):
         self.assertEqual(len(self.worker.op_conformers({**held(block), "count": 2})["isomers"]), 1)
 
 
+def drawn(atoms, bonds):
+    """A structure drawn flat as Meno writes one, a V2000 MOL block: `atoms` (element, x, y), `bonds` (atom, atom,
+    order, and a wedge - 1 a wedge, 6 hashes - narrow at its first atom), atoms numbered from 0."""
+    lines = ["", "  hand-drawn", "", f"{len(atoms):3d}{len(bonds):3d}  0  0  0  0  0  0  0  0999 V2000"]
+    lines += [f"{x:10.4f}{y:10.4f}{0:10.4f} {el:<3} 0  0  0  0  0  0  0  0  0  0  0  0" for el, x, y in atoms]
+    lines += [f"{a + 1:3d}{b + 1:3d}{order:3d}{(rest or [0])[0]:3d}" for a, b, order, *rest in bonds]
+    return "\n".join(lines + ["M  END"])
+
+
+def biaryl(wedge):
+    """6,6'-Dichloro-2,2'-dimethylbiphenyl drawn flat, its biaryl bond C1-C1' (atoms 0 and 6) across the page, each
+    ring's C2 (1 and 7, each with its methyl) above it and C6 (5 and 11, each with its Cl) below: wedged (1) or hashed
+    (6) from C1 to C2. Wedged, C2 stands out of the page and the other ring in it, so that the torsion C2-C1-C1'-C2'
+    is negative (hand-derived: with C2 at (-0.5, 0.75, 0.43), that from (1.5, 0.87, 0) is -30 degrees) - the axis Meno
+    reads of it: atoms 0 and 6, refs 1 and 7, sense -1. The same drawing as Meno's own tests have (its
+    chem/testdata/axesDrawn `biarylWedged`)."""
+    atoms = [("C", 0, 0), ("C", -0.5, 0.866), ("C", -1.5, 0.866), ("C", -2, 0), ("C", -1.5, -0.866), ("C", -0.5, -0.866)]
+    atoms += [("C", 1, 0), ("C", 1.5, 0.866), ("C", 2.5, 0.866), ("C", 3, 0), ("C", 2.5, -0.866), ("C", 1.5, -0.866)]
+    atoms += [("C", 0, 1.732), ("Cl", 0, -1.732), ("C", 1, 1.732), ("Cl", 1, -1.732)]
+    bonds = [(0, 1, 1, wedge), (1, 2, 2), (2, 3, 1), (3, 4, 2), (4, 5, 1), (5, 0, 2)]
+    bonds += [(6, 7, 1), (7, 8, 2), (8, 9, 1), (9, 10, 2), (10, 11, 1), (11, 6, 2), (0, 6, 1)]
+    bonds += [(1, 12, 1), (5, 13, 1), (7, 14, 1), (11, 15, 1)]
+    return drawn(atoms, bonds)
+
+
+#: Methyl N-(2-hydroxypropyl)-N-methylcarbamate drawn flat, wedged from its N (atom 4) to its CH2 (atom 3) - an N of
+#: three bonds that is no stereocentre, read by RDKit as stating an axis of the N-C(=O) bond beside it (atoms 4 and
+#: 6) - and its CH(OH) (atom 1) left open.
+CARBAMATE_WEDGED_AT_N = drawn(
+    [("C", 0, 0), ("C", 0.866, 0.5), ("O", 0.866, 1.5), ("C", 1.732, 0), ("N", 2.598, 0.5), ("C", 2.598, 1.5), ("C", 3.464, 0), ("O", 3.464, -1), ("O", 4.33, 0.5), ("C", 5.196, 0)],
+    [(0, 1, 1), (1, 2, 1), (1, 3, 1), (4, 3, 1, 1), (4, 5, 1), (4, 6, 1), (6, 7, 2), (6, 8, 1), (8, 9, 1)],
+)
+
+
+@unittest.skipUnless(Chem, "RDKit is not installed here")
+class AxesGiven(unittest.TestCase):
+    """The axes held in 3D are those Meno gives beside the structure (`axes`, by the block's atom numbers, each turned
+    as Meno reads it from the drawing's wedges) and no others (`axes_given`): every axis read from the block's wedges
+    is let go, so that a wedge Meno reads as stating none - at an N of three bonds that is no stereocentre - holds
+    none, and a Meno that sends none has none held. Meno's say which way each turns: RDKit's tag for it is set from
+    them, whichever neighbours Meno names."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("plugin_rdkit", WORKER)
+        cls.worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.worker)
+
+    def axes_of(self, mol):
+        return [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds() if b.GetStereo() in self.worker.ATROPISOMERS]
+
+    def torsions(self, iso, a, b, c, d):
+        """Each frame's torsion a-b-c-d, in degrees, the frames made of the structure's atoms in the block's order."""
+        from rdkit.Chem import rdMolTransforms
+        from rdkit.Geometry import Point3D
+
+        out = []
+        for f in iso["frames"]:
+            mol = Chem.RWMol()
+            for _ in iso["atoms"]:
+                mol.AddAtom(Chem.Atom(6))
+            conf = Chem.Conformer(len(iso["atoms"]))
+            for i in range(len(iso["atoms"])):
+                conf.SetAtomPosition(i, Point3D(*f[3 * i : 3 * i + 3]))
+            mol.AddConformer(conf)
+            out.append(rdMolTransforms.GetDihedralDeg(mol.GetConformer(), a, b, c, d))
+        return out
+
+    def test_an_axis_the_wedges_state_to_rdkit_alone_is_let_go_and_the_structure_made(self):
+        self.assertEqual(self.axes_of(Chem.MolFromMolBlock(CARBAMATE_WEDGED_AT_N)), [(4, 6)])
+        self.assertEqual(self.axes_of(self.worker.read(CARBAMATE_WEDGED_AT_N)), [])
+        none = {"centres": [], "doubles": []}
+        got = self.worker.op_conformers({"molblock": CARBAMATE_WEDGED_AT_N, "isomers": [none], "count": 10, "options": {"threads": 1}})
+        self.assertEqual(len(got["isomers"][0]["frames"]), 10)
+        # (its stereoisomers, made in 3D: both of its centre left open)
+        made = self.worker.op_stereoisomers({"molblock": CARBAMATE_WEDGED_AT_N, "open": {"atoms": [1], "bonds": []}, "notEnumerated": [], "most": 8, "inThreeD": True})
+        self.assertEqual((len(made["isomers"]), made["free"]), (2, False))
+
+    def test_none_given_none_is_held(self):
+        # (a Meno that sends none: its drawn biaryl made either way, Meno choosing among them by their sense)
+        self.assertEqual(self.axes_of(Chem.MolFromMolBlock(biaryl(1))), [(0, 6)])
+        self.assertEqual(self.axes_of(self.worker.read(biaryl(1))), [])
+        self.assertEqual(self.axes_of(self.worker.read(biaryl(1), axes=[])), [])
+
+    def test_an_axis_given_is_held_turned_as_meno_says_whichever_neighbours_it_names(self):
+        # (one configuration, named from either end and by either neighbour at each: the other neighbour turns it over)
+        same = [
+            {"atoms": [0, 6], "refs": [1, 7], "sense": -1},
+            {"atoms": [6, 0], "refs": [7, 1], "sense": -1},
+            {"atoms": [0, 6], "refs": [5, 7], "sense": 1},
+            {"atoms": [0, 6], "refs": [1, 11], "sense": 1},
+            {"atoms": [6, 0], "refs": [11, 5], "sense": -1},
+        ]
+        none = {"centres": [], "doubles": []}
+        # (each as listed, the torsion C2-C1-C1'-C2' negative; each turned over, positive)
+        for over, sense in ((1, -1), (-1, 1)):
+            for axis in same:
+                given = {**axis, "sense": axis["sense"] * over}
+                # (the wedge drawn the other way round from what Meno says: Meno's held)
+                for block in (biaryl(1), biaryl(6)):
+                    got = self.worker.op_conformers({"molblock": block, "isomers": [none], "axes": [given], "count": 4, "options": {"threads": 1}})
+                    torsions = self.torsions(got["isomers"][0], 1, 0, 6, 7)
+                    self.assertEqual(len(torsions), 4)
+                    self.assertTrue(all(t * sense > 0 for t in torsions), (given, torsions))
+
+    def test_an_allenes_axis_is_not_held_and_a_neighbour_not_on_its_end_is_refused(self):
+        from rdkit.Chem import AllChem
+
+        allene = Chem.MolFromSmiles("CC=C=CC")
+        AllChem.Compute2DCoords(allene)
+        block = Chem.MolToMolBlock(allene)
+        self.assertEqual(self.axes_of(self.worker.read(block, axes=[{"atoms": [1, 3], "refs": [0, 4], "sense": 1}])), [])
+        with self.assertRaisesRegex(ValueError, "atom 2 is not bonded to atom 0"):
+            self.worker.read(biaryl(1), axes=[{"atoms": [0, 6], "refs": [2, 7], "sense": 1}])
+
+
 @unittest.skipUnless(Chem, "RDKit is not installed here")
 class StructureSteps(unittest.TestCase):
     """Steps on structures drawn (`op_run`), and the facts *Check structures* decides on: each structure kept as
