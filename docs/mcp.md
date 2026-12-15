@@ -39,8 +39,6 @@ two other quoted parts are its arguments, in that order, without their
 quotes. The program's own documentation says where this setting is. It
 is done once, not for each session.
 
-<!-- A table of programs, each named as an example, with the setting that registers the command in each, may go here. -->
-
 Programs start the command in one of two ways, and both work:
 
 - A program that opens one connection per chat starts it for each of its
