@@ -1,0 +1,12 @@
+{
+  "id": "mcp",
+  "name": "Sessions outside Meno",
+  "version": "0.1.0",
+  "description": "Lets a session of a program on this computer, outside Meno, work in one conversation on the page, joined to it by a code the person gives it there. The plugin itself reaches nothing beyond this computer; what the session reads there, its program may send on.",
+  "licence": "Apache-2.0",
+  "homepage": "https://github.com/kfchem/meno-plugins/blob/main/docs/mcp.md",
+  "environment": "uv",
+  "roles": [
+    {"role": "outside-entrance"}
+  ]
+}
