@@ -21,9 +21,14 @@ jobs:
                    tests/test_plugin_orca.py tests/test_reader_orca.py tests/test_plugin_xtb.py tests/test_reader_xtb.py \
                    tests/test_plugin_crest.py tests/test_plugin_blender.py tests/test_plugin_blender_presets.py \
                    tests/test_plugin_nci.py tests/test_plugin_pictures.py tests/test_plugin_reinvent.py \
-                   tests/test_plugin_crem.py tests/test_charge_multiplicity.py; do
+                   tests/test_plugin_crem.py tests/test_charge_multiplicity.py tests/test_plugin_mcp.py; do
             python3 -m unittest "$t"
           done
+      # (the bridge for a session outside Meno refuses a place another user made: the runner may make a file another
+      # user's - the system's own - with sudo, which this test alone asks)
+      - run: python3 -m unittest tests.test_plugin_mcp.AnotherUser
+        env:
+          MENO_ANOTHER_USER: required
 
   locked:
     # The tests that need a plugin's packages, each in an environment installed from its lock.
