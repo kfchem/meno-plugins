@@ -1,13 +1,16 @@
 """Meno's bridge for a session outside Meno (plugins/mcp/bridge.py), run as Meno starts it - copied alone, with the tools
 written beside it - between a scripted client on its standard input and output and a scripted Meno on a local socket in a
-place made for each test: what it tells the client, the lines it sends Meno, field for field and byte for byte where it
-matters, how it keeps its one connection, and what it never does. Python alone; nothing here reaches Meno.
+place made for each test, or on Windows on a named pipe made for each test: what it tells the client, the lines it sends
+Meno, field for field and byte for byte where it matters, how it keeps its one connection, and what it never does.
+Python alone; nothing here reaches Meno.
 
 The codes, keys, tools, greeting and Meno's answers are MADE UP here, in the shapes Meno's backend gives (Meno's
 docs/CONVERSATIONS.md, *The outside entrance, as built*); the sentences Meno's backend says itself are written as it
 says them."""
 
 import ast
+import functools
+import io
 import json
 import os
 import pathlib
@@ -21,12 +24,14 @@ import tempfile
 import threading
 import time
 import unittest
+import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins/mcp"
 BRIDGE = PLUGIN / "bridge.py"
 LONGEST = 1 << 20
 WAIT = 10
+WINDOWS = sys.platform == "win32"
 
 # (made up: two live codes, the conversation each is for, the key its join gives, what it reaches)
 CODE_A, CODE_B = "K7Q2-M9XD", "M3XD-7HQ2"
@@ -38,7 +43,6 @@ SECRETS = (CODE_A, CODE_B, KEY_A, KEY_B, "7H2Q", "R4TB", "K7Q2", "M3XD")
 NOT_JOINED = 'This session is not joined to a conversation in Meno. Ask the person to press "Join a session" on one and give you its code, then call join.'
 NOT_THIS_CHAT = 'This chat is not the one joined here. If you are, give the key join gave this session, as "key".'
 NOT_GOOD = "That code is not good. Ask the person for the code now shown on the conversation."
-NOT_YET = "A program outside Meno cannot connect on Windows yet"
 # (the bridge's)
 NOT_WAITING = 'Meno is not waiting for a session. In Meno, press "Join a session" on a conversation and give me the new code.'
 NOT_PRIVATE = "Meno's place on this computer is not private: {}. Nothing was sent."
@@ -79,6 +83,183 @@ def place(test):
     return base, root
 
 
+if WINDOWS:
+    import ctypes
+    from ctypes import wintypes
+
+    class OVERLAPPED(ctypes.Structure):
+        _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t), ("Offset", wintypes.DWORD), ("OffsetHigh", wintypes.DWORD),
+                    ("hEvent", wintypes.HANDLE)]
+
+    class SECURITY_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", ctypes.c_void_p), ("bInheritHandle", wintypes.BOOL)]
+
+    def api(library, name, result, *args):
+        f = getattr(ctypes.WinDLL(library, use_last_error=True), name)
+        f.restype, f.argtypes = result, args
+        return f
+
+    _H, _D, _B, _P, _S = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL, ctypes.c_void_p, wintypes.LPCWSTR
+    _O, _N = ctypes.POINTER(OVERLAPPED), ctypes.POINTER(wintypes.DWORD)
+    CreateNamedPipeW = api("kernel32", "CreateNamedPipeW", _H, _S, _D, _D, _D, _D, _D, _D, _P)
+    ConnectNamedPipe = api("kernel32", "ConnectNamedPipe", _B, _H, _O)
+    CreateFileW = api("kernel32", "CreateFileW", _H, _S, _D, _D, _P, _D, _D, _H)
+    CreateEventW = api("kernel32", "CreateEventW", _H, _P, _B, _B, _S)
+    WaitForSingleObject = api("kernel32", "WaitForSingleObject", _D, _H, _D)
+    GetOverlappedResult = api("kernel32", "GetOverlappedResult", _B, _H, _O, _N, _B)
+    CancelIoEx = api("kernel32", "CancelIoEx", _B, _H, _O)
+    ReadFile = api("kernel32", "ReadFile", _B, _H, _P, _D, _N, _O)
+    WriteFile = api("kernel32", "WriteFile", _B, _H, _P, _D, _N, _O)
+    CloseHandle = api("kernel32", "CloseHandle", _B, _H)
+    LocalFree = api("kernel32", "LocalFree", _P, _P)
+    Descriptor = api("advapi32", "ConvertStringSecurityDescriptorToSecurityDescriptorW", _B, _S, _D, ctypes.POINTER(_P), _N)
+    INVALID = ctypes.c_void_p(-1).value
+    PIPE_ACCESS_DUPLEX, FILE_FLAG_OVERLAPPED, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_REJECT_REMOTE_CLIENTS = 0x3, 0x40000000, 0x80000, 0x8
+    ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_PIPE_NOT_CONNECTED, ERROR_PIPE_CONNECTED, ERROR_IO_PENDING, ERROR_INVALID_OWNER = 5, 109, 233, 535, 997, 1307
+
+    @functools.cache
+    def me():
+        """The user this test runs as, by their identifier, as the system says."""
+        out = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, check=True).stdout
+        return out.strip().split(",")[-1].strip('"')
+
+    def menos(user):
+        """The security descriptor Meno makes its pipe with, for `user` (Meno's docs/CONVERSATIONS.md, *The outside
+        entrance, as built*): theirs, refusing anyone across a network, open to them alone."""
+        return f"O:{user}D:P(D;;FA;;;NU)(A;;FA;;;{user})"
+
+    def pipe(name, descriptor, first=True):
+        """An instance of pipe `name` made - with `descriptor`, or Windows' own where it is None - remote clients
+        refused, read and written as bytes, each operation on its own: its handle."""
+        attributes = None
+        if descriptor is not None:
+            d = ctypes.c_void_p()
+            if not Descriptor(descriptor, 1, ctypes.byref(d), None):
+                raise ctypes.WinError(ctypes.get_last_error())
+            attributes = SECURITY_ATTRIBUTES(ctypes.sizeof(SECURITY_ATTRIBUTES), d, False)
+        try:
+            h = CreateNamedPipeW(name, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | (FILE_FLAG_FIRST_PIPE_INSTANCE if first else 0), PIPE_REJECT_REMOTE_CLIENTS,
+                                 255, 65536, 65536, 0, ctypes.byref(attributes) if attributes else None)
+            if h == INVALID:
+                raise ctypes.WinError(ctypes.get_last_error())
+            return h
+        finally:
+            if attributes:
+                LocalFree(attributes.lpSecurityDescriptor)
+
+    class PipeEnd:
+        """A program's connection, the scripted Meno's end (Windows): read and written as a socket is."""
+
+        def __init__(self, h):
+            self.h = h
+            self.lock = threading.Lock()
+            self.closed = False
+
+        def operate(self, operation, room, size):
+            event = CreateEventW(None, True, False, None)
+            under_way = OVERLAPPED(hEvent=event)
+            try:
+                with self.lock:
+                    if self.closed:
+                        raise OSError("closed")
+                    if not operation(self.h, room, size, None, ctypes.byref(under_way)):
+                        error = ctypes.get_last_error()
+                        if error != ERROR_IO_PENDING:
+                            raise ctypes.WinError(error)
+                moved = wintypes.DWORD()
+                if not GetOverlappedResult(self.h, ctypes.byref(under_way), ctypes.byref(moved), True):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                return moved.value
+            finally:
+                CloseHandle(event)
+
+        def sendall(self, data):
+            while data:
+                n = self.operate(WriteFile, ctypes.create_string_buffer(data, len(data)), len(data))
+                if not n:
+                    raise OSError("nothing written")
+                data = data[n:]
+
+        def makefile(self, mode):
+            end = self
+
+            class Raw(io.RawIOBase):
+                def readable(self):
+                    return True
+
+                def readinto(self, b):
+                    room = ctypes.create_string_buffer(len(b))
+                    try:
+                        n = end.operate(ReadFile, room, len(b))
+                    except OSError as e:
+                        if getattr(e, "winerror", None) in (ERROR_BROKEN_PIPE, ERROR_PIPE_NOT_CONNECTED):
+                            return 0
+                        raise
+                    b[:n] = room.raw[:n]
+                    return n
+
+            return io.BufferedReader(Raw())
+
+        def shutdown(self, how):
+            with self.lock:
+                if not self.closed:
+                    CancelIoEx(self.h, None)
+
+        def close(self):
+            with self.lock:
+                if not self.closed:
+                    self.closed = True
+                    CloseHandle(self.h)
+
+    class PipeServer:
+        """Meno's pipe, scripted (Windows): made as Meno makes it, with `descriptor`; an instance always waiting, the next
+        made before the one a program connected to is handed on."""
+
+        def __init__(self, name, descriptor):
+            self.name = name
+            self.descriptor = descriptor
+            # (made as the first instance - as Meno makes it - once the pipe of a Meno closed before is gone: with the
+            # last handle to it, the bridge's among them)
+            end = time.monotonic() + WAIT
+            while True:
+                try:
+                    self.waiting = pipe(name, descriptor)
+                    return
+                except OSError as e:
+                    if e.winerror != ERROR_ACCESS_DENIED or time.monotonic() > end:
+                        raise
+                    time.sleep(0.05)
+
+        def accept(self, stopped):
+            """The next program connected, as its end; None once `stopped()`, the instance waiting closed."""
+            while True:
+                h = self.waiting
+                event = CreateEventW(None, True, False, None)
+                under_way = OVERLAPPED(hEvent=event)
+                try:
+                    connected = ConnectNamedPipe(h, ctypes.byref(under_way))
+                    error = ctypes.get_last_error()
+                    if not connected and error == ERROR_IO_PENDING:
+                        while WaitForSingleObject(event, 50) != 0:
+                            if stopped():
+                                CancelIoEx(h, ctypes.byref(under_way))
+                                GetOverlappedResult(h, ctypes.byref(under_way), ctypes.byref(wintypes.DWORD()), True)
+                                CloseHandle(h)
+                                return None
+                        connected = GetOverlappedResult(h, ctypes.byref(under_way), ctypes.byref(wintypes.DWORD()), True)
+                    else:
+                        connected = connected or error == ERROR_PIPE_CONNECTED
+                finally:
+                    CloseHandle(event)
+                if stopped():
+                    CloseHandle(h)
+                    return None
+                self.waiting = pipe(self.name, self.descriptor, first=False)
+                if connected:
+                    return PipeEnd(h)
+                CloseHandle(h)
+
+
 def until(what, within=WAIT):
     end = time.monotonic() + within
     while time.monotonic() < end:
@@ -94,7 +275,7 @@ class Meno:
     `call`, `joined` and `leave` are heard only with a key of that connection's own, else refused in Meno's words; a call
     is answered with its conversation, its tool and its arguments. `hold`: answers kept back, for the test to give."""
 
-    def __init__(self, test, path, codes=(CODE_A, CODE_B)):
+    def __init__(self, test, path, codes=(CODE_A, CODE_B), descriptor="meno"):
         self.path = path
         self.codes = set(codes)
         self.lock = threading.Lock()
@@ -105,23 +286,33 @@ class Meno:
         self.pad = 0
         self.written = 0
         self.stopped = False
-        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.server.bind(path)
-        os.chmod(path, 0o600)
-        self.server.listen(8)
-        self.server.settimeout(0.05)
-        threading.Thread(target=self.accept, daemon=True).start()
+        if WINDOWS:
+            # (on Windows, a pipe: made as Meno makes it, unless the test gives another descriptor - or None, Windows' own)
+            self.server = PipeServer(path, menos(me()) if descriptor == "meno" else descriptor)
+        else:
+            self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.server.bind(path)
+            os.chmod(path, 0o600)
+            self.server.listen(8)
+            self.server.settimeout(0.05)
+        self.thread = threading.Thread(target=self.accept, daemon=True)
+        self.thread.start()
         test.addCleanup(self.close)
 
     def accept(self):
         while not self.stopped:
-            try:
-                sock, _ = self.server.accept()
-            except socket.timeout:
-                continue
-            except OSError:
-                return
-            sock.settimeout(None)
+            if WINDOWS:
+                sock = self.server.accept(lambda: self.stopped)
+                if sock is None:
+                    return
+            else:
+                try:
+                    sock, _ = self.server.accept()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    return
+                sock.settimeout(None)
             c = {"sock": sock, "lines": [], "sizes": [], "pairs": {}, "closed": False}
             with self.lock:
                 self.connections.append(c)
@@ -207,9 +398,12 @@ class Meno:
             s.close()
 
     def close(self):
-        """Meno gone: every connection closed, the socket taken away."""
+        """Meno gone: every connection closed, the socket taken away (on Windows, the pipe gone with its last instance)."""
         self.stopped = True
         self.drop()
+        if WINDOWS:
+            self.thread.join(WAIT)
+            return
         self.server.close()
         try:
             os.unlink(self.path)
@@ -321,6 +515,10 @@ def refused(test, result, words):
 
 class Bridge(unittest.TestCase):
     def setUp(self):
+        if WINDOWS:
+            # (on Windows, Meno's place is its pipe: the bridge is given its name)
+            self.root = self.socket = f"\\\\.\\pipe\\meno-entrance-test-{uuid.uuid4().hex}"
+            return
         self.base, self.root = place(self)
         self.socket = os.path.join(self.root, "socket")
 
@@ -338,7 +536,8 @@ class Bridge(unittest.TestCase):
 
     # 1
     def test_01_with_no_meno_it_greets_and_lists_the_tools_written_beside_it_as_written(self):
-        shutil.rmtree(self.root)
+        if not WINDOWS:
+            shutil.rmtree(self.root)
         s = Session(self, self.root)
         for asked, given in (("2025-11-25", "2025-11-25"), ("2025-06-18", "2025-06-18"), ("2024-11-05", "2024-11-05"), ("2099-01-01", "2025-11-25")):
             r = s.initialize(version=asked)
@@ -375,8 +574,10 @@ class Bridge(unittest.TestCase):
     def test_03_join_with_nothing_listening_says_meno_is_not_waiting(self):
         s = Session(self, self.root)
         s.initialize()
-        # (no socket in the place)
+        # (no socket in the place; on Windows, no pipe)
         refused(self, s.call("join", {"code": CODE_A}), NOT_WAITING)
+        if WINDOWS:
+            return
         # (a socket Meno left, nothing listening on it)
         stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         stale.bind(self.socket)
@@ -397,7 +598,12 @@ class Bridge(unittest.TestCase):
         s.initialize()
         r = s.call("join", {"code": CODE_A})
         self.assertEqual(r, {"content": [{"type": "text", "text": f"Joined with the code {CODE_A} to conversation A (made up). This session's key is {KEY_A}."}], "isError": False})
-        self.assertEqual(meno.lines(), [
+        lines = meno.lines()
+        if WINDOWS:
+            # (the folder as Windows says it: perhaps in its short form, the same folder)
+            self.assertTrue(os.path.samefile(lines[0]["folder"], cwd), lines[0])
+            lines[0]["folder"] = os.path.realpath(cwd)
+        self.assertEqual(lines, [
             {"op": "hello", "v": 1, "client": "Example Client", "folder": os.path.realpath(cwd)},
             {"op": "join", "n": 1, "code": CODE_A},
         ])
@@ -545,7 +751,8 @@ class Bridge(unittest.TestCase):
 
     # 12
     def test_12_the_client_gone_the_bridge_closes_its_connection_and_ends_at_once(self):
-        for how in ("input closed", "SIGINT", "SIGTERM"):
+        # (on Windows, a signal sent to another program ends it from outside: its input closed alone)
+        for how in ("input closed",) + (() if WINDOWS else ("SIGINT", "SIGTERM")):
             with self.subTest(how):
                 meno = Meno(self, self.socket)
                 s = Session(self, self.root)
@@ -563,6 +770,7 @@ class Bridge(unittest.TestCase):
                 meno.close()
 
     # 13
+    @unittest.skipIf(WINDOWS, "a folder and its socket: macOS and Linux (WindowsPipe: Windows)")
     def test_13_a_place_not_as_meno_makes_it_is_refused_before_anything_is_sent(self):
         meno = self.meno()
         s = Session(self, self.root)
@@ -639,14 +847,90 @@ class Bridge(unittest.TestCase):
         for i, rid in enumerate(sent):
             self.assertTrue(text(s.answer(rid)["result"]).startswith(f'conversation A: read {{"id": "structure:{i}"}} xxx'))
 
-    # (Windows, until Meno listens there)
-    def test_with_no_local_sockets_join_says_meno_s_own_sentence_and_tries_nothing(self):
-        meno = self.meno()
-        s = Session(self, self.root, before="import socket\ndel socket.AF_UNIX")
-        s.initialize()
-        refused(self, s.call("join", {"code": CODE_A}), NOT_YET)
-        refused(self, s.call("read", {"key": KEY_A}), NOT_JOINED)
+
+@unittest.skipUnless(WINDOWS, "Meno's named pipe: Windows")
+class WindowsPipe(unittest.TestCase):
+    """The bridge on Windows: Meno's pipe found by the name it is given, and refused - nothing sent - where it is not as
+    Meno makes it."""
+
+    def setUp(self):
+        self.name = f"\\\\.\\pipe\\meno-entrance-test-{uuid.uuid4().hex}"
+        self.me = me()
+
+    def meno(self, descriptor):
+        try:
+            return Meno(self, self.name, descriptor=descriptor)
+        except OSError as e:
+            # (an owner the test's user may not give: in CI it may)
+            if e.winerror == ERROR_INVALID_OWNER and not os.environ.get("CI"):
+                self.skipTest("this user may not make a pipe another's")
+            raise
+
+    def test_the_pipe_s_name_is_read_however_a_shell_s_quoting_left_it(self):
+        meno = self.meno(menos(self.me))
+        forms = (self.name, self.name.replace("\\", "\\\\"), self.name.replace("\\", "/"), self.name.replace("pipe", "PIPE"))
+        for i, root in enumerate(forms):
+            with self.subTest(root):
+                s = Session(self, root)
+                s.initialize()
+                refused(self, s.call("join", {"code": "2222-2222"}), NOT_GOOD)
+                self.assertEqual([l["op"] for l in meno.lines()][-2:], ["hello", "join"])
+                self.assertEqual(meno.count(), i + 1)
+
+    def test_a_name_that_is_no_pipe_on_this_computer_is_refused_and_nothing_opened(self):
+        meno = self.meno(menos(self.me))
+        there = tempfile.mkdtemp(prefix="mcp")
+        self.addCleanup(shutil.rmtree, there, True)
+        for root in (self.name.replace("\\\\.\\", "\\\\localhost\\"), self.name.replace("\\\\.\\", "\\\\server\\"), self.name + "\\more",
+                     self.name.replace("pipe", "mailslot"), there):
+            with self.subTest(root):
+                s = Session(self, root)
+                s.initialize()
+                refused(self, s.call("join", {"code": CODE_A}), NOT_PRIVATE.format(root))
         self.assertEqual(meno.count(), 0)
+
+    def test_no_pipe_or_none_free_meno_is_not_waiting(self):
+        s = Session(self, self.name)
+        s.initialize()
+        refused(self, s.call("join", {"code": CODE_A}), NOT_WAITING)
+        # (its one instance taken by another program: waited for a second, then said)
+        h = pipe(self.name, menos(self.me))
+        self.addCleanup(CloseHandle, h)
+        other = CreateFileW(self.name, 0xC0000000, 0, None, 3, 0, None)
+        self.assertNotEqual(other, INVALID)
+        self.addCleanup(CloseHandle, other)
+        began = time.monotonic()
+        refused(self, s.call("join", {"code": CODE_A}), NOT_WAITING)
+        self.assertGreaterEqual(time.monotonic() - began, 0.9)
+
+    def refused_before_a_line(self, descriptor):
+        meno = self.meno(descriptor)
+        s = Session(self, self.name)
+        s.initialize()
+        refused(self, s.call("join", {"code": CODE_A}), NOT_PRIVATE.format(self.name))
+        time.sleep(0.3)
+        self.assertEqual(meno.lines(), [])
+
+    def test_a_pipe_another_owns_is_refused_before_a_line_is_sent(self):
+        self.refused_before_a_line(f"O:BAD:P(A;;FA;;;{self.me})")
+
+    def test_a_pipe_open_to_another_is_refused_before_a_line_is_sent(self):
+        # (open to everyone to read besides; with no access list at all; as Windows makes a pipe where it is given none)
+        for descriptor in (f"O:{self.me}D:P(D;;FA;;;NU)(A;;FA;;;{self.me})(A;;GR;;;WD)", f"O:{self.me}D:NO_ACCESS_CONTROL", ""):
+            with self.subTest(descriptor):
+                self.name = f"\\\\.\\pipe\\meno-entrance-test-{uuid.uuid4().hex}"
+                self.refused_before_a_line(descriptor or None)
+
+    def test_a_pipe_as_meno_makes_it_is_taken(self):
+        # (an entry refusing a user: anyone's; the person's alone given access)
+        for descriptor in (menos(self.me), f"O:{self.me}D:P(A;;FA;;;{self.me})", f"O:{self.me}D:P(D;;FA;;;AN)(A;;FA;;;{self.me})"):
+            with self.subTest(descriptor):
+                self.name = f"\\\\.\\pipe\\meno-entrance-test-{uuid.uuid4().hex}"
+                meno = self.meno(descriptor)
+                s = Session(self, self.name)
+                s.initialize()
+                self.assertFalse(s.call("join", {"code": CODE_A})["isError"])
+                self.assertEqual([l["op"] for l in meno.lines()], ["hello", "join"])
 
 
 @unittest.skipUnless(os.environ.get("MENO_ANOTHER_USER"), "only where the runner lets a file be another user's (CI: MENO_ANOTHER_USER)")
@@ -693,6 +977,18 @@ class Source(unittest.TestCase):
         mode = [a.value for a in opened[0].args[1:2]] + [k.value.value for k in opened[0].keywords if k.arg == "mode"]
         self.assertIn(mode, ([], ["r"], ["rb"]))
         for word in ("fdopen", "write_text", "write_bytes", "mkdir", "makedirs", "remove", "unlink", "rename", "rmdir", "symlink", "chmod", "truncate", "system", "popen", "spawn", "fork", "execv"):
+            self.assertNotIn(word, names, word)
+        # (on Windows, the system's functions it calls: these alone, each named once, by `foreign` alone - one library
+        # loaded there, by name, and no other way to reach one)
+        foreign = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "foreign"]
+        self.assertTrue(all(isinstance(a, ast.Constant) for c in foreign for a in c.args[:2]))
+        self.assertEqual(sorted((c.args[0].value, c.args[1].value) for c in foreign), sorted([
+            ("kernel32", f) for f in ("CreateFileW", "WaitNamedPipeW", "ReadFile", "WriteFile", "GetOverlappedResult", "CancelIoEx", "CreateEventW",
+                                      "CloseHandle", "GetCurrentProcess", "LocalFree")] + [
+            ("advapi32", f) for f in ("OpenProcessToken", "GetTokenInformation", "GetSecurityInfo", "EqualSid", "GetAclInformation", "GetAce")]))
+        self.assertEqual(names.count("WinDLL"), 1)
+        for word in ("CDLL", "cdll", "windll", "oledll", "OleDLL", "PyDLL", "pydll", "LibraryLoader", "LoadLibrary", "CFUNCTYPE", "WINFUNCTYPE", "memmove",
+                     "memset", "string_at"):
             self.assertNotIn(word, names, word)
         # (no name holding a key or a code assigned to an attribute, or at the module's level)
         held = lambda name: "key" in name.lower() or "code" in name.lower()

@@ -1,25 +1,37 @@
 """Meno's bridge for a session outside Meno (docs/mcp.md): the program a client on this computer starts as its
-registered command, `"<python>" -I "<bridge.py>" "<root>"`, `<root>` the folder of Meno's place.
+registered command, `"<python>" -I "<bridge.py>" "<root>"`, `<root>` Meno's place: the folder of its local socket on
+macOS and Linux, the name of its named pipe on Windows.
 
 To the client it speaks the Model Context Protocol (2025-11-25: the stdio transport, and tools) over its standard input
 and output. To Meno it speaks Meno's own lines (Meno's docs/CONVERSATIONS.md, *The outside entrance, as built*) over
-the local socket Meno's backend made in `<root>`. It holds no rights and decides nothing: Meno's backend says which
-conversation a call is for, from the key the call carries. A key given in a call's arguments is moved into that call's
-line, and a code into its `join`; neither is kept past it, in memory or on disk.
+the local socket Meno's backend made in `<root>` - on Windows, over the named pipe `<root>`. It holds no rights and
+decides nothing: Meno's backend says which conversation a call is for, from the key the call carries. A key given in a
+call's arguments is moved into that call's line, and a code into its `join`; neither is kept past it, in memory or on
+disk.
 
 One bridge is one connection to Meno, made at the first `join` and used by every later one: so several chats of the
 client may each be joined to a conversation of their own over it, told apart by their keys. Nothing that would close
 that connection - and with it every chat's join - is ever sent: a call too large for Meno, or one its reader could not
-read, is refused here, nothing sent. Meno's socket is read all the time, on a thread of its own, whatever the client
-is doing; the client is written to from a queue, by another.
+read, is refused here, nothing sent. Meno's socket, or pipe, is read all the time, on a thread of its own, whatever the
+client is doing; the client is written to from a queue, by another.
+
+Before it sends a line it checks the place is as Meno makes it, and says what it checked by what it refuses: the
+folder and its socket each the person's alone, neither a link (`to_socket`); on Windows, a pipe on this computer whose
+owner is the person and whose access list gives access to them alone (`to_pipe`). What it cannot check there, it does
+not claim: that the program holding the pipe is Meno (another program of the person's could make such a pipe; Meno
+makes it first, and Meno's backend reads who each program is), and that remote programs are refused (Meno's backend
+asks the system for that as it makes the pipe; the pipe's name opens it on this computer alone besides).
 
 Meno copies this file alone, with the tools it offers written beside it (`tools.json`), and starts it from there: it
 imports the standard library alone, and nothing that lies beside it. It reads `tools.json` and opens no other file,
-writes none, starts no other program, and makes no socket but the local one."""
+writes none, starts no other program, and makes no socket but the local one; on Windows it opens no pipe but Meno's,
+and calls the system's functions named in `foreign` alone."""
 
 import collections
+import io
 import json
 import os
+import re
 import signal
 import socket
 import stat
@@ -37,8 +49,11 @@ LONGEST = 1 << 20
 DEEPEST = 127
 #: How much of a label it says of itself (`client`, `folder`) Meno keeps, in characters.
 LABEL = 200
-#: Whether the system has local sockets: not on Windows yet.
-LOCAL = hasattr(socket, "AF_UNIX") and sys.platform != "win32"
+#: Whether Meno's place is a named pipe - on Windows - rather than a local socket.
+WINDOWS = sys.platform == "win32"
+#: Meno's pipe's name as the bridge is given it - each `\` perhaps doubled, as a shell's quoting leaves it, or a `/` in
+#: its place - read as `\\.\pipe\<name>`: a pipe on this computer, nothing else.
+PIPE_NAME = re.compile(r"[\\/]{2,}\.[\\/]+pipe[\\/]+([^\\/]+)", re.IGNORECASE)
 
 # (JSON-RPC's errors)
 PARSE = -32700
@@ -48,7 +63,6 @@ BAD_PARAMS = -32602
 
 #: Meno's own words (its backend's), said the same where the bridge answers by itself.
 NOT_JOINED = 'This session is not joined to a conversation in Meno. Ask the person to press "Join a session" on one and give you its code, then call join.'
-NOT_YET = "A program outside Meno cannot connect on Windows yet"
 #: The bridge's own words.
 NOT_WAITING = 'Meno is not waiting for a session. In Meno, press "Join a session" on a conversation and give me the new code.'
 NOT_PRIVATE = "Meno's place on this computer is not private: {}. Nothing was sent."
@@ -268,8 +282,6 @@ class Bridge:
         self.send(rid, n, line, link)
 
     def join(self, rid, args):
-        if not LOCAL:
-            return self.reply(rid, said(NOT_YET))
         n = self.next()
         line = {"op": "join", "n": n}
         if "code" in args:
@@ -292,24 +304,11 @@ class Bridge:
     # (Meno's side)
 
     def connect(self):
-        """A connection to Meno where its place is as Meno makes it - the folder and its socket each the person's alone,
-        neither a link, read without following one - with `hello` sent on it; or the words why not, nothing sent."""
-        path = os.path.join(self.root, "socket")
-        for at, kind in ((self.root, stat.S_ISDIR), (path, stat.S_ISSOCK)):
-            try:
-                st = os.lstat(at)
-            except (FileNotFoundError, NotADirectoryError):
-                return None, NOT_WAITING
-            except OSError:
-                return None, NOT_PRIVATE.format(at)
-            if not kind(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
-                return None, NOT_PRIVATE.format(at)
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        try:
-            sock.connect(path)
-        except OSError:
-            sock.close()
-            return None, NOT_WAITING
+        """A connection to Meno where its place is as Meno makes it (`to_socket`, `to_pipe`), with `hello` sent on it; or
+        the words why not, nothing sent."""
+        sock, why = (to_pipe if WINDOWS else to_socket)(self.root)
+        if why:
+            return None, why
         link = Connection(sock)
         with self.lock:
             self.link = link
@@ -390,6 +389,235 @@ class Bridge:
         os._exit(0)
 
 
+def to_socket(root):
+    """Meno's local socket in folder `root`, connected, where the place is as Meno makes it - the folder and its socket
+    each the person's alone, neither a link, read without following one; or the words why not."""
+    path = os.path.join(root, "socket")
+    for at, kind in ((root, stat.S_ISDIR), (path, stat.S_ISSOCK)):
+        try:
+            st = os.lstat(at)
+        except (FileNotFoundError, NotADirectoryError):
+            return None, NOT_WAITING
+        except OSError:
+            return None, NOT_PRIVATE.format(at)
+        if not kind(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
+            return None, NOT_PRIVATE.format(at)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.connect(path)
+    except OSError:
+        sock.close()
+        return None, NOT_WAITING
+    return sock, None
+
+
+# (Windows: the system's numbers the bridge uses)
+GENERIC_READ, GENERIC_WRITE, OPEN_EXISTING = 0x80000000, 0x40000000, 3
+FILE_FLAG_OVERLAPPED, SECURITY_SQOS_PRESENT, SECURITY_IDENTIFICATION = 0x40000000, 0x100000, 0x10000
+ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED, ERROR_IO_PENDING = 5, 109, 231, 233, 997
+TOKEN_QUERY, TOKEN_USER_CLASS, ACL_SIZE_CLASS = 0x8, 1, 2
+SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, DACL_SECURITY_INFORMATION = 6, 0x1, 0x4
+ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE = 0, 1
+
+if WINDOWS:
+    import ctypes
+    from ctypes import wintypes
+
+    class Overlapped(ctypes.Structure):
+        """An operation under way on a handle opened for them one at a time (overlapped): its event, set as it ends."""
+        _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t), ("Offset", wintypes.DWORD), ("OffsetHigh", wintypes.DWORD),
+                    ("hEvent", wintypes.HANDLE)]
+
+    def foreign(library, name, result, *args):
+        """The system's function `name` in `library`, with the types of its result and its arguments: each function of the
+        system's the bridge calls is named here, once."""
+        f = getattr(ctypes.WinDLL(library, use_last_error=True), name)
+        f.restype, f.argtypes = result, args
+        return f
+
+    class Win:
+        """The system's functions the bridge calls on Windows: to open Meno's pipe, read who owns it and who may open it,
+        and read and write it."""
+
+        def __init__(self):
+            H, D, B, P, S = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL, ctypes.c_void_p, wintypes.LPCWSTR
+            O, N = ctypes.POINTER(Overlapped), ctypes.POINTER(wintypes.DWORD)
+            self.CreateFileW = foreign("kernel32", "CreateFileW", H, S, D, D, P, D, D, H)
+            self.WaitNamedPipeW = foreign("kernel32", "WaitNamedPipeW", B, S, D)
+            self.ReadFile = foreign("kernel32", "ReadFile", B, H, P, D, N, O)
+            self.WriteFile = foreign("kernel32", "WriteFile", B, H, P, D, N, O)
+            self.GetOverlappedResult = foreign("kernel32", "GetOverlappedResult", B, H, O, N, B)
+            self.CancelIoEx = foreign("kernel32", "CancelIoEx", B, H, O)
+            self.CreateEventW = foreign("kernel32", "CreateEventW", H, P, B, B, S)
+            self.CloseHandle = foreign("kernel32", "CloseHandle", B, H)
+            self.GetCurrentProcess = foreign("kernel32", "GetCurrentProcess", H)
+            self.LocalFree = foreign("kernel32", "LocalFree", P, P)
+            self.OpenProcessToken = foreign("advapi32", "OpenProcessToken", B, H, D, ctypes.POINTER(H))
+            self.GetTokenInformation = foreign("advapi32", "GetTokenInformation", B, H, ctypes.c_int, P, D, N)
+            Q = ctypes.POINTER(P)
+            self.GetSecurityInfo = foreign("advapi32", "GetSecurityInfo", D, H, ctypes.c_int, D, Q, Q, Q, Q, Q)
+            self.EqualSid = foreign("advapi32", "EqualSid", B, P, P)
+            self.GetAclInformation = foreign("advapi32", "GetAclInformation", B, P, P, D, ctypes.c_int)
+            self.GetAce = foreign("advapi32", "GetAce", B, P, D, Q)
+
+        def me(self):
+            """The user this bridge runs as, as the system says: their identifier, and the room it lies in; or None."""
+            token = wintypes.HANDLE()
+            if not self.OpenProcessToken(self.GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token)):
+                return None
+            try:
+                size = wintypes.DWORD()
+                self.GetTokenInformation(token, TOKEN_USER_CLASS, None, 0, ctypes.byref(size))
+                room = ctypes.create_string_buffer(size.value)
+                if not size.value or not self.GetTokenInformation(token, TOKEN_USER_CLASS, room, size, ctypes.byref(size)):
+                    return None
+                # (the token's user first: a pointer to their identifier, within the same room)
+                return ctypes.cast(room, ctypes.POINTER(ctypes.c_void_p))[0], room
+            finally:
+                self.CloseHandle(token)
+
+        def private(self, handle):
+            """Whether the pipe open at `handle` is the person's, as the system says of it: owned by the user this bridge
+            runs as, and its access list - there is one - giving access to no one else (an entry refusing access may name
+            anyone; any other kind of entry is not Meno's)."""
+            me = self.me()
+            if me is None:
+                return False
+            owner, dacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+            if self.GetSecurityInfo(handle, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, ctypes.byref(owner), None,
+                                    ctypes.byref(dacl), None, ctypes.byref(descriptor)) != 0:
+                return False
+            try:
+                if not owner.value or not self.EqualSid(owner, me[0]) or not dacl.value:
+                    return False
+                # (how many entries the list holds, and how many bytes they fill, and how many are left)
+                size = (wintypes.DWORD * 3)()
+                if not self.GetAclInformation(dacl, size, ctypes.sizeof(size), ACL_SIZE_CLASS):
+                    return False
+                for i in range(size[0]):
+                    entry = ctypes.c_void_p()
+                    if not self.GetAce(dacl, i, ctypes.byref(entry)):
+                        return False
+                    # (an entry: its kind, a byte, then its flags, its size and its rights; the user after, at 8)
+                    kind = ctypes.cast(entry, ctypes.POINTER(ctypes.c_ubyte))[0]
+                    if kind == ACCESS_DENIED_ACE_TYPE:
+                        continue
+                    if kind != ACCESS_ALLOWED_ACE_TYPE or not self.EqualSid(entry.value + 8, me[0]):
+                        return False
+                return True
+            finally:
+                self.LocalFree(descriptor)
+
+
+class Pipe:
+    """Meno's named pipe, open (Windows): written and read as the bridge writes and reads a socket, each operation on its
+    own - overlapped - so that it is read all the time while it is written. Shut, nothing more is begun on it, and what is
+    under way ends."""
+
+    def __init__(self, win, handle):
+        self.win = win
+        self.handle = handle
+        self.lock = threading.RLock()
+        self.shut = False
+        self.closed = False
+
+    def operate(self, operation, buffer, size):
+        """`operation` - reading or writing - on `size` bytes of `buffer`, waited for: the bytes it moved."""
+        win = self.win
+        event = win.CreateEventW(None, True, False, None)
+        if not event:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            under_way = Overlapped(hEvent=event)
+            with self.lock:
+                if self.shut:
+                    raise OSError("Meno's pipe is shut")
+                if not operation(self.handle, buffer, size, None, ctypes.byref(under_way)):
+                    error = ctypes.get_last_error()
+                    if error != ERROR_IO_PENDING:
+                        raise ctypes.WinError(error)
+            moved = wintypes.DWORD()
+            if not win.GetOverlappedResult(self.handle, ctypes.byref(under_way), ctypes.byref(moved), True):
+                raise ctypes.WinError(ctypes.get_last_error())
+            return moved.value
+        finally:
+            win.CloseHandle(event)
+
+    def sendall(self, data):
+        view = memoryview(data)
+        while view:
+            n = self.operate(self.win.WriteFile, ctypes.create_string_buffer(bytes(view), len(view)), len(view))
+            if not n:
+                raise OSError("nothing written to Meno's pipe")
+            view = view[n:]
+
+    def makefile(self, mode):
+        return io.BufferedReader(PipeReader(self))
+
+    def shutdown(self, how=None):
+        """What is under way on it ended, and nothing more begun."""
+        with self.lock:
+            self.shut = True
+            if not self.closed:
+                self.win.CancelIoEx(self.handle, None)
+
+    def close(self):
+        with self.lock:
+            self.shut = True
+            if not self.closed:
+                self.closed = True
+                self.win.CloseHandle(self.handle)
+
+
+class PipeReader(io.RawIOBase):
+    """Meno's pipe, read: its end - Meno closing it - read as the end of a file."""
+
+    def __init__(self, pipe):
+        super().__init__()
+        self.pipe = pipe
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        room = ctypes.create_string_buffer(len(b))
+        try:
+            n = self.pipe.operate(self.pipe.win.ReadFile, room, len(b))
+        except OSError as e:
+            if getattr(e, "winerror", None) in (ERROR_BROKEN_PIPE, ERROR_PIPE_NOT_CONNECTED):
+                return 0
+            raise
+        b[:n] = room.raw[:n]
+        return n
+
+
+def to_pipe(root):
+    """Meno's named pipe `root` opened (Windows), where it is as Meno makes it: a pipe on this computer, owned by the
+    person, open to them alone (`Win.private`); or the words why not, nothing sent. Waited for a second where every
+    instance of it is taken."""
+    found = PIPE_NAME.fullmatch(root)
+    if not found:
+        return None, NOT_PRIVATE.format(root)
+    name = "\\\\.\\pipe\\" + found.group(1)
+    win = Win()
+    while True:
+        # (as the person's program, and Meno told it may know who that is - identify - and no more)
+        handle = win.CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, None, OPEN_EXISTING,
+                                 FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, None)
+        if handle != ctypes.c_void_p(-1).value:
+            break
+        error = ctypes.get_last_error()
+        if error == ERROR_ACCESS_DENIED:
+            return None, NOT_PRIVATE.format(name)
+        if error != ERROR_PIPE_BUSY or not win.WaitNamedPipeW(name, 1000):
+            return None, NOT_WAITING
+    pipe = Pipe(win, handle)
+    if not win.private(handle):
+        pipe.close()
+        return None, NOT_PRIVATE.format(name)
+    return pipe, None
+
+
 def offered():
     """The tools Meno offers, as it wrote them beside this file (`tools.json`): `{greeting, tools}`, each tool `{name,
     description, inputSchema}`, each name once. None, said on standard error, where it is not so."""
@@ -412,7 +640,7 @@ def offered():
 
 def main():
     if len(sys.argv) != 2:
-        sys.stderr.write("Meno's bridge: started with the folder of Meno's place alone: bridge.py <root>\n")
+        sys.stderr.write("Meno's bridge: started with Meno's place alone - its folder, or on Windows its pipe's name: bridge.py <root>\n")
         return 2
     tools = offered()
     if tools is None:

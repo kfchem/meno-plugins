@@ -103,5 +103,10 @@ press *Join a session* again and give the session the new code.
 - The joins are kept apart inside Meno. It is not a wall between your
   own programs: any program you run as yourself could read your files
   without Meno.
-- macOS and Linux for now. On Windows the session is told that a program
-  outside Meno cannot connect there yet.
+- On Windows, Meno's place is a named pipe. Before the plugin sends
+  anything there it checks what it can: that the pipe is on this
+  computer, that you own it, and that it lets in you alone. It cannot
+  check that the program holding the pipe is Meno - any program you run
+  as yourself could make one - nor that the pipe refuses programs on
+  other computers: Meno asks Windows for both as it makes the pipe, and
+  checks who each program is before it reads a line of it.
