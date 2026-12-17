@@ -163,7 +163,7 @@ class Request(Base):
 
     def test_the_page_is_on_the_manifest_s_host_whatever_the_stand_in_is(self):
         manifest = json.loads((ROOT / "plugins/pubchem/manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["roles"], [{"role": "names", "hosts": [worker.HOST]}])
+        self.assertEqual(manifest["roles"], [{"role": "names", "hosts": [worker.HOST], "accepts": {"characters": ["latin", "greek", "digits"]}}])
         self.assertEqual(worker.BASE_URL, "https://pubchem.ncbi.nlm.nih.gov")
         s = self.stand_in(answer(200, ids(101)), answer(200, table(ASPIRIN)))
         self.assertEqual(self.look(s)["found"][0]["page"], "https://pubchem.ncbi.nlm.nih.gov/compound/101")
