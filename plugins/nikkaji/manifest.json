@@ -1,0 +1,12 @@
+{
+  "id": "nikkaji",
+  "name": "Nikkaji",
+  "version": "0.1.0",
+  "description": "Finds a structure by its Japanese name in Nikkaji, the Japan Chemical Substance Dictionary, at rdfportal.org, for Quick Add: what goes there is the name looked up, when it is chosen to be looked up, and nothing else. Where Nikkaji holds no structure for an entry the name matches, that entry's English name goes to PubChem, at pubchem.ncbi.nlm.nih.gov, and PubChem's structure is given, said to be PubChem's. NBDC NikkajiRDF © Japan Science and Technology Agency licensed under CC Attribution 4.0 International.",
+  "licence": "Apache-2.0",
+  "homepage": "https://rdfportal.github.io/website/dataset/nikkaji",
+  "environment": "uv",
+  "roles": [
+    {"role": "names", "hosts": ["rdfportal.org", "pubchem.ncbi.nlm.nih.gov"], "accepts": {"characters": ["kana", "kanji"], "alongside": ["latin", "greek", "digits"]}}
+  ]
+}
