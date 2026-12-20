@@ -71,8 +71,8 @@ many more there are.
 ## Licence
 
 The structures and names are NikkajiRDF's, given under its licence, which
-asks for attribution alone. The credit, in the plugin's description
-(where Meno lists it), is the one the dataset's archive README asks for:
+asks for attribution alone. The credit, in the plugin's terms
+(which Meno puts to the person before setting it up), is the one the dataset's archive README asks for:
 
 > NBDC NikkajiRDF © Japan Science and Technology Agency licensed under CC
 > Attribution 4.0 International
