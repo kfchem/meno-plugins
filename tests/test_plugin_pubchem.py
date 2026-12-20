@@ -301,7 +301,7 @@ class Lines(Base):
         lines = '{"id": 1, "op": "find_name", "name": "aspirin", "most": 8}\n{"id": 2, "op": "converse"}\nnot json\n'
         done = subprocess.run([sys.executable, "-I", str(WORKER), "--base", s.base], input=lines, capture_output=True, text=True, timeout=30, env=dict(os.environ))
         out = [json.loads(l) for l in done.stdout.splitlines()]
-        self.assertEqual(out[0], {"event": "ready", "version": "0.1.0"})
+        self.assertEqual(out[0], {"event": "ready", "version": "0.1.1"})
         self.assertEqual((out[1]["id"], out[1]["ok"], out[1]["result"]["found"][0]["id"]), (1, True, "CID 101"))
         self.assertEqual(out[2], {"id": 2, "ok": False, "error": "Not something this plugin does: converse"})
         self.assertEqual(out[3], {"ok": False, "error": "Not a request"})

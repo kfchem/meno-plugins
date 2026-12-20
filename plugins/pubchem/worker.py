@@ -10,7 +10,7 @@ One JSON object per line on stdin, one per line back on stdout:
     {"id": 4, "ok": true, "result": {"error": "PubChem could not be reached"}}
     {"id": 4, "ok": false, "error": "..."}
 
-    {"event": "ready", "version": "0.1.0"}
+    {"event": "ready", "version": "0.1.1"}
 
 What goes out is the name looked up, and nothing else: in the body of one
 request (never in its address, which is what logs keep), to
@@ -41,7 +41,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 #: The service's one place, as the plugin's manifest names it. A test alone gives another (`--base`), to a stand-in
 #: server on its own computer; what ships is this.
