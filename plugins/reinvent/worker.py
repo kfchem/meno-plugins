@@ -41,6 +41,7 @@ import importlib.metadata
 import json
 import math
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -64,6 +65,14 @@ VERSION = importlib.metadata.version("reinvent")
 def program():
     """REINVENT 4's command, beside the Python it runs in."""
     return os.path.join(os.path.dirname(sys.executable), "reinvent")
+
+
+def command():
+    """The command that runs REINVENT 4, as a list. On Windows through run_reinvent.py, which puts in place the one
+    standard module REINVENT 4 imports that Windows lacks, in the process that imports it; elsewhere its own command."""
+    if platform.system() == "Windows":
+        return [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_reinvent.py")]
+    return [program()]
 
 
 # (an exception Python raised, as its traceback ends: its kind, then what it says - "FileNotFoundError: ...")
@@ -174,7 +183,7 @@ def sampled(count, seed, folder):
             "unique_molecules = false\n"
         )
     done = subprocess.run(
-        [program(), "-s", str(int(seed)), "-l", log, toml],
+        [*command(), "-s", str(int(seed)), "-l", log, toml],
         cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
     if done.returncode != 0 or not os.path.exists(out):

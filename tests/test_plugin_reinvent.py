@@ -16,9 +16,11 @@ import importlib.util
 import json
 import os
 import pathlib
+import platform
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORKER = ROOT / "plugins/reinvent/worker.py"
@@ -222,6 +224,67 @@ class Failure(unittest.TestCase):
             "sys.exit(1)"
         )
         self.assertEqual(said, "REINVENT 4 stopped: the prior could not be read")
+
+
+LAUNCHER = ROOT / "plugins/reinvent/run_reinvent.py"
+
+
+class WindowsStandIn(unittest.TestCase):
+    """REINVENT 4 imports `resource`, which Windows lacks (reinvent/utils/hw_report.py, line 6): on Windows the process
+    that runs it first gets a stand-in with the real peak memory. Run here with the system said to be Windows; the real
+    reading of Windows' memory is tested only where this runs on Windows."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("plugin_reinvent_run", LAUNCHER)
+        self.run = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.run)
+        self.had = "resource" in sys.modules
+        self.saved = sys.modules.get("resource")
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        if self.had:
+            sys.modules["resource"] = self.saved
+        else:
+            sys.modules.pop("resource", None)
+
+    def test_puts_a_resource_in_place_that_gives_the_peak_memory_as_a_whole_number(self):
+        sys.modules.pop("resource", None)
+        with mock.patch.object(platform, "system", return_value="Windows"):
+            self.assertTrue(self.run.install(peak=lambda: 123456))
+        import resource  # (what hw_report does first)
+
+        usage = resource.getrusage(resource.RUSAGE_SELF)
+        self.assertIsInstance(usage.ru_maxrss, int)
+        self.assertEqual(usage.ru_maxrss, 123456)
+        with self.assertRaises(ValueError):
+            resource.getrusage(-1)
+
+    def test_replaces_nothing_where_the_system_is_not_windows(self):
+        marker = object()
+        sys.modules["resource"] = marker
+        for system in ("Darwin", "Linux"):
+            with mock.patch.object(platform, "system", return_value=system):
+                self.assertFalse(self.run.install(peak=lambda: 1))
+            self.assertIs(sys.modules["resource"], marker)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows' own memory reading")
+    def test_the_real_reading_is_this_processs_peak_in_kib(self):
+        kib = self.run.peak_working_set_kib()
+        self.assertIsInstance(kib, int)
+        self.assertGreater(kib, 1000)  # (Python itself holds more than a MiB)
+        self.assertLess(kib, 64 * 1024 * 1024)
+
+    def test_the_worker_runs_reinvent_through_it_on_windows_only(self):
+        sys.argv = [str(WORKER), "x"]
+        spec = importlib.util.spec_from_file_location("plugin_reinvent_cmd", WORKER)
+        with mock.patch.object(importlib.metadata, "version", lambda name: "0"):
+            worker = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(worker)
+        with mock.patch.object(platform, "system", return_value="Windows"):
+            self.assertEqual(worker.command(), [sys.executable, str(LAUNCHER)])
+        with mock.patch.object(platform, "system", return_value="Darwin"):
+            self.assertEqual(worker.command(), [worker.program()])
 
 
 if __name__ == "__main__":
