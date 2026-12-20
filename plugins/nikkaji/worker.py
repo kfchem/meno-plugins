@@ -10,7 +10,7 @@ One JSON object per line on stdin, one per line back on stdout:
     {"id": 4, "ok": true, "result": {"error": "Nikkaji could not be reached"}}
     {"id": 4, "ok": false, "error": "..."}
 
-    {"event": "ready", "version": "0.1.0"}
+    {"event": "ready", "version": "0.1.1"}
 
 What goes out is the name looked up, and nothing else: in the body of one request (never in its address), to
 rdfportal.org, through Meno's network gate, once the person has allowed it. Where an entry the name matches holds no
@@ -37,7 +37,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 #: The service, in one place: its host, the path of its SPARQL endpoint, and the two graphs of NikkajiRDF the lookup
 #: joins - the core graph, where an entry's number and names hang on its own id, linked by owl:sameAs to its structure,

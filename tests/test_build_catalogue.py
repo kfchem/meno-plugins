@@ -71,7 +71,7 @@ def archive_of(folder: pathlib.Path, manifest: dict) -> None:
 
 def presets(id: str, depends: list) -> dict:
     """A made-up preset plugin, its presets brought through the interface `look`, using `depends`."""
-    return {"id": id, "name": "Made-up looks", "version": "1.0.0", "depends": depends, "presets": {"interface": "look", "looks": []}}
+    return {"id": id, "name": "Made-up looks", "version": "1.0.0", "licence": "Apache-2.0", "depends": depends, "presets": {"interface": "look", "looks": []}}
 
 
 LOOK = {"id": "look", "versions": ">=1.0.0 <2.0.0"}
@@ -115,6 +115,24 @@ class MadeUp(unittest.TestCase):
             done = self.build([], retired=[bad])
             self.assertNotEqual(done.returncode, 0, bad)
             self.assertIn("not an id, a name and why", done.stderr)
+
+    def test_an_entry_meno_s_reader_would_refuse_makes_no_catalogue(self):
+        """Each field Meno's catalogue reader (`entryOf`) bounds: one past its bound would refuse the whole list for everyone."""
+        ok = {"id": "nikk", "name": "Nikk", "version": "0.1.1", "licence": "Apache-2.0", "description": "D" * 300, "terms": "T" * 2000, "cite": "C" * 2000}
+        done = self.build([ok])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        for bad in [{"description": "D" * 301}, {"description": "  "}, {"terms": "T" * 2001}, {"cite": "C" * 2001},                     {"name": "N" * 61}, {"licence": "L" * 201}, {"version": "1.0"}]:
+            done = self.build([{**ok, **bad}])
+            self.assertNotEqual(done.returncode, 0, bad)
+            self.assertIn("Meno would refuse the catalogue", done.stderr)
+
+    def test_a_description_over_the_most_meno_reads_stops_the_catalogue_naming_the_plugin_and_the_length(self):
+        done = self.build([{"id": "nikk", "name": "Nikk", "version": "0.1.0", "licence": "Apache-2.0", "description": "x" * 511}])
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("nikk-0.1.0.tar.gz", done.stderr)
+        self.assertIn("description", done.stderr)
+        self.assertIn("511", done.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

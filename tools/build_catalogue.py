@@ -24,6 +24,38 @@ import re
 import sys
 import tarfile
 
+
+def js_text(v, most):
+    """Meno's `text()` (src/lib/plugins/catalogue.ts): a string that is not blank and is at most `most` UTF-16 units long."""
+    return isinstance(v, str) and v.strip() != "" and len(v.encode("utf-16-le")) // 2 <= most
+
+
+def refused_by_meno(e):
+    """Why Meno's catalogue reader (`entryOf`) would refuse this entry - and with it the whole list - or None. Each check
+    is the reader's own: a field present (even as "") must be as `text()` takes it."""
+    if not isinstance(e.get("id"), str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", e["id"]):
+        return "id not as Meno takes it"
+    if not isinstance(e.get("version"), str) or not re.fullmatch(r"\d{1,6}(\.\d{1,6}){2}", e["version"]):
+        return f"version {e.get('version')!r} is not three numbers"
+    if not js_text(e.get("name"), 60):
+        return "name blank or over 60 characters"
+    if not js_text(e.get("licence"), 200):
+        return "licence blank or over 200 characters"
+    c = e.get("contract")
+    if not isinstance(c, int) or isinstance(c, bool) or c < 1:
+        return "contract is not a whole number above 0"
+    for key, most in (("description", 400), ("terms", 2000), ("cite", 2000)):
+        if e.get(key) is not None and not js_text(e[key], most):
+            return f"{key} is blank or over {most} characters (it is {len(str(e[key]).encode('utf-16-le')) // 2})"
+    if e.get("homepage") is not None and not (isinstance(e["homepage"], str) and re.fullmatch(r"https://[^\s]{1,300}", e["homepage"])):
+        return "homepage is not an https address of 300 characters or fewer with no space"
+    src = e.get("source", {})
+    if not (isinstance(src.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", src["sha256"])) or not isinstance(src.get("bytes"), int) or src["bytes"] < 1:
+        return "source fingerprint or size not as Meno takes them"
+    if not re.fullmatch(r"[0-9a-f]{64}", str(e.get("manifestSha256"))):
+        return "manifest fingerprint not as Meno takes it"
+    return None
+
 args = sys.argv[1:]
 full = None
 if "--full" in args:
@@ -50,7 +82,6 @@ for archive in sorted(folder.glob("*.tar.gz")):
         "id": m["id"],
         "version": m["version"],
         "name": m["name"],
-        "description": m.get("description", ""),
         "licence": m.get("licence", ""),
         "contract": m.get("contract", 1),
         "systems": m.get("systems", []),
@@ -98,9 +129,15 @@ for archive in sorted(folder.glob("*.tar.gz")):
         if len(through) != 1:
             sys.exit(f"{archive.name}: its presets' interface is used through {len(through)} plugins, not one")
         entry["presetsFor"] = through[0]
-    for extra in ("cite", "terms"):
+    # (a description Meno reads as blank would refuse the list: written only where there is one)
+    for extra in ("description", "cite", "terms"):
         if m.get(extra):
             entry[extra] = m[extra]
+    # (an entry Meno's reader refuses would refuse the whole list for everyone: never issued; the manifest's own check
+    #  reads its description to 300, so that is the most here)
+    why = refused_by_meno(entry) or (None if "description" not in m or js_text(m["description"], 300) else "description blank or over 300 characters (the manifest check's most)")
+    if why:
+        sys.exit(f"{archive.name}: Meno would refuse the catalogue - {why}")
     entries.append(entry)
 # (the plugins no longer offered: each by its id, its name and why, in words - none of them also on offer)
 # (another file in its place where CATALOGUE_RETIRED names one: the tests')
