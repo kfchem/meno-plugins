@@ -531,10 +531,12 @@ def options_of(m):
     the options the manifest declares for the role (roleOptions), each as it
     may be; and the draw, where Meno asks in rounds (`draws`): its seed the
     role's, moved on DRAW_STRIDE for each draw - another set of tries for
-    each, the same set for the same; and `threads`, how many threads the
-    embedding and the optimising may use (0, unsaid: every core, as RDKit
-    takes it - the same seed gave the same conformers and energies whichever
-    it was, in the tests `HowManyTried` holds). A number that is none of these is refused
+    each, the same set for the same; whether Meno asks for tries `free` of
+    the rules RDKit's ETKDG v3 holds torsions to (`free_of_rules`; unsaid, as
+    ETKDG v3 makes them); and `threads`, how many threads the embedding and
+    the optimising may use (0, unsaid: every core, as RDKit takes it - the
+    same seed gave the same conformers and energies whichever it was, in the
+    tests `HowManyTried` holds). A number that is none of these is refused
     (`whole_in`)."""
     o = m.get("options") or {}
 
@@ -552,7 +554,28 @@ def options_of(m):
         "iters": number("iters", "Optimisation steps, at most", STEPS, 10, 100000),
         "threads": number("threads", "Threads, at most", THREADS, 0, MOST_THREADS),
         "fallback": o.get("fallback") if o.get("fallback") in FALLBACKS else "UFF",
+        "free": m.get("free") is True,
     }
+
+
+def free_of_rules(params):
+    """An embedding's parameters (ETKDG v3's) without the three of its rules
+    that keep a torsion from standing some way it can: its torsion
+    preferences (`useExpTorsionAnglePrefs`: with them a diene is never
+    gauche), its amides, esters and acids held trans (`forceTransAmides`),
+    and its distances across a bond of a larger ring, which hold an amide in
+    one trans too (`useMacrocycle14config`). What it knows besides - aromatic
+    rings flat, triple bonds straight (`useBasicKnowledge`) - is kept: so it
+    is RDKit's KDG, the amides either way. Which forms are minima, and how
+    high each stands, the force field then says."""
+    params.useExpTorsionAnglePrefs = False
+    params.forceTransAmides = False
+    params.useMacrocycle14config = False
+
+
+def embedding(free):
+    """What conformers are embedded with, by its name: RDKit's KDG where they are asked `free` (free_of_rules)."""
+    return "KDG" if free else "ETKDG v3"
 
 
 def refused_without_mmff(mol, field, fallback):
@@ -1003,8 +1026,9 @@ def eta_apart(holds):
     return out
 
 
-def metal_bounds(mol, holds):
-    """ETKDG's bounds for a molecule with metals, as Meno holds them: each
+def metal_bounds(mol, holds, free=False):
+    """RDKit's bounds for a molecule with metals (`free`: its amides, esters
+    and acids not held trans by them), as Meno holds them: each
     metal's bonds at the lengths it gives, within its `slack`, and the
     ligands its floors name at least their angle apart as seen from their
     metal; each eta system's atoms at their lengths from the metal, its star
@@ -1024,14 +1048,14 @@ def metal_bounds(mol, holds):
         for n in [n.GetIdx() for n in apart.GetAtomWithIdx(m).GetNeighbors()]:
             apart.RemoveBond(m, n)
     try:
-        bm = rdDistGeom.GetMoleculeBoundsMatrix(mol)
+        bm = rdDistGeom.GetMoleculeBoundsMatrix(mol, forceTransAmides=not free)
     except RuntimeError:
         # (RDKit's own bounds can fail for a ring closed only through metals - two metals bridged by
         # two halides: then those of the molecule without its metals' bonds, which the rest sets)
-        free = apart.GetMol()
-        free.UpdatePropertyCache(strict=False)
-        Chem.GetSymmSSSR(free)
-        bm = rdDistGeom.GetMoleculeBoundsMatrix(free)
+        loose = apart.GetMol()
+        loose.UpdatePropertyCache(strict=False)
+        Chem.GetSymmSSSR(loose)
+        bm = rdDistGeom.GetMoleculeBoundsMatrix(loose, forceTransAmides=not free)
 
     def put(i, j, low, high):
         i, j = min(i, j), max(i, j)
@@ -1331,12 +1355,12 @@ def typed_for_uff(mol, holds, sites=None):
     return said
 
 
-def method_of(mol, ids, field, stood_in, metals, holds):
-    """How a structure's conformers were made, in one line: embedding, the
-    force field, and each thing held while it optimised that is no term of
-    the force field's - so that a shape is read as what made it, a starting
-    geometry, not taken for one found."""
-    made = "ETKDG v3 + " + (field or ("UFF" if stood_in else "no force field"))
+def method_of(mol, ids, field, stood_in, metals, holds, embedded):
+    """How a structure's conformers were made, in one line: what they were
+    `embedded` with (`embedding`), the force field, and each thing held while
+    it optimised that is no term of the force field's - so that a shape is
+    read as what made it, a starting geometry, not taken for one found."""
+    made = f"{embedded} + " + (field or ("UFF" if stood_in else "no force field"))
     held = []
     # (a metal's own bonds - not to an eta system's star, which is no atom)
     if any(is_metal(a) and any(x.GetAtomicNum() > 0 for x in a.GetNeighbors()) for a in mol.GetAtoms()):
@@ -1416,8 +1440,9 @@ def conformers_of(iso, how, made):
     return made[smiles]
 
 
-def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(), holds=None, fallback="UFF", threads=THREADS):
-    """A stereoisomer's conformers, embedded (ETKDG) and optimised (MMFF94,
+def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(), holds=None, fallback="UFF", threads=THREADS, free=False):
+    """A stereoisomer's conformers, embedded (ETKDG v3 - or, `free`, without
+    its rules for torsions: `free_of_rules`) and optimised (MMFF94,
     MMFF94s or UFF, as asked - UFF where MMFF has no parameters, or the
     molecule refused before anything is embedded, as `fallback` says) - every one
     RDKit made, as it made it, in the order it embedded them, with their
@@ -1438,6 +1463,8 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
     holds = with_hydrides(mol, holds)
     refused_without_mmff(mol, field, fallback)
     params = rdDistGeom.ETKDGv3()
+    if free:
+        free_of_rules(params)
     params.randomSeed = seed
     # (nothing pruned while embedding: ETKDG's raw coordinates are not yet chairs, and two embeddings that would
     # relax into different chairs can sit close to each other there - one was thrown away before the force
@@ -1445,7 +1472,7 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
     # is given back, as it came out.)
     params.pruneRmsThresh = -1.0
     params.numThreads = threads  # (0: every core)
-    bounds = metal_bounds(mol, holds)
+    bounds = metal_bounds(mol, holds, free)
     # (each distance held, embedded at its value: an acid held at its base is a part of its own, placed there, not
     #  wherever ETKDG lays a part - laid apart, a weak hold never brought them together, pyridine's BH3 17 A off)
     if rows:
@@ -1457,7 +1484,7 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
             raise ValueError("A conformer search holds restraints only where the molecule has no metal: search without them, then minimise with them")
     held = [r for r in rows if r["kind"] == "distance"]
     if held:
-        bounds = held_bounds(mol, held, bounds)
+        bounds = held_bounds(mol, held, bounds, free)
         params.embedFragmentsSeparately = False
     if bounds is not None:
         params.SetBoundsMat(bounds)
@@ -1517,7 +1544,7 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
     # group standing in, eta rings held: not the molecule's, so not given as its energies, but given as the
     # model's, and the model said in the line that says how they were made)
     model = {cid: e for cid, (_, e) in zip(ids, stood)} if stood else None
-    method = method_of(mol, ids, field, stood_in, metals, holds)
+    method = method_of(mol, ids, field, stood_in, metals, holds, embedding(free))
     if stood:
         method += "; modelled: " + ", ".join([f"{stand_in[el]} for {el}" for el in untyped] + (["the \u03b7 rings held"] if eta else []))
     for _, star, atoms in eta:
@@ -1551,7 +1578,7 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
         "method": method,
         # (short rows: the chip says them in a narrow card)
         "how": [
-            {"label": "Embedded", "text": "ETKDG v3" + (", from random coordinates" if randomly else "")},
+            {"label": "Embedded", "text": embedding(free) + (", amides cis or trans" if free else "") + (", from random coordinates" if randomly else "")},
             {"label": "Random seed", "text": f"{seed}"},
             *([{"label": "Optimised", "text": f"{field}, at most {iters} steps" + ((f", to a gradient of {FORCE_TOL:g}" if rows else f" and {iters} more to a gradient of {FORCE_TOL:g}") if field.startswith("MMFF") else "")}] if field else [
                 {"label": "Optimised", "text": f"UFF, at most {iters} steps"
@@ -1814,13 +1841,14 @@ def minimised(mol, rows, field="MMFF94", iters=STEPS, start=None, fallback="UFF"
             "missed": restraints_missed(places, rows)}
 
 
-def held_bounds(mol, held, bounds=None):
-    """A molecule's bounds for embedding (its own, or `bounds`, a metal's
-    already set) with each distance held at its value, upper and lower, and
-    smoothed; or why the distances held cannot all be met together."""
+def held_bounds(mol, held, bounds=None, free=False):
+    """A molecule's bounds for embedding (its own - `free`: its amides, esters
+    and acids not held trans by them - or `bounds`, a metal's already set)
+    with each distance held at its value, upper and lower, and smoothed; or
+    why the distances held cannot all be met together."""
     from rdkit import DistanceGeometry
 
-    bounds = rdDistGeom.GetMoleculeBoundsMatrix(mol) if bounds is None else bounds.copy()
+    bounds = rdDistGeom.GetMoleculeBoundsMatrix(mol, forceTransAmides=not free) if bounds is None else bounds.copy()
     for r in held:
         i, j = sorted(r["atoms"])
         bounds[i][j] = bounds[j][i] = float(r["value"])
@@ -1920,6 +1948,8 @@ def op_prepare(m):
         rows = restraint_rows(entry.get("restraints"), len(entry.get("atoms") or []))
         mol_of(entry, held_apart(entry, rows))  # (one RDKit cannot make sense of, said now - not in its job)
         given = {"atoms": entry["atoms"], "bonds": entry.get("bonds") or [], "options": options, "count": entry.get("count")}
+        if entry.get("free") is True:
+            given["free"] = True
         if entry.get("holds"):
             given["holds"] = entry["holds"]
         if rows:
@@ -1978,13 +2008,15 @@ def op_collect(m):
     if not text:
         raise ValueError("the search wrote no conformers")
     made = json.loads(text)
+    # (what they were embedded with, as the job wrote it: one begun by a version before this wrote none)
+    embedded = made.get("embedded", embedding(False))
     outputs = []
     for entry in m.get("entries") or []:
         outputs.append({
             "schema": 1,
             "program": "RDKit",
             "version": made.get("version"),
-            "method": f"ETKDG v3, {made.get('field', 'MMFF94')}" if made.get("field") != "none" else "ETKDG v3, not optimised",
+            "method": f"{embedded}, " + (made.get("field", "MMFF94") if made.get("field") != "none" else "not optimised"),
             "atoms": [a["el"] for a in made["atoms"]],
             "frames": made["frames"],
             "energies": made.get("energies"),
