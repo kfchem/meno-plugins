@@ -600,8 +600,8 @@ class StructureFacts(unittest.TestCase):
 
 @unittest.skipUnless(Chem, "RDKit is not installed here")
 class FreeOfItsRules(unittest.TestCase):
-    """A search asked `free` leaves out no form that ETKDG v3's own rules for torsions keep from being made: an amide's
-    cis, an ester's E, an acid's anti, a diene's gauche. Known by geometry - the torsion each conformer made has about
+    """A search asked for a share of its tries `free` leaves out no form that ETKDG v3's own rules for torsions keep from
+    being made: an amide's cis, an ester's E, an acid's anti, a diene's gauche. Known by geometry - the torsion each conformer made has about
     the bond, 0 or 180 where the two forms are flat - and by the force field's own minima, worked out here: the
     molecule set at that form by hand and optimised. Not asked, a search is as it was."""
 
@@ -653,24 +653,35 @@ class FreeOfItsRules(unittest.TestCase):
         for smiles, smarts, four, held_at, left_out in self.HELD:
             as_it_was = self.torsions(self.made(smiles, count=60), smarts, four)
             self.assertTrue(all(abs(t - held_at) < 20 for t in as_it_was), (smiles, as_it_was))
-            free = self.made(smiles, count=60, free=True)
+            free = self.made(smiles, count=60, free=1)
             at = self.torsions(free, smarts, four)
             self.assertTrue(all(min(abs(t - held_at), abs(t - left_out)) < 20 for t in at), (smiles, at))
             self.assertGreater(sum(abs(t - held_at) < 20 for t in at), 5, smiles)
             self.assertGreater(sum(abs(t - left_out) < 20 for t in at), 5, smiles)
+            # (of half so many free, half are, after the others - which are those the rules make)
+            half = self.torsions(self.made(smiles, count=60, free=0.5), smarts, four)
+            self.assertEqual((half[:30], half[30:]), (as_it_was[:30], at[:30]))
             # (no geometry is imposed: each form at the energy of the force field's own minimum there - the molecule set at
             #  that torsion by hand, let go and optimised)
             for form in (held_at, left_out):
                 lowest = min(e for e, t in zip(free["energies"], at) if abs(t - form) < 20) * self.worker.KCAL_PER_HARTREE
                 self.assertAlmostEqual(lowest, self.minimum(smiles, smarts, four, form), places=4, msg=f"{smiles} at {form}")
 
-    def minimum(self, smiles, smarts, four, at):
-        """MMFF94's minimum from a molecule set at a torsion by hand, nothing held; in kcal/mol."""
-        from rdkit.Chem import rdForceFieldHelpers, rdMolTransforms
+    @staticmethod
+    def set_at(smiles, smarts, four, at):
+        """A molecule set at a torsion by hand: turned about that bond, no more."""
+        from rdkit.Chem import rdMolTransforms
         mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
         rdDistGeom.EmbedMolecule(mol, randomSeed=1)
         found = mol.GetSubstructMatch(Chem.MolFromSmarts(smarts))
         rdMolTransforms.SetDihedralDeg(mol.GetConformer(), *(found[i] for i in four), float(at))
+        return mol
+
+    @staticmethod
+    def minimum(smiles, smarts, four, at):
+        """MMFF94's minimum from a molecule set at a torsion by hand, nothing held; in kcal/mol."""
+        from rdkit.Chem import rdForceFieldHelpers
+        mol = FreeOfItsRules.set_at(smiles, smarts, four, at)
         ff = rdForceFieldHelpers.MMFFGetMoleculeForceField(mol, rdForceFieldHelpers.MMFFGetMoleculeProperties(mol))
         ff.Minimize(maxIts=5000, forceTol=1e-6, energyTol=1e-12)
         return ff.CalcEnergy()
@@ -679,7 +690,7 @@ class FreeOfItsRules(unittest.TestCase):
         # (its ring torsion C-C(=O)-N-C: held near 180 by the generator's rule for larger rings, near 0 where the ring lies
         #  best - and lower, by the force field's own energies, than any the rule lets it make)
         ring, smarts, four = "O=C1CCCCCCCN1", "[CH2]C(=O)N[CH2]", (0, 1, 3, 4)
-        as_it_was, free = self.made(ring, count=200), self.made(ring, count=200, free=True)
+        as_it_was, free = self.made(ring, count=200), self.made(ring, count=200, free=1)
         self.assertTrue(all(t > 90 for t in self.torsions(as_it_was, smarts, four)))
         at = self.torsions(free, smarts, four)
         self.assertTrue(any(t < 40 for t in at) and any(t > 140 for t in at))
@@ -687,19 +698,40 @@ class FreeOfItsRules(unittest.TestCase):
         self.assertLess(at[lowest], 40)
         self.assertLess(free["energies"][lowest], min(as_it_was["energies"]) - 1e-4)
 
-    def test_unsaid_or_not_true_is_as_it_was(self):
-        self.assertIs(self.worker.options_of({"count": 5})["free"], False)
-        self.assertIs(self.worker.options_of({"count": 5, "free": True})["free"], True)
+    def test_a_lactam_of_nine_keeps_the_forms_its_rules_make_beside_them(self):
+        # (free alone, a ring's trans amide is made in few of its shapes: with half the tries held as before, both are there)
+        ring, smarts, four = "O=C1CCCCCCCN1", "[CH2]C(=O)N[CH2]", (0, 1, 3, 4)
+        ruled, both = self.made(ring, count=100), self.made(ring, count=200, free=0.5)
+        self.assertEqual(both["frames"][:100], ruled["frames"])
+        self.assertTrue(any(t < 40 for t in self.torsions(both, smarts, four)))
+
+    def test_unsaid_or_none_is_as_it_was(self):
+        self.assertEqual(self.worker.options_of({"count": 5})["free"], 0)
         plain = self.made("CC(=O)NC", count=8)
-        self.assertEqual(self.made("CC(=O)NC", count=8, free=False), plain)
+        self.assertEqual(self.made("CC(=O)NC", count=8, free=0), plain)
         # (none of the role's options: Meno sends it beside them)
-        self.assertEqual(self.made("CC(=O)NC", count=8, options={"free": True}), plain)
+        self.assertEqual(self.made("CC(=O)NC", count=8, options={"free": 1}), plain)
         self.assertEqual({r["label"]: r["text"] for r in plain["how"]}["Embedded"], "ETKDG v3")
         self.assertEqual(plain["method"], "ETKDG v3 + MMFF94")
 
+    def test_takes_a_share_from_none_to_all_and_says_it(self):
+        for share, loose, row, method in (
+            (0.5, 2, "ETKDG v3; 50% of the tries KDG, amides cis or trans", "ETKDG v3 and KDG + MMFF94"),
+            (0.29, 1, "ETKDG v3; 29% of the tries KDG, amides cis or trans", "ETKDG v3 and KDG + MMFF94"),
+            (1, 5, "KDG, amides cis or trans", "KDG + MMFF94"),
+        ):
+            iso = self.made("CC(=O)NC", count=5, free=share)
+            self.assertEqual(({r["label"]: r["text"] for r in iso["how"]}["Embedded"], iso["method"]), (row, method))
+            # (as many as the share is of the tries, no more than it; the odd one the rules')
+            self.assertEqual(iso["frames"][: 5 - loose], self.made("CC(=O)NC", count=5)["frames"][: 5 - loose])
+            self.assertEqual(iso["frames"][5 - loose :], self.made("CC(=O)NC", count=5, free=1)["frames"][:loose])
+        for no in (True, "half", -0.1, 1.5, float("nan")):
+            with self.assertRaisesRegex(ValueError, "from 0 to 1"):
+                self.made("CC(=O)NC", count=5, free=no)
+
     def test_is_rdkits_kdg_with_its_amides_let_go_and_says_so(self):
         # (the known answer, RDKit's own: what its rows name, made here from its own KDG)
-        free = self.made("CC(=O)OCC#CC(=O)Nc1ccccc1", count=8, free=True)
+        free = self.made("CC(=O)OCC#CC(=O)Nc1ccccc1", count=8, free=1)
         self.assertEqual({r["label"]: r["text"] for r in free["how"]}["Embedded"], "KDG, amides cis or trans")
         self.assertEqual(free["method"], "KDG + MMFF94")
         mol = Chem.AddHs(self.worker.read(self.worker.op_from_smiles({"smiles": "CC(=O)OCC#CC(=O)Nc1ccccc1"})["molblock"]))
@@ -719,7 +751,7 @@ class FreeOfItsRules(unittest.TestCase):
         #  methyl, as far as they are in either form)
         mol = Chem.AddHs(Chem.MolFromSmiles("CC(=O)NC"))
         rows = self.worker.restraint_rows([{"kind": "distance", "atoms": [1, 4], "value": 2.45, "strength": 100}], mol.GetNumAtoms())
-        for free, both in ((False, False), (True, True)):
+        for free, both in ((0, False), (0.5, True), (1, True)):
             made = self.worker.conformers(mol, count=40, rows=rows, free=free)
             at = [abs(self.torsion(f, 0, 1, 3, 4)) for f in made["frames"]]
             self.assertTrue(any(t > 160 for t in at))
@@ -729,7 +761,7 @@ class FreeOfItsRules(unittest.TestCase):
         # (bounds of its own again, as Meno holds its metal: an ester on a mercury compound, by hand)
         mol = Chem.AddHs(Chem.MolFromSmiles("C[Hg]CC(=O)OC"))
         holds = lambda: self.worker.holds_of({"holds": {"slack": 0.05, "bonds": [{"i": 0, "j": 1, "length": 2.1}, {"i": 1, "j": 2, "length": 2.1}]}})
-        for free, both in ((False, False), (True, True)):
+        for free, both in ((0, False), (0.5, True), (1, True)):
             made = self.worker.conformers(mol, count=40, holds=holds(), free=free)
             at = [abs(self.torsion(f, 2, 3, 5, 6)) for f in made["frames"]]
             self.assertTrue(any(t > 160 for t in at))
@@ -746,10 +778,10 @@ class FreeOfItsRules(unittest.TestCase):
             "bonds": [{"a1": b.GetBeginAtomIdx(), "a2": b.GetEndAtomIdx(), "order": order[b.GetBondType()]} for b in mol.GetBonds()],
             "count": 40,
         }
-        jobs = self.worker.op_prepare({"step": "conformers", "entries": [entry, {**entry, "free": True}], "options": {}})["jobs"]
+        jobs = self.worker.op_prepare({"step": "conformers", "entries": [entry, {**entry, "free": 0.5}], "options": {}})["jobs"]
         # (one not asked so is written as it was)
-        self.assertEqual([json.loads(j["files"][0]["text"]).get("free") for j in jobs], [None, True])
-        for job, method, both in zip(jobs, ("ETKDG v3, MMFF94", "KDG, MMFF94"), (False, True)):
+        self.assertEqual([json.loads(j["files"][0]["text"]).get("free") for j in jobs], [None, 0.5])
+        for job, method, both in zip(jobs, ("ETKDG v3, MMFF94", "ETKDG v3 and KDG, MMFF94"), (False, True)):
             with tempfile.TemporaryDirectory() as here:
                 pathlib.Path(here, "molecule.json").write_text(job["files"][0]["text"], encoding="utf-8")
                 ran = subprocess.run([sys.executable, *job["args"]], cwd=here, capture_output=True, text=True)
@@ -758,6 +790,139 @@ class FreeOfItsRules(unittest.TestCase):
             [out] = self.worker.op_collect({"step": "conformers", "ended": "done", "entries": [entry], "files": {"conformers.json": wrote}})["outputs"]
             self.assertEqual(out["method"], method)
             self.assertEqual(any(abs(self.torsion(f, 0, 1, 3, 4)) < 20 for f in out["frames"]), both)
+
+
+@unittest.skipUnless(Chem, "RDKit is not installed here")
+class StartedFromGeometries(unittest.TestCase):
+    """A search given geometries to start from (`starts`) embeds none: each is optimised as one embedded is, nothing of
+    its shape held, and comes back in its place. Known by geometry and by the force field's own minima, worked out here."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("plugin_rdkit", WORKER)
+        cls.worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.worker)
+
+    def molblock(self, smiles):
+        return self.worker.op_from_smiles({"smiles": smiles})["molblock"]
+
+    def made(self, smiles, starts, **asked):
+        """What the role answers for a molecule started so - its metals held as Meno holds them."""
+        [iso] = self.worker.op_conformers({**held(self.molblock(smiles)), "starts": starts, **asked})["isomers"]
+        return iso
+
+    @staticmethod
+    def places(mol):
+        return mol.GetConformer().GetPositions().flatten().tolist()
+
+    @staticmethod
+    def apart(a, b):
+        """How far two geometries of the same atoms in the same order are apart, laid on each other: the RMSD, in A."""
+        import numpy as np
+        A, B = (np.array(f).reshape(-1, 3) for f in (a, b))
+        A, B = A - A.mean(axis=0), B - B.mean(axis=0)
+        u, _, v = np.linalg.svd(A.T @ B)
+        turn = u @ np.diag([1, 1, np.sign(np.linalg.det(u @ v))]) @ v
+        return float(np.sqrt(((A @ turn - B) ** 2).sum(axis=1).mean()))
+
+    def test_brings_each_form_given_to_its_own_minimum_in_the_order_given(self):
+        for smiles, smarts, four, one, other in FreeOfItsRules.HELD:
+            forms = [other, one, other]
+            iso = self.made(smiles, [self.places(FreeOfItsRules.set_at(smiles, smarts, four, t)) for t in forms])
+            self.assertEqual(len(iso["frames"]), 3)
+            for t, form, e in zip(FreeOfItsRules.torsions(iso, smarts, four), forms, iso["energies"]):
+                self.assertLess(abs(t - form), 20, smiles)
+                self.assertAlmostEqual(e * self.worker.KCAL_PER_HARTREE, FreeOfItsRules.minimum(smiles, smarts, four, form), places=4, msg=f"{smiles} at {form}")
+
+    def test_lets_one_that_is_no_minimum_fall_to_the_one_it_leads_to(self):
+        # (butane a little to each side of eclipsed, 120: gauche from the one, anti from the other - its torsion not held)
+        butane = ("CCCC", "CCCC", (0, 1, 2, 3))
+        iso = self.made("CCCC", [self.places(FreeOfItsRules.set_at(*butane, t)) for t in (105, 135)])
+        gauche, anti = FreeOfItsRules.torsions(iso, "CCCC", (0, 1, 2, 3))
+        self.assertAlmostEqual(gauche, 65, delta=5)
+        self.assertAlmostEqual(anti, 180, delta=2)
+        self.assertLess(iso["energies"][1], iso["energies"][0])
+
+    def test_leaves_what_a_search_found_where_it_was(self):
+        # (the same minimisation as the search's own: a conformer it found, given back, is the same conformer - within Meno's
+        #  0.01 A - at the same energy; one with a metal too, its square of ligands held as the search held it)
+        for smiles in ("COc1ccc(COC(C)C)cc1", "Cl[Pd](Cl)(P(C)(C)C)P(C)(C)C"):
+            [found] = self.worker.op_conformers({**held(self.molblock(smiles)), "count": 10, "options": {"threads": 1}})["isomers"]
+            again = self.made(smiles, found["frames"], options={"threads": 1})
+            self.assertEqual([a["el"] for a in again["atoms"]], [a["el"] for a in found["atoms"]])
+            self.assertEqual(again["bonds"], found["bonds"])
+            self.assertEqual(len(again["frames"]), 10)
+            # (those that reached a minimum: from a crowded start UFF's minimiser stops far above one, and goes on from there)
+            down = [k for k, e in enumerate(found["energies"]) if e - min(found["energies"]) < 20 / self.worker.KCAL_PER_HARTREE]
+            self.assertGreater(len(down), 4)
+            for k in down:
+                self.assertLess(self.apart(again["frames"][k], found["frames"][k]), 0.01, smiles)
+                self.assertAlmostEqual(again["energies"][k], found["energies"][k], places=5)
+
+    def test_says_they_were_given_and_embeds_none(self):
+        from unittest import mock
+        start = self.places(FreeOfItsRules.set_at(*FreeOfItsRules.HELD[0][:3], 0))
+        with mock.patch.object(self.worker.rdDistGeom, "EmbedMultipleConfs", side_effect=AssertionError("embedded")):
+            one = self.made("CC(=O)NC", [start])
+            two = self.made("CC(=O)NC", [start, start], free=0.5, count=400)
+        self.assertEqual((len(one["frames"]), len(two["frames"])), (1, 2))
+        rows = [{r["label"]: r["text"] for r in iso["how"]} for iso in (one, two)]
+        self.assertEqual([r["Started from"] for r in rows], ["the geometry given", "2 geometries given"])
+        self.assertEqual([r["Kept"] for r in rows], ["1 of 1 given", "2 of 2 given"])
+        for r in rows:
+            self.assertNotIn("Embedded", r)
+            self.assertNotIn("Random seed", r)
+        self.assertEqual(one["method"], "geometries given + MMFF94")
+
+    def test_refuses_what_is_no_geometry_of_it_saying_which(self):
+        start = self.places(FreeOfItsRules.set_at(*FreeOfItsRules.HELD[0][:3], 0))
+        for starts, why in (
+            ([], "No geometry to start from"),
+            ("frames", "No geometry to start from"),
+            ([start, start[:-3]], "Geometry 2 .* 12 atoms"),
+            ([start[:15]], "Geometry 1 .* hydrogens and all"),
+            ([start, [None, *start[1:]]], "Geometry 2 .* no number"),
+            ([[float("nan"), *start[1:]]], "Geometry 1 .* no number"),
+            ([[True, *start[1:]]], "Geometry 1 .* no number"),
+            ([start] * (self.worker.MOST_CONFORMERS + 1), "At most 5000"),
+        ):
+            with self.assertRaisesRegex(ValueError, why):
+                self.made("CC(=O)NC", starts)
+        # (those of one stereoisomer: of 2-butanol's two, each asked by itself)
+        block = self.molblock("CCC(C)O")
+        with self.assertRaisesRegex(ValueError, "each stereoisomer by itself"):
+            self.worker.op_conformers({"molblock": block, "starts": [start], "isomers": [{"atoms": [{"at": 2}]}, {"atoms": [{"at": 2}]}]})
+
+    def test_holds_what_the_search_holds(self):
+        # (a distance restrained while each is optimised, as in a search embedded: butane's ends, held apart from anti)
+        mol = FreeOfItsRules.set_at("CCCC", "CCCC", (0, 1, 2, 3), 180)
+        rows = self.worker.restraint_rows([{"kind": "distance", "atoms": [0, 3], "value": 3.2, "strength": 1000}], mol.GetNumAtoms())
+        made = self.worker.conformers(mol, rows=rows, starts=[self.places(mol)])
+        ends = [made["frames"][0][3 * i : 3 * i + 3] for i in (0, 3)]
+        self.assertAlmostEqual(math.dist(*ends), 3.2, delta=0.05)
+
+    def test_a_workflows_search_starts_from_them_too(self):
+        import json, subprocess, sys, tempfile
+        four, smarts = (0, 1, 3, 4), "[CH3]C(=O)N[CH3]"
+        cis, trans = (FreeOfItsRules.set_at("CC(=O)NC", smarts, four, t) for t in (0, 180))
+        order = {Chem.BondType.SINGLE: 1, Chem.BondType.DOUBLE: 2}
+        entry = {
+            "atoms": [{"el": a.GetSymbol(), "x": float(p[0]), "y": float(p[1]), "z": float(p[2])} for a, p in zip(trans.GetAtoms(), trans.GetConformer().GetPositions())],
+            "bonds": [{"a1": b.GetBeginAtomIdx(), "a2": b.GetEndAtomIdx(), "order": order[b.GetBondType()]} for b in trans.GetBonds()],
+            "starts": [self.places(cis), self.places(trans)],
+        }
+        [job] = self.worker.op_prepare({"step": "conformers", "entries": [entry], "options": {}})["jobs"]
+        with tempfile.TemporaryDirectory() as here:
+            pathlib.Path(here, "molecule.json").write_text(job["files"][0]["text"], encoding="utf-8")
+            ran = subprocess.run([sys.executable, *job["args"]], cwd=here, capture_output=True, text=True)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            wrote = pathlib.Path(here, "conformers.json").read_text(encoding="utf-8")
+        [out] = self.worker.op_collect({"step": "conformers", "ended": "done", "entries": [entry], "files": {"conformers.json": wrote}})["outputs"]
+        self.assertEqual(out["method"], "geometries given, MMFF94")
+        at = [abs(FreeOfItsRules.torsion(f, 0, 1, 3, 4)) for f in out["frames"]]
+        self.assertEqual(len(at), 2)
+        self.assertLess(at[0], 20)
+        self.assertGreater(at[1], 160)
 
 
 @unittest.skipUnless(Chem, "RDKit is not installed here")
@@ -886,6 +1051,7 @@ class HowManyTried(unittest.TestCase):
         self.assertIs(role["draws"], True)
         # (and free of its generator's rules for torsions, where Meno asks: FreeOfItsRules)
         self.assertIs(role["free"], True)
+        self.assertIs(role["starts"], True)
         self.assertFalse({"sought", "count"} & {o["id"] for o in role["options"]})
 
     def test_a_workflows_search_tries_the_number_sent_with_each_molecule(self):
@@ -1018,6 +1184,35 @@ class SecondPassInProcesses(unittest.TestCase):
                 made = self.worker.conformers(mol, count=self.worker.POOL_LEAST + 8, threads=3)
             self.assertEqual((made["frames"], made["energies"]), (here["frames"], here["energies"]))
             self.assertEqual((self.worker._pool["pool"], self.worker._pool["size"]), (None, 0))
+
+    def test_optimises_a_square_planar_metal_so_too_the_same_answer(self):
+        # (its angles held in each conformer, so that each is optimised alone: from UFF_POOL_LEAST on in processes)
+        from unittest import mock
+        block = self.worker.op_from_smiles({"smiles": "Cl[Pd](Cl)(P(C)(C)C)P(C)(C)C"})["molblock"]
+        ask = lambda count, threads: self.worker.op_conformers({**held(block), "count": count, "options": {"threads": threads}})["isomers"][0]
+        here = ask(self.worker.UFF_POOL_LEAST, 1)
+        pool, asked = self.worker.tight_pool, []
+        with mock.patch.object(self.worker, "tight_pool", lambda n: asked.append(n) or pool(n)):
+            self.assertEqual(ask(self.worker.UFF_POOL_LEAST, 2), here)
+            self.assertEqual(asked, [2])
+            # (fewer done here: starting processes would take longer)
+            ask(self.worker.UFF_POOL_LEAST - 1, 2)
+            self.assertEqual(asked, [2])
+        with mock.patch.object(self.worker, "tight_pool", side_effect=OSError("no processes")):
+            self.assertEqual(ask(self.worker.UFF_POOL_LEAST, 2), here)
+
+    def test_gives_the_energy_of_the_field_alone_what_is_held_not_counted_in(self):
+        # (propane, its ends held nearer than they lie, its angle at the middle too: the energy is UFF's own of the geometry
+        #  it ends at, worked out here, and the rest's pull no part of it)
+        from rdkit.Chem import rdForceFieldHelpers
+        mol = Chem.AddHs(Chem.MolFromSmiles("CCC"))
+        rdDistGeom.EmbedMolecule(mol, randomSeed=1)
+        start = mol.GetConformer().GetPositions().flatten().tolist()
+        [(more, energy, places)] = self.worker.uff_child.optimised((mol.ToBinary(), 2000, False, [(0, 2, 2.2, 2.2, 500.0)], [(start, [(0, 1, 2, (80, 90))])]))
+        self.assertEqual(more, 0)
+        self.assertAlmostEqual(math.dist(places[0:3], places[6:9]), 2.2, delta=0.1)
+        self.worker.put_in(mol, [places])
+        self.assertAlmostEqual(energy, rdForceFieldHelpers.UFFGetMoleculeForceField(mol).CalcEnergy(), places=6)
 
     def test_keeps_its_processes_while_as_many_are_asked_and_starts_others_for_another_number(self):
         two = self.worker.tight_pool(2)
