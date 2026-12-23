@@ -1707,6 +1707,105 @@ class StructureSteps(unittest.TestCase):
         # (a lone proton, read as drawn: its weight and the rest, none chosen for it)
         self.assertEqual(got[1]["properties"]["mw"]["value"], 1.008)
 
+    #: Molecules every descriptor is worked out of the same way whether they are drawn or in 3D: ordinary organics, an
+    #: aromatic acid, an ion of either sign, a quaternary ammonium, a lone cation and anion, a zwitterion and its neutral
+    #: form, sulfuric acid, a sulfonamide.
+    BOTH_WAYS = [
+        "CCO", "CC(=O)Oc1ccccc1C(=O)O", "CC(C)Cc1ccc(cc1)C(C)C(=O)O", "CC(=O)Nc1ccc(O)cc1", "Cn1cnc2c1c(=O)n(C)c(=O)n2C",
+        "CC(C)C1CCC(C)CC1O", "c1ccccc1", "CCN(CC)CC", "OC(=O)C", "CC(=O)[O-]", "[NH4+]", "C[N+](C)(C)C", "[Na+]", "[Cl-]",
+        "C(C(=O)[O-])[NH3+]", "NCC(=O)O", "c1ccc2ccccc2c1", "O", "CO", "CCOCC", "CC#N", "c1ccncc1", "C1CCNCC1", "CC(=O)N",
+        "ClCCl", "FC(F)(F)C(=O)O", "CSC", "O=S(=O)(O)O", "CC(C)(C)O", "c1ccc(cc1)S(=O)(=O)N",
+    ]
+
+    def in_3d(self, smiles, seed=0xF00D):
+        """A molecule in 3D as Meno gives one (`mol_of`): its atoms with their places and charges, its bonds by index
+        with their orders - Kekule, as Meno's own model holds them - every hydrogen written out as an atom of its own."""
+        from rdkit.Chem import AllChem
+
+        mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+        Chem.Kekulize(mol, clearAromaticFlags=True)
+        if AllChem.EmbedMolecule(mol, randomSeed=seed) != 0:
+            AllChem.Compute2DCoords(mol)
+        conf = mol.GetConformer()
+        atoms = []
+        for i, a in enumerate(mol.GetAtoms()):
+            at = conf.GetAtomPosition(i)
+            atoms.append({"el": a.GetSymbol(), "x": float(at.x), "y": float(at.y), "z": float(at.z), "charge": a.GetFormalCharge()})
+        bonds = [{"a1": b.GetBeginAtomIdx(), "a2": b.GetEndAtomIdx(), "order": int(round(b.GetBondTypeAsDouble()))} for b in mol.GetBonds()]
+        return {"atoms": atoms, "bonds": bonds}
+
+    def run_3d(self, entries, step="descriptors", holds="molecules"):
+        return self.worker.op_run({"step": step, "entries": entries, "options": {}, "holds": holds})["entries"]
+
+    def test_descriptors_from_3d_are_what_the_same_molecule_drawn_gives(self):
+        # (none of the six reads where the atoms stand, so a molecule in 3D and the same molecule drawn answer alike -
+        #  value, unit and how - for each of these, ions, a zwitterion and all)
+        drawn = self.run_step("descriptors", [self.entry(s) for s in self.BOTH_WAYS])
+        described = self.run_3d([self.in_3d(s) for s in self.BOTH_WAYS])
+        self.assertEqual(len(described), len(self.BOTH_WAYS))
+        for s, d, got in zip(self.BOTH_WAYS, drawn, described):
+            self.assertEqual(got["properties"], d["properties"], s)
+        # (and a conformer of the same molecule, embedded from another seed: the same again, geometry by geometry)
+        other = self.run_3d([self.in_3d(s, seed=7) for s in self.BOTH_WAYS])
+        for s, got, again in zip(self.BOTH_WAYS, described, other):
+            self.assertEqual(again["properties"], got["properties"], s)
+
+    def test_descriptors_from_3d_count_the_molecule_not_its_written_out_hydrogens(self):
+        # (hand counts, from the definitions: ethanol's one donor (the OH) and one acceptor (its O), no rotatable bond -
+        #  the strict count takes neither a terminal bond to hydrogen nor the C-OH; aspirin's one donor, three acceptors
+        #  (the two carbonyl oxygens and the ester's), two rotatable bonds (the ester's C-O and the acid's C-C). Written
+        #  out as atoms of their own, the hydrogens would make the O-H a rotatable bond and the acid's OH an acceptor more)
+        ethanol, aspirin = self.run_3d([self.in_3d("CCO"), self.in_3d("CC(=O)Oc1ccccc1C(=O)O")])
+        self.assertEqual({k: v["value"] for k, v in ethanol["properties"].items() if k in ("hbd", "hba", "rotatable")}, {"hbd": 1, "hba": 1, "rotatable": 0})
+        self.assertEqual({k: v["value"] for k, v in aspirin["properties"].items() if k in ("hbd", "hba", "rotatable")}, {"hbd": 1, "hba": 3, "rotatable": 2})
+        # (and the weights, summed by hand from the standard atomic weights: C2H6O and C9H8O4)
+        self.assertAlmostEqual(ethanol["properties"]["mw"]["value"], 2 * 12.011 + 6 * 1.008 + 15.999, places=3)
+        self.assertAlmostEqual(aspirin["properties"]["mw"]["value"], 9 * 12.011 + 8 * 1.008 + 4 * 15.999, places=3)
+        # (each value says its unit and how it was worked out, as the step on structures drawn does)
+        self.assertEqual({k: v["unit"] for k, v in ethanol["properties"].items()}, {"mw": "g/mol", "logp": "none", "tpsa": "Å2", "hbd": "none", "hba": "none", "rotatable": "none"})
+        self.assertTrue(all(v["method"] for v in ethanol["properties"].values()))
+
+    def test_descriptors_from_3d_of_a_lone_ion_leave_out_its_logp_and_of_a_complex_count_its_coordination_bonds(self):
+        sodium, ammine = self.run_3d([
+            {"atoms": [{"el": "Na", "x": 0.0, "y": 0.0, "z": 0.0, "charge": 1}], "bonds": []},
+            # (two ammines on copper, each by a coordination bond from the donor: RDKit holds them as dative bonds)
+            {
+                "atoms": [
+                    {"el": "Cu", "x": 0.0, "y": 0.0, "z": 0.0, "charge": 2},
+                    {"el": "N", "x": 2.0, "y": 0.0, "z": 0.0, "charge": 0}, *[{"el": "H", "x": 2.5, "y": 0.9 * k, "z": 0.3, "charge": 0} for k in range(3)],
+                    {"el": "N", "x": -2.0, "y": 0.0, "z": 0.0, "charge": 0}, *[{"el": "H", "x": -2.5, "y": 0.9 * k, "z": 0.3, "charge": 0} for k in range(3)],
+                ],
+                "bonds": [
+                    {"a1": 1, "a2": 0, "order": 1, "coordination": True}, *[{"a1": 1, "a2": 2 + k, "order": 1} for k in range(3)],
+                    {"a1": 5, "a2": 0, "order": 1, "coordination": True}, *[{"a1": 5, "a2": 6 + k, "order": 1} for k in range(3)],
+                ],
+            },
+        ])
+        self.assertNotIn("logp", sodium["properties"])
+        self.assertEqual(sodium["properties"]["not_given"]["value"], "logp: not defined for a lone ion")
+        self.assertAlmostEqual(sodium["properties"]["mw"]["value"], 22.990, places=2)
+        # (the complex as RDKit holds it: its weight the copper and its two ammines, Cu 63.546 + 2 x NH3)
+        self.assertAlmostEqual(ammine["properties"]["mw"]["value"], 63.546 + 2 * (14.007 + 3 * 1.008), places=2)
+        self.assertEqual((ammine["properties"]["hbd"]["value"], ammine["properties"]["hba"]["value"]), (2, 2))
+
+    def test_an_entry_rdkit_cannot_make_sense_of_is_set_aside_in_its_own_words_the_rest_kept(self):
+        five = {
+            "atoms": [{"el": "N", "x": 0.0, "y": 0.0, "z": 0.0, "charge": 0}, *[{"el": "C", "x": 1.5 * k, "y": 1.5, "z": 0.0, "charge": 0} for k in range(5)]],
+            "bonds": [{"a1": 0, "a2": 1 + k, "order": 1} for k in range(5)],
+        }
+        got = self.run_3d([self.in_3d("CCO"), five, {"atoms": [], "bonds": []}])
+        self.assertIn("properties", got[0])
+        for aside in got[1:]:
+            self.assertNotIn("properties", aside)
+            self.assertEqual(aside["kind"], "unreadable")
+            self.assertTrue(aside["aside"])
+        self.assertIn("no atoms", got[2]["aside"])
+
+    def test_no_step_runs_at_once_on_what_it_does_not_do(self):
+        for step, holds in (("descriptors", "table"), ("descriptors", None), ("minimise", "molecules"), ("conformers", "structures")):
+            with self.assertRaisesRegex(ValueError, "There is no step"):
+                self.worker.op_run({"step": step, "entries": [], "options": {}, "holds": holds})
+
     def test_descriptors_of_a_lone_ion_leave_out_its_logp_saying_why(self):
         # (a lone atom or ion as Meno gives one - its valence written as none: Na+, Cl-, a sodium atom - has no logP of
         #  its own, Crippen's typing giving every one the same; its weight as any. Methane, a lone C with its H, has one)

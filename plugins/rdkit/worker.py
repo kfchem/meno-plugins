@@ -1994,10 +1994,14 @@ def op_collect(m):
 
 
 def op_run(m):
-    """A step done at once: one of the steps on structures drawn (`STRUCTURE_STEPS`)."""
-    if m.get("step") in STRUCTURE_STEPS:
-        return STRUCTURE_STEPS[m["step"]](m.get("entries") or [], m.get("options") or {})
-    raise ValueError(f"There is no step {m.get('step')!r} to run at once.")
+    """A step done at once: one on structures drawn (`STRUCTURE_STEPS`), or
+    one on molecules in 3D and conformer sets (`ENTRY_STEPS`) - which, as
+    `holds` says what came in."""
+    holds = m.get("holds")
+    steps = STRUCTURE_STEPS if holds == "structures" else ENTRY_STEPS if holds in ("molecules", "conformers") else {}
+    if m.get("step") in steps:
+        return steps[m["step"]](m.get("entries") or [], m.get("options") or {})
+    raise ValueError(f"There is no step {m.get('step')!r} to run at once on {holds!r}.")
 
 
 # --- Steps on structures drawn ------------------------------------------------
@@ -2071,11 +2075,27 @@ DESCRIPTORS = [
 ]
 
 
+def descriptors_of(mol):
+    """RDKit's descriptors of a molecule (`DESCRIPTORS`), each its value, its
+    unit and how it was worked out - of the molecule, its hydrogens counted
+    as its atoms have them, whether they are written out or not. A lone atom
+    or ion - Na+, Cl-, a lone metal: one atom, no bond, no hydrogen - has no
+    logP of its own: Crippen's is a sum over atoms typed by what they are
+    bonded to, and gives every lone ion one type's value. Left out, and said
+    so; its weight and the rest, as for any."""
+    lone = mol.GetNumAtoms() == 1 and mol.GetAtomWithIdx(0).GetTotalNumHs() == 0
+    given = [d for d in DESCRIPTORS if not (lone and d[0] in UNDEFINED_ALONE)]
+    properties = {name: {"value": round(float(f(mol)), 4) if unit != "none" or name == "logp" else int(f(mol)), "unit": unit, "method": how} for name, unit, how, f in given}
+    if lone:
+        properties["not_given"] = {"value": f"{', '.join(UNDEFINED_ALONE)}: not defined for a lone ion", "unit": "none", "method": "what Descriptors leaves out of a lone atom or ion"}
+    return properties
+
+
 def step_descriptors(entries, options):
-    """*Descriptors*: each structure kept as drawn, with RDKit's descriptors
-    of it (`DESCRIPTORS`), each its value, unit and how it was worked out;
-    set aside, saying why, where RDKit cannot make sense of it - nothing
-    worked out of a structure it does not read as drawn."""
+    """*Descriptors* on structures drawn: each structure kept as drawn, with
+    RDKit's descriptors of it (`descriptors_of`); set aside, saying why,
+    where RDKit cannot make sense of it - nothing worked out of a structure
+    it does not read as drawn."""
     out = []
     for e in entries:
         mol = drawing_of_parts(e.get("molblocks") or [])
@@ -2086,16 +2106,28 @@ def step_descriptors(entries, options):
         if problem != Chem.SanitizeFlags.SANITIZE_NONE:
             out.append({"aside": f"RDKit cannot make sense of it ({str(problem).split('.')[-1]})", "kind": "valence"})
             continue
-        # (a lone atom or ion - Na+, Cl-, a lone metal: one atom, no bond, no hydrogen - has no logP of its own: Crippen's
-        #  is a sum over atoms typed by what they are bonded to, and gives every lone ion one type's value. Left out, and
-        #  said so; its weight and the rest, as for any)
-        lone = mol.GetNumAtoms() == 1 and mol.GetAtomWithIdx(0).GetTotalNumHs() == 0
-        given = [d for d in DESCRIPTORS if not (lone and d[0] in UNDEFINED_ALONE)]
-        properties = {name: {"value": round(float(f(mol)), 4) if unit != "none" or name == "logp" else int(f(mol)), "unit": unit, "method": how} for name, unit, how, f in given}
-        if lone:
-            properties["not_given"] = {"value": f"{', '.join(UNDEFINED_ALONE)}: not defined for a lone ion", "unit": "none", "method": "what Descriptors leaves out of a lone atom or ion"}
-        out.append({"as": "drawn", "properties": properties})
+        out.append({"as": "drawn", "properties": descriptors_of(mol)})
     return {"structures": out}
+
+
+def step_descriptors_3d(entries, options):
+    """*Descriptors* on molecules in 3D and on conformers: each entry kept
+    with RDKit's descriptors of its molecule (`descriptors_of`) - the same
+    values the same molecule drawn gives, none of them read from where its
+    atoms stand. Its hydrogens are folded into the atoms they stand on first
+    (`Chem.RemoveHs`), so that what is counted is the molecule and not how
+    its hydrogens are written: written out, a hydroxyl's O-H is a rotatable
+    bond of its own and a carboxyl's OH an acceptor more. One RDKit cannot
+    make sense of is set aside in its own words, nothing worked out of it."""
+    out = []
+    for e in entries:
+        try:
+            mol = Chem.RemoveHs(mol_of(e))
+        except Exception as x:  # (this entry alone, in the words it was refused in)
+            out.append({"aside": str(x) or type(x).__name__, "kind": "unreadable"})
+            continue
+        out.append({"properties": descriptors_of(mol)})
+    return {"entries": out}
 
 
 #: The descriptors not defined for a lone atom or ion: Wildman-Crippen logP, a sum over atoms typed by their bonds.
@@ -2104,6 +2136,9 @@ UNDEFINED_ALONE = ("logp",)
 
 #: The steps on structures drawn, by kind.
 STRUCTURE_STEPS = {"descriptors": step_descriptors}
+
+#: The steps on entries in 3D - a set of molecules, or of conformers - by kind.
+ENTRY_STEPS = {"descriptors": step_descriptors_3d}
 
 
 OPS = {
