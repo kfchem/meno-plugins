@@ -8,7 +8,9 @@ A chunk is the molecule (RDKit's binary form, its one conformer any), how it
 is optimised, and the places of the conformers to optimise; each comes back
 as ForceField.Minimize answers - not converged (0 or 1) and its energy - with
 the places it ended at. The same chunk gives the same answer here and in a
-process of its own: nothing of the process is used but the molecule."""
+process of its own: nothing of the process is used but the molecule.
+`laid_flat` takes conformers just embedded in chunks too, before any of
+this, to lay their double bonds flat (worker `lay_flat`)."""
 
 import os
 import threading
@@ -56,4 +58,25 @@ def tightened(chunk):
         ff = rdForceFieldHelpers.MMFFGetMoleculeForceField(mol, props, confId=conf.GetId())
         more = ff.Minimize(maxIts=iters, forceTol=force_tol, energyTol=energy_tol)
         out.append((more, ff.CalcEnergy(), list(ff.Positions())))
+    return out
+
+
+def laid_flat(chunk):
+    """The places of each conformer of the chunk after a few steps in MMFF94
+    with torsions held: (molecule, [(i, j, k, l, degrees)], how strongly, in
+    kcal/mol/deg^2, steps at most, [places])."""
+    binary, torsions, strength, steps, places = chunk
+    mol = Chem.Mol(binary)
+    props = rdForceFieldHelpers.MMFFGetMoleculeProperties(mol, mmffVariant="MMFF94")
+    conf = mol.GetConformer()
+    out = []
+    for xyz in places:
+        for i in range(mol.GetNumAtoms()):
+            conf.SetAtomPosition(i, Point3D(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]))
+        ff = rdForceFieldHelpers.MMFFGetMoleculeForceField(mol, props, confId=conf.GetId())
+        for i, j, k, l, degrees in torsions:
+            ff.MMFFAddTorsionConstraint(i, j, k, l, False, degrees, degrees, strength)
+        ff.Initialize()
+        ff.Minimize(maxIts=steps)
+        out.append(list(ff.Positions()))
     return out
