@@ -20,7 +20,8 @@ hydrogens made for them after.
 
 It also fills kinds of a workflow's step (docs/WORKFLOWS.md, its
 manifest's `steps`), given molecules in 3D as Meno gives a writer one -
-each atom's element, place, charge and radical, the bonds by index:
+each atom's element, isotope, place, charge and radical, the bonds by
+index:
 
 - *Conformers*, as a job: `prepare` says what each job is - this folder's
   conformers_job.py, run by its environment's Python on the molecule
@@ -1723,8 +1724,8 @@ def held_apart(entry, rows):
 
 
 def mol_of(entry, apart=()):
-    """A molecule in 3D as Meno gives one: its atoms - element, place in
-    angstroms, charge, radical - and its bonds by index with their orders;
+    """A molecule in 3D as Meno gives one: its atoms - element, isotope, place
+    in angstroms, charge, radical - and its bonds by index with their orders;
     its stereo read from where its atoms are. A coordination bond in
     `apart` (`held_apart`) is left out: a restraint holds it."""
     atoms = entry.get("atoms") or []
@@ -1734,6 +1735,9 @@ def mol_of(entry, apart=()):
     for a in atoms:
         atom = Chem.Atom(str(a.get("el", "")))
         atom.SetFormalCharge(int(a.get("charge") or 0))
+        # (an isotope is what the atom is: its weight, and - a CHD carbon - the configuration it has)
+        if a.get("isotope"):
+            atom.SetIsotope(int(a["isotope"]))
         if a.get("radical") in RADICALS:
             atom.SetNumRadicalElectrons(RADICALS[a["radical"]])
             atom.SetNoImplicit(True)
@@ -2122,11 +2126,11 @@ def step_descriptors_3d(entries, options):
     out = []
     for e in entries:
         try:
-            mol = Chem.RemoveHs(mol_of(e))
+            properties = descriptors_of(Chem.RemoveHs(mol_of(e)))
         except Exception as x:  # (this entry alone, in the words it was refused in)
             out.append({"aside": str(x) or type(x).__name__, "kind": "unreadable"})
             continue
-        out.append({"properties": descriptors_of(mol)})
+        out.append({"properties": properties})
     return {"entries": out}
 
 
