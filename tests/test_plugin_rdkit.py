@@ -972,6 +972,173 @@ class StartedFromGeometries(unittest.TestCase):
 
 
 @unittest.skipUnless(Chem, "RDKit is not installed here")
+class NoOtherStereoisomer(unittest.TestCase):
+    """What a search gives back is the stereoisomer asked for, every one: known by geometry - the torsion about its double
+    bond, by hand from the coordinates alone. MMFF94 takes some Z azo compounds over to E, where they start far off flat,
+    and has no minimum at all for a Z triazene; what it takes over is left out and counted, and where none is left the
+    search says so."""
+
+    #: Z azo compounds: each as SMILES, with the four atoms of its N=N as SMARTS.
+    AZO = (
+        ("c1ccccc1/N=N\\c1ccccc1", "cN=Nc"),  # (azobenzene)
+        ("C/N=N\\C", "[#6]N=N[#6]"),  # (dimethyldiazene)
+        ("C/N=N\\c1ccccc1", "[#6]N=N[#6]"),  # (phenylazomethane)
+        ("COC(=O)/N=N\\C(=O)OC", "[#6]N=N[#6]"),  # (dimethyl azodicarboxylate)
+        ("Oc1ccc(cc1)/N=N\\c1ccccc1", "cN=Nc"),  # (4-hydroxyazobenzene)
+        ("c1ccnc(c1)/N=N\\c1ccccn1", "cN=Nc"),  # (2,2'-azopyridine)
+    )
+    TRIAZENE = ("CN(C)/N=N\\c1ccccc1", "CN(C)/N=N/c1ccccc1")  # (1-phenyl-3,3-dimethyltriazene, Z and E)
+    DIAZOCINE = "C1Cc2ccccc2/N=N\\c2ccccc21"  # (dibenzodiazocine, Z)
+    WHY = "came out of MMFF94 as another stereoisomer than the one asked for"
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("plugin_rdkit", WORKER)
+        cls.worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.worker)
+
+    def block(self, smiles):
+        return self.worker.op_from_smiles({"smiles": smiles})["molblock"]
+
+    def made(self, smiles, **asked):
+        [iso] = self.worker.op_conformers({"molblock": self.block(smiles), **asked})["isomers"]
+        return iso, next(r["text"] for r in iso["how"] if r["label"] == "Kept")
+
+    def whole(self, smiles):
+        """The molecule with its hydrogens, its atoms in the order the search gives them."""
+        return Chem.AddHs(self.worker.read(self.block(smiles)))
+
+    def torsions(self, smiles, frames, smarts):
+        four = self.whole(smiles).GetSubstructMatch(Chem.MolFromSmarts(smarts))
+        assert len(four) == 4, smiles
+        return [abs(FreeOfItsRules.torsion(f, *four)) for f in frames]
+
+    def test_z_azo_compounds_come_back_z_and_the_free_half_whole(self):
+        for smiles, smarts in self.AZO:
+            iso, kept = self.made(smiles, count=24, free=0.5)
+            at = self.torsions(smiles, iso["frames"], smarts)
+            self.assertLess(max(at), 45, smiles)
+            # (none lost: its double bond laid flat first, each try stays the molecule it is)
+            self.assertEqual((len(at), kept), (24, "24 of 24 embedded (24 sought)"), smiles)
+            self.assertNotIn("setAside", iso)
+
+    def test_says_so_where_none_is_left_never_an_empty_list_or_the_other(self):
+        z, e = self.TRIAZENE
+        for free in (0, 0.5):
+            with self.assertRaisesRegex(ValueError, f"^all 12 structures made of it {self.WHY}$"):
+                self.made(z, count=12, free=free)
+        with self.assertRaisesRegex(ValueError, f"^the structure made of it {self.WHY}$"):
+            self.made(z, count=1)
+        # (as an answer it is a refusal, in those words)
+        import json
+        said = self.worker.answer(json.dumps({"id": 1, "op": "conformers", "molblock": self.block(z), "count": 12, "free": 0.5}))
+        self.assertEqual((said["ok"], said["error"]), (False, f"all 12 structures made of it {self.WHY}"))
+        # (its E isomer, every try)
+        iso, kept = self.made(e, count=12, free=0.5)
+        self.assertGreater(min(self.torsions(e, iso["frames"], "NN=Nc")), 160)
+        self.assertEqual(kept, "12 of 12 embedded (12 sought)")
+        # (the diazocine: none left of so few tries held to the rules)
+        with self.assertRaisesRegex(ValueError, f"^all 6 structures made of it {self.WHY}$"):
+            self.made(self.DIAZOCINE, count=6)
+
+    def test_leaves_out_and_counts_those_taken_over_whichever_try_they_came_of(self):
+        from rdkit.Chem import rdForceFieldHelpers
+        for free in (0, 0.5):
+            iso, kept = self.made(self.DIAZOCINE, count=24, free=free)
+            aside = iso["setAside"]
+            self.assertGreater(aside, 0)
+            self.assertEqual(kept, f"{24 - aside} of 24 embedded (24 sought); {aside} came out as another stereoisomer: set aside")
+            self.assertEqual((len(iso["frames"]), len(iso["energies"])), (24 - aside,) * 2)
+            self.assertLess(max(self.torsions(self.DIAZOCINE, iso["frames"], "cN=Nc")), 90)
+            # (each energy its own conformer's)
+            mol = self.whole(self.DIAZOCINE)
+            props = rdForceFieldHelpers.MMFFGetMoleculeProperties(mol)
+            for f, energy in zip(iso["frames"], iso["energies"]):
+                mol.RemoveAllConformers()
+                cid = mol.AddConformer(Chem.Conformer(mol.GetNumAtoms()), assignId=True)
+                self.worker.put_at(mol, cid, f)
+                self.assertAlmostEqual(rdForceFieldHelpers.MMFFGetMoleculeForceField(mol, props, confId=cid).CalcEnergy(), energy * self.worker.KCAL_PER_HARTREE, places=2)
+
+    def test_lays_flat_the_double_bonds_stated_and_leaves_what_it_need_not_touch(self):
+        def laid(smiles, smarts=None):
+            mol = self.whole(smiles)
+            ids = self.worker.embed_params(mol, 7, 1, True, [], None)
+            ids = list(rdDistGeom.EmbedMultipleConfs(mol, 8, ids))
+            was = [mol.GetConformer(i).GetPositions().flatten().tolist() for i in ids]
+            self.worker.lay_flat(mol, ids, 1)
+            now = [mol.GetConformer(i).GetPositions().flatten().tolist() for i in ids]
+            return was == now, [self.torsions(smiles, f, smarts) if smarts else None for f in (was, now)]
+
+        _, (was, now) = laid("c1ccccc1/N=N\\c1ccccc1", "cN=Nc")
+        self.assertGreater(max(was), 45)
+        self.assertLess(max(now), 5)
+        _, (was, now) = laid("c1ccccc1/N=N/c1ccccc1", "cN=Nc")
+        self.assertLess(min(was), 160)
+        self.assertGreater(min(now), 175)
+        # (a ring's cis one too; its trans one stays as the ring bends it, and nothing is touched where none is stated or
+        #  MMFF94 has no parameters)
+        _, (was, now) = laid("C1CCCCC/N=N\\CCCC1", "CN=NC")
+        self.assertGreater(max(was), 45)
+        self.assertLess(max(now), 10)
+        for smiles in ("C1CCC/C=C/CC1", "CCCC", "CC=CC", "C/C=C/[Se]C"):
+            self.assertTrue(laid(smiles)[0], smiles)
+
+    def test_a_torsion_held_across_a_double_bond_is_as_it_was_asked(self):
+        # (dimethyldiazene, Z, its torsion held at 120: no Z geometry, and what was asked for)
+        mol = self.whole("C/N=N\\C")
+        four = mol.GetSubstructMatch(Chem.MolFromSmarts("CN=NC"))
+        rows = self.worker.restraint_rows([{"kind": "dihedral", "atoms": list(four), "value": 120, "strength": 1000}], mol.GetNumAtoms())
+        made = self.worker.conformers(mol, count=4, rows=rows)
+        self.assertEqual(len(made["frames"]), 4)
+        for t in self.torsions("C/N=N\\C", made["frames"], "CN=NC"):
+            self.assertAlmostEqual(t, 120, delta=10)
+
+    def test_a_geometry_given_that_comes_out_as_another_is_refused_saying_which(self):
+        from rdkit.Chem import rdMolTransforms
+        mol = self.whole(self.TRIAZENE[0])
+        rdDistGeom.EmbedMolecule(mol, randomSeed=1)
+        four = mol.GetSubstructMatch(Chem.MolFromSmarts("NN=Nc"))
+        rdMolTransforms.SetDihedralDeg(mol.GetConformer(), *four, 0.0)
+        start = mol.GetConformer().GetPositions().flatten().tolist()
+        with self.assertRaisesRegex(ValueError, f"^Geometry 1 to start from {self.WHY}$"):
+            self.made(self.TRIAZENE[0], starts=[start, start])
+
+    def test_a_workflows_search_says_it_in_the_same_words(self):
+        import json, subprocess, sys, tempfile
+        order = {Chem.BondType.SINGLE: 1, Chem.BondType.DOUBLE: 2}
+
+        def ran(smiles, count):
+            mol = self.whole(smiles)
+            rdDistGeom.EmbedMolecule(mol, randomSeed=1)
+            Chem.Kekulize(mol, clearAromaticFlags=True)
+            entry = {
+                "atoms": [{"el": a.GetSymbol(), "x": float(p[0]), "y": float(p[1]), "z": float(p[2])} for a, p in zip(mol.GetAtoms(), mol.GetConformer().GetPositions())],
+                "bonds": [{"a1": b.GetBeginAtomIdx(), "a2": b.GetEndAtomIdx(), "order": order[b.GetBondType()]} for b in mol.GetBonds()],
+                "count": count,
+            }
+            [job] = self.worker.op_prepare({"step": "conformers", "entries": [entry], "options": {}})["jobs"]
+            with tempfile.TemporaryDirectory() as here:
+                pathlib.Path(here, "molecule.json").write_text(job["files"][0]["text"], encoding="utf-8")
+                done = subprocess.run([sys.executable, *job["args"]], cwd=here, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+                wrote = pathlib.Path(here, "conformers.json")
+                return entry, done, wrote.read_text(encoding="utf-8") if wrote.exists() else None
+
+        # (none left: the log's last line, which the step gives as why)
+        entry, done, wrote = ran(self.TRIAZENE[0], 12)
+        self.assertEqual((done.returncode != 0, wrote), (True, None))
+        why = self.worker.op_collect({"step": "conformers", "ended": "failed", "entries": [entry], "log": done.stdout})
+        self.assertEqual(why, {"why": f"all 12 structures made of it {self.WHY}"})
+        # (some left out: how many, with the molecule)
+        entry, done, wrote = ran(self.DIAZOCINE, 24)
+        self.assertEqual(done.returncode, 0, done.stdout)
+        [out] = self.worker.op_collect({"step": "conformers", "ended": "done", "entries": [entry], "files": {"conformers.json": wrote}})["outputs"]
+        [said] = out["results"]
+        self.assertEqual((said["on"], said["label"], said["value"]), ("molecule", "Set aside, another stereoisomer", 24 - len(out["frames"])))
+        self.assertGreater(said["value"], 0)
+        self.assertIn(f"{len(out['frames'])} made; {said['value']} came out as another stereoisomer: set aside", done.stdout)
+
+
+@unittest.skipUnless(Chem, "RDKit is not installed here")
 class HowManyTried(unittest.TestCase):
     """How many conformers are tried is Meno's to say (lib/chem/conformersSought): the search tries the number it
     is sent, never one of its own."""

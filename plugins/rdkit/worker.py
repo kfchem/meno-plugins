@@ -577,7 +577,8 @@ def free_of_rules(params):
     one trans too (`useMacrocycle14config`). What it knows besides - aromatic
     rings flat, triple bonds straight (`useBasicKnowledge`) - is kept: so it
     is RDKit's KDG, the amides either way. Which forms are minima, and how
-    high each stands, the force field then says."""
+    high each stands, the force field then says. A double bond, which those
+    torsion preferences hold flat too, is laid flat after (`lay_flat`)."""
     params.useExpTorsionAnglePrefs = False
     params.forceTransAmides = False
     params.useMacrocycle14config = False
@@ -585,6 +586,10 @@ def free_of_rules(params):
 
 #: What conformers were made from where Meno gave the geometries (`starts`), where a name of an embedding stands otherwise.
 GIVEN = "geometries given"
+
+
+#: What is said of conformers that came out as another stereoisomer, after how many: Meno's words for one set aside.
+SET_ASIDE = "came out as another stereoisomer: set aside"
 
 
 def embedding(free, starts=None):
@@ -602,35 +607,78 @@ def embedding_words(free, randomly):
     return said + (", from random coordinates" if randomly else "")
 
 
-def is_as_configured(mol, places):
+#: How strongly a double bond's torsion is held as it is laid flat (`lay_flat`), in kcal/mol/deg^2 as RDKit's MMFF torsion
+#: constraint takes it, and for how many steps at most. Measured on 24 tries of each of five Z azo compounds and an alkene, in
+#: no ring, embedded as much as 72 degrees off flat: none turned over after these, some after 20 or 50 steps.
+HOLD_FLAT = 0.1
+FLAT_STEPS = 100
+
+
+def lay_flat(mol, ids, threads):
+    """Some of a molecule's conformers (`ids`), just embedded, with each double
+    bond whose configuration `mol` states laid flat, cis or trans as stated:
+    embedded without ETKDG's torsion preferences one is as much as 70
+    degrees off flat (measured), from where MMFF94 takes an azo compound's N=N over to
+    the other configuration as readily as back. Each is optimised in MMFF94
+    for a few steps with those torsions held (mmff_tight `laid_flat`); it is
+    then optimised as any other, nothing held. A trans one in a ring is left
+    as its ring bends it, and a molecule MMFF94 has no parameters for as it
+    was embedded."""
+    torsions = []
+    for d in configuration_of_isomer(mol, (), range(mol.GetNumBonds()))["doubles"]:
+        bond = mol.GetBondWithIdx(d["bond"])
+        if d["cis"] or not bond.IsInRing():
+            torsions.append((d["ends"][0], bond.GetBeginAtomIdx(), bond.GetEndAtomIdx(), d["ends"][1], 0.0 if d["cis"] else 180.0))
+    if not ids or not torsions or not rdForceFieldHelpers.MMFFHasAllMoleculeParams(mol):
+        return
+    binary = Chem.Mol(mol, confId=ids[0]).ToBinary()
+    places = [mol.GetConformer(cid).GetPositions().flatten().tolist() for cid in ids]
+    laid = shared_out(mmff_child.laid_flat, (binary, torsions, HOLD_FLAT, FLAT_STEPS), places, threads, POOL_LEAST)
+    for cid, xyz in zip(ids, laid):
+        put_at(mol, cid, xyz)
+
+
+def stated_by(mol, but=()):
+    """Every configuration `mol` states, as `is_as_configured` looks for it:
+    each centre, its first three neighbours and the sign of the volume they
+    span (`centres`); each double bond, an atom on each end of it and
+    whether they are cis (`doubles`) - but those of `but`, by index; each
+    axis, its ends' lowest-numbered other neighbours and the sign of the
+    torsion from the one to the other (`axes`: `axes_given`)."""
+    stated = configuration_of_isomer(mol, range(mol.GetNumAtoms()), range(mol.GetNumBonds()))
+    ends = lambda bond: (bond.GetBeginAtomIdx(), bond.GetEndAtomIdx())
+    axes = []
+    for bond in mol.GetBonds():
+        if bond.GetStereo() in ATROPISOMERS:
+            a, b = ends(bond)
+            i, j = (min(n for n in neighbours_of(mol.GetAtomWithIdx(x)) if n != y) for x, y in ((a, b), (b, a)))
+            axes.append((i, a, b, j, 1 if bond.GetStereo() == Chem.BondStereo.STEREOATROPCW else -1))
+    return {
+        "centres": [(c["atom"], *c["neighbours"][:3], c["sense"]) for c in stated["centres"]],
+        "doubles": [(d["ends"][0], *ends(mol.GetBondWithIdx(d["bond"])), d["ends"][1], d["cis"]) for d in stated["doubles"] if d["bond"] not in but],
+        "axes": axes,
+    }
+
+
+def is_as_configured(mol, places, stated=None):
     """Whether a geometry (each atom's x, y, z) has every configuration
-    `mol` states: each centre's, the sign of the volume its first three
-    neighbours span; each double bond's, its two named atoms on one side or
-    on two; each axis's, the sign of the torsion from its ends' lowest-
-    numbered other neighbours (`configured`, `axes_given`). What it leaves
-    open is not asked about, and a centre laid flat has neither."""
+    `mol` states (`stated`, where it was worked out before: `stated_by`):
+    each centre's, the sign of the volume its first three neighbours span;
+    each double bond's, its two named atoms on one side or on two; each
+    axis's, the sign of its torsion. What it leaves open is not asked
+    about, and a centre laid flat has neither."""
     apart = lambda a, b: [v - u for u, v in zip(places[a], places[b])]
     cross = lambda u, v: [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
     dot = lambda u, v: sum(x * y for x, y in zip(u, v))
-    stated = configuration_of_isomer(mol, range(mol.GetNumAtoms()), range(mol.GetNumBonds()))
-    for c in stated["centres"]:
-        u, v, w = (apart(c["atom"], n) for n in c["neighbours"][:3])
-        if c["sense"] * dot(cross(u, v), w) <= 0:
-            return False
-    for d in stated["doubles"]:
-        bond = mol.GetBondWithIdx(d["bond"])
-        a, b = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
-        along = apart(a, b)
-        if (dot(cross(along, apart(a, d["ends"][0])), cross(along, apart(b, d["ends"][1]))) > 0) != d["cis"]:
-            return False
-    for bond in mol.GetBonds():
-        if bond.GetStereo() in ATROPISOMERS:
-            a, b = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
-            i, j = (min(n for n in neighbours_of(mol.GetAtomWithIdx(x)) if n != y) for x, y in ((a, b), (b, a)))
-            turn = dot(cross(apart(i, a), apart(a, b)), apart(b, j))
-            if turn * (1 if bond.GetStereo() == Chem.BondStereo.STEREOATROPCW else -1) <= 0:
-                return False
-    return True
+    stated = stated or stated_by(mol)
+    volume = lambda c, i, j, k: dot(cross(apart(c, i), apart(c, j)), apart(c, k))
+    side = lambda i, a, b, j: dot(cross(apart(a, b), apart(a, i)), cross(apart(a, b), apart(b, j)))
+    turn = lambda i, a, b, j: dot(cross(apart(i, a), apart(a, b)), apart(b, j))
+    return (
+        all(sense * volume(*four) > 0 for *four, sense in stated["centres"])
+        and all((side(*four) > 0) == cis for *four, cis in stated["doubles"])
+        and all(sense * turn(*four) > 0 for *four, sense in stated["axes"])
+    )
 
 
 def put_in(mol, starts):
@@ -644,13 +692,13 @@ def put_in(mol, starts):
         raise ValueError("No geometry to start from was given.")
     if len(starts) > MOST_CONFORMERS:
         raise ValueError(f"At most {MOST_CONFORMERS} geometries to start from are taken at once: {len(starts)} were given")
-    n = mol.GetNumAtoms()
+    n, stated = mol.GetNumAtoms(), stated_by(mol)
     for k, xyz in enumerate(starts, 1):
         if not isinstance(xyz, list) or len(xyz) != 3 * n:
             raise ValueError(f"Geometry {k} to start from is to have three coordinates for each of the {n} atoms, hydrogens and all")
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in xyz):
             raise ValueError(f"Geometry {k} to start from has a coordinate that is no number")
-        if not is_as_configured(mol, [xyz[i : i + 3] for i in range(0, 3 * n, 3)]):
+        if not is_as_configured(mol, [xyz[i : i + 3] for i in range(0, 3 * n, 3)], stated):
             raise ValueError(f"Geometry {k} to start from is another stereoisomer than the one asked for")
     mol.RemoveAllConformers()
     ids = []
@@ -663,17 +711,20 @@ def put_in(mol, starts):
 def embed(mol, count, seed, threads, free, held, holds):
     """A molecule's conformers embedded: `count` tries, the share `free` of
     them free of ETKDG's rules for torsions, after the others - which are
-    those a search of so many made as ETKDG makes them. The conformers it
-    now has, by their ids, and whether from random coordinates."""
+    those a search of so many made as ETKDG makes them - their double bonds
+    laid flat (`lay_flat`). The conformers it now has, by their ids, and
+    whether from random coordinates."""
     loose = math.floor(round(count * free, 6))
-    kinds = [(n, embed_params(mol, seed, threads, let_go, held, holds)) for n, let_go in ((count - loose, False), (loose, True)) if n]
+    kinds = [(n, let_go, embed_params(mol, seed, threads, let_go, held, holds)) for n, let_go in ((count - loose, False), (loose, True)) if n]
     mol.RemoveAllConformers()
     # (a crowded cage embeds from random coordinates where it does not otherwise)
     for randomly in (False, True):
-        for n, params in kinds:
+        for n, let_go, params in kinds:
             params.useRandomCoords = params.useRandomCoords or randomly
             params.clearConfs = False
-            rdDistGeom.EmbedMultipleConfs(mol, numConfs=n, params=params)
+            made = list(rdDistGeom.EmbedMultipleConfs(mol, numConfs=n, params=params))
+            if let_go:
+                lay_flat(mol, made, threads)
         if mol.GetNumConformers():
             return [c.GetId() for c in mol.GetConformers()], params.useRandomCoords
     raise ValueError("no 3D structure could be made of it")
@@ -1594,7 +1645,13 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
     group stands in where Meno allows it: its energies are given as the
     model's (`modelEnergies`), none as the molecule's; where none may, the
     embedded shapes are kept as they are, with no energies, and the rows say
-    why. Nothing made is dropped: which are kept is Meno's."""
+    why. Each is looked at as it came out (`is_as_configured`): one a force
+    field took over to another stereoisomer - Z-1-phenyl-3,3-dimethyltriazene
+    has no minimum in MMFF94, every try is E - is no conformer of the
+    molecule asked for, and is left out, how many said (`setAside`, and in
+    its row); a geometry given that came out so is refused, saying which, and
+    where none is left the search is, saying that. Nothing else made is
+    dropped: which are kept is Meno's."""
     if not count and starts is None:
         raise ValueError("How many conformers to try was not given.")
     eta = holds["eta"] if holds else []
@@ -1661,8 +1718,15 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
             c = conf.GetPositions()[atoms].mean(axis=0)
             conf.SetAtomPosition(star, Point3D(float(c[0]), float(c[1]), float(c[2])))
     # (every conformer as RDKit made it, in the order it embedded them - none taken for another, moved, renumbered
-    #  or ranked)
-    kept = ids
+    #  or ranked - but those that came out as another stereoisomer; a double bond a restraint turns is as it was asked)
+    stated = stated_by(mol, {bond.GetIdx() for r in rows if r["kind"] == "dihedral" for bond in [mol.GetBondBetweenAtoms(*r["atoms"][1:3])] if bond})
+    kept = [cid for cid in ids if is_as_configured(mol, mol.GetConformer(cid).GetPositions().tolist(), stated)]
+    aside = len(ids) - len(kept)
+    if aside and (starts is not None or not kept):
+        which = f"Geometry {next(k for k, cid in enumerate(ids, 1) if cid not in kept)} to start from" if starts is not None else (
+            f"all {aside} structures made of it" if aside > 1 else "the structure made of it")
+        out_of = field or ("UFF" if stood_in else None)
+        raise ValueError(f"{which} came out{f' of {out_of}' if out_of else ''} as another stereoisomer than the one asked for")
     # (how far the conformers kept missed what their restraints hold, the largest of each kind over them all)
     misses = [restraints_missed([v for p in mol.GetConformer(cid).GetPositions() for v in p], rows) for cid in kept] if rows else []
     missed = [max((m[k] for m in misses if m[k] is not None), default=None) for k in (0, 1)]
@@ -1681,6 +1745,7 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
         **({"energies": [energy[cid] / KCAL_PER_HARTREE for cid in kept]} if energy else {}),
         **({"modelEnergies": [model[cid] / KCAL_PER_HARTREE for cid in kept]} if model and not energy else {}),
         **({"stars": sorted(star for _, star, _ in eta)} if eta else {}),
+        **({"setAside": aside} if aside else {}),
         "field": field or ("UFF" if stood_in else "none"),
         # (how they were made, in one line - and what was held that the force field does not say: shown with them)
         "method": method,
@@ -1704,8 +1769,9 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
                else f"bonds at covalent lengths, {GEOMETRY_WORDS[d]} in UFF" if d and field == "UFF" else "bonds at covalent lengths")
                + (floor_words(mol, el, holds) if holds else "")}
               for el, d in sorted(set(metals), key=lambda x: (x[0], x[1] or ""))],
-            # (all of them, as made: which are kept is Meno's - lib/chem/metalHolds `keptMade` - who says so here)
-            {"label": "Kept", "text": f"{len(ids)} of {len(ids)} " + ("given" if starts is not None else f"embedded ({count} sought)")},
+            # (all of them, as made, but those of another stereoisomer: which are kept is Meno's - lib/chem/metalHolds
+            #  `keptMade` - who says so here)
+            {"label": "Kept", "text": f"{len(kept)} of {len(ids)} " + ("given" if starts is not None else f"embedded ({count} sought)") + (f"; {aside} {SET_ASIDE}" if aside else "")},
             {"label": "Made by", "text": f"RDKit {rdBase.rdkitVersion}"},
         ],
     }
@@ -2137,7 +2203,8 @@ def op_collect(m):
             "atoms": [a["el"] for a in made["atoms"]],
             "frames": made["frames"],
             "energies": made.get("energies"),
-            "results": [],
+            # (how many came out as another stereoisomer, where any did: said with the molecule, as the page's rows say it)
+            "results": [{"id": "other-stereoisomer", "on": "molecule", "group": "Conformer search", "label": "Set aside, another stereoisomer", "value": made["setAside"], "quantity": "number", "digits": 0}] if made.get("setAside") else [],
         })
     return {"outputs": outputs}
 

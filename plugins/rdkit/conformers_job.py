@@ -38,8 +38,13 @@ def main():
     if rows:
         print(f"with {worker.restraints_words(rows)}", flush=True)
     # (a molecule with metals held as Meno says: lib/chem/metalHolds)
-    made = worker.conformers(mol, **how, rows=rows, holds=worker.holds_of(given))
-    print(f"{len(made['frames'])} made", flush=True)
+    try:
+        made = worker.conformers(mol, **how, rows=rows, holds=worker.holds_of(given))
+    except ValueError as e:
+        # (what it cannot do, in plain words: the log's last line is what the step says of it)
+        print(e, flush=True)
+        sys.exit(1)
+    print(f"{len(made['frames'])} made" + (f"; {made['setAside']} {worker.SET_ASIDE}" if made.get("setAside") else ""), flush=True)
     with open(worker.CONFORMERS_OUT, "w", encoding="utf-8") as f:
         json.dump({"version": rdBase.rdkitVersion, "embedded": embedded, **made}, f)
 
