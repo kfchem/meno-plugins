@@ -2030,6 +2030,193 @@ class StereoRequests(unittest.TestCase):
         self.worker.embeddable(mol, [], 32)[0].SetProp("asked", "by one")
         self.assertFalse(self.worker.embeddable(mol, [], 32)[0].HasProp("asked"))
 
+    #: Structures drawn with their double bonds open, and each of their stereoisomers: whether each double bond (its two
+    #: atoms, and an atom bonded to each) is cis, the sense of the centre where there is one, and its SMILES, written by hand.
+    EACH_WAY = {
+        "but-2-ene": ("CC=CC", [(1, 2, 0, 3)], None, {(True,): r"C/C=C\C", (False,): "C/C=C/C"}),
+        "but-2-enoic acid": ("CC=CC(=O)O", [(1, 2, 0, 3)], None, {(True,): r"C/C=C\C(=O)O", (False,): "C/C=C/C(=O)O"}),
+        "stilbene": ("c1ccc(cc1)C=Cc1ccccc1", [(6, 7, 3, 8)], None, {(True,): r"c1ccccc1/C=C\c1ccccc1", (False,): "c1ccccc1/C=C/c1ccccc1"}),
+        "1-phenylpropene": ("CC=Cc1ccccc1", [(1, 2, 0, 3)], None, {(True,): r"C/C=C\c1ccccc1", (False,): "C/C=C/c1ccccc1"}),
+        "hexa-2,4-dienoic acid": (
+            "CC=CC=CC(=O)O",
+            [(1, 2, 0, 3), (3, 4, 2, 5)],
+            None,
+            {
+                (True, True): r"C/C=C\C=C/C(=O)O",
+                (True, False): r"C/C=C\C=C\C(=O)O",
+                (False, True): r"C/C=C/C=C\C(=O)O",
+                (False, False): "C/C=C/C=C/C(=O)O",
+            },
+        ),
+        "cyclooctene": ("C1CCCC=CCC1", [(4, 5, 3, 6)], None, {(True,): r"C1CCC/C=C\CC1", (False,): "C1CCC/C=C/CC1"}),
+        "acetaldehyde oxime": ("CC=NO", [(1, 2, 0, 3)], None, {(True,): r"C/C=N\O", (False,): "C/C=N/O"}),
+        # (its centre R where the volume its neighbours - the alkene's carbon, O, CH3 - span is positive)
+        "pent-3-en-2-ol": (
+            "CC=CC(O)C",
+            [(1, 2, 0, 3)],
+            (3, (2, 4, 5)),
+            {
+                (True, 1): r"C/C=C\[C@H](O)C",
+                (True, -1): r"C/C=C\[C@@H](O)C",
+                (False, 1): "C/C=C/[C@H](O)C",
+                (False, -1): "C/C=C/[C@@H](O)C",
+            },
+        ),
+    }
+
+    def marked(self, smiles, marks):
+        """`smiles` as a drawing (`block`), its bonds of `marks`, each by its two atoms, drawn as not known, as Meno writes
+        them (V3000, CFG=2): a single one wavy, from the first of its atoms, a double one crossed."""
+        out, inside = [], False
+        for line in Chem.MolToV3KMolBlock(Chem.MolFromMolBlock(self.block(smiles))).split("\n"):
+            if line.startswith("M  V30 END BOND"):
+                inside = False
+            if inside:
+                k, order, p, q = line.split()[2:6]
+                line = f"M  V30 {k} {order} {p} {q}"
+                for a, b in marks:
+                    if {a + 1, b + 1} == {int(p), int(q)}:
+                        line = f"M  V30 {k} {order} {a + 1} {b + 1} CFG=2"
+            if line.startswith("M  V30 BEGIN BOND"):
+                inside = True
+            out.append(line)
+        return "\n".join(out)
+
+    def each_way(self, name, marks=None):
+        """A structure of `EACH_WAY`, drawn once - with `marks`, those of its bonds drawn as not known (`marked`) - and each
+        stereoisomer as Meno asks for it, by itself: the request, and the SMILES it is to give, as RDKit writes it."""
+        smiles, doubles, centre, ways = self.EACH_WAY[name]
+        block = self.block(smiles) if marks is None else self.marked(smiles, marks)
+        mol = Chem.MolFromMolBlock(block)
+        at = [mol.GetBondBetweenAtoms(a, b).GetIdx() for a, b, _, _ in doubles]
+        out = []
+        for way, by_hand in ways.items():
+            given = {
+                "centres": [{"atom": centre[0], "neighbours": list(centre[1]), "sense": way[-1]}] if centre else [],
+                "doubles": [{"bond": k, "ends": [i, j], "cis": cis} for k, (_, _, i, j), cis in zip(at, doubles, way)],
+            }
+            asked = {"molblock": block, "configured": given, "open": {"atoms": [centre[0]] if centre else [], "bonds": at}, "most": 1, "inThreeD": True}
+            out.append((asked, Chem.CanonSmiles(by_hand)))
+        return out
+
+    def test_each_stereoisomer_asked_for_by_itself_is_the_one_given(self):
+        # (E and Z of one drawing are one MOL block: kept under it alone, the one asked second was given the first)
+        for name, (_, doubles, centre, ways) in self.EACH_WAY.items():
+            each = self.each_way(name)
+            self.assertEqual(len({smiles for _, smiles in each}), 2 ** (len(doubles) + bool(centre)), name)
+            for turn, order in (("in order", each), ("the other way about", each[::-1])):
+                self.worker.EMBEDDABLE.clear()
+                # (twice over: the second time as each was kept)
+                for asked, smiles in order + order:
+                    with self.subTest(name, turn=turn, smiles=smiles):
+                        got = self.worker.op_stereoisomers(asked)["isomers"]
+                        self.assertEqual([i["smiles"] for i in got], [smiles])
+                        self.assertEqual([d["cis"] for d in got[0]["configured"]["doubles"]], [d["cis"] for d in asked["configured"]["doubles"]])
+                with self.subTest(name, turn=turn):
+                    self.assertEqual(len(self.worker.EMBEDDABLE), len(each))
+
+    #: Drawings with some of their bonds drawn as not known, by the structure of `EACH_WAY` they are of: a wavy bond at either
+    #: end of a double bond, from either of its atoms; a crossed double bond; a wavy bond at a centre, and one a centre and a
+    #: double bond share.
+    NOT_KNOWN = [
+        ("but-2-ene", [(1, 0)]),
+        ("but-2-enoic acid", [(1, 0)]),
+        ("but-2-enoic acid", [(0, 1)]),
+        ("but-2-enoic acid", [(2, 3)]),
+        ("but-2-enoic acid", [(1, 2)]),
+        ("stilbene", [(6, 3)]),
+        ("hexa-2,4-dienoic acid", [(2, 3)]),
+        ("hexa-2,4-dienoic acid", [(1, 0), (4, 5)]),
+        ("pent-3-en-2-ol", [(1, 2), (3, 4)]),
+        ("pent-3-en-2-ol", [(3, 2)]),
+        ("pent-3-en-2-ol", [(2, 3)]),
+        ("pent-3-en-2-ol", [(1, 0), (3, 5)]),
+    ]
+
+    def test_each_one_asked_for_of_a_drawing_that_says_not_known_has_what_it_was_given(self):
+        # (a wavy bond kept by RDKit over what was given: E and Z both came back as neither, and R and S as one of the two)
+        for name, marks in self.NOT_KNOWN:
+            each = self.each_way(name, marks)
+            block = each[0][0]["molblock"]
+            for asked, smiles in each:
+                with self.subTest(name, marks=marks, smiles=smiles):
+                    got = self.worker.op_stereoisomers({**asked, "drawings": True})["isomers"]
+                    self.assertEqual([i["smiles"] for i in got], [smiles])
+                    self.assertEqual(Chem.MolToSmiles(Chem.MolFromMolBlock(got[0]["molblock"])), smiles)
+            with self.subTest(name, marks=marks, asked="all at once"):
+                got = self.worker.op_stereoisomers({"molblock": block, "open": each[0][0]["open"], "most": 32, "inThreeD": True})
+                self.assertEqual(sorted(i["smiles"] for i in got["isomers"]), sorted(smiles for _, smiles in each))
+            with self.subTest(name, marks=marks, asked="one more than are taken"):
+                most = len(each) - 1
+                self.assertEqual(self.worker.op_stereoisomers({"molblock": block, "most": most, "whole": True})["tooMany"]["counted"], len(each))
+
+    def test_what_is_given_beside_what_is_left_open_leaves_it_open(self):
+        # (a wavy bond between a centre and a double bond, one of the two given: the other still goes both ways)
+        block = self.marked("CC=CC(O)C", [(3, 2)])
+        asked = lambda **given: sorted(i["smiles"] for i in self.worker.op_stereoisomers({"molblock": block, "configured": {"centres": [], "doubles": [], **given}, "most": 32, "inThreeD": True})["isomers"])
+        ways = lambda *smiles: sorted(map(Chem.CanonSmiles, smiles))
+        self.assertEqual(asked(centres=[{"atom": 3, "neighbours": [2, 4, 5], "sense": 1}]), ways(r"C/C=C\[C@H](O)C", "C/C=C/[C@H](O)C"))
+        self.assertEqual(asked(doubles=[{"bond": 1, "ends": [0, 3], "cis": False}]), ways("C/C=C/[C@@H](O)C", "C/C=C/[C@H](O)C"))
+        # (and so in one made in 3D of it as given: the double bond left open said to have no configuration)
+        base = self.worker.read(block)
+        got = self.worker.configured(base, {"centres": [{"atom": 3, "neighbours": [2, 4, 5], "sense": 1}]})
+        self.assertEqual(Chem.MolToSmiles(got), Chem.CanonSmiles("CC=C[C@H](O)C"))
+
+    def test_the_conformers_of_each_stereoisomer_asked_for_are_its_own(self):
+        for name, marks in (("but-2-enoic acid", None), ("pent-3-en-2-ol", None), ("but-2-enoic acid", [(1, 0)]), ("pent-3-en-2-ol", [(3, 2)])):
+            each = self.each_way(name, marks)
+            block = each[0][0]["molblock"]
+            for order in (each, each[::-1]):
+                made = self.worker.op_conformers({**held(block), "isomers": [asked["configured"] for asked, _ in order], "count": 2})["isomers"]
+                with self.subTest(name, marks=marks):
+                    self.assertEqual([m["smiles"] for m in made], [smiles for _, smiles in order])
+                    for one, (_, smiles) in zip(made, order):
+                        for frame in one["frames"]:
+                            self.assertEqual(self.read_from_3d(one, frame), smiles)
+
+    def read_from_3d(self, made, frame):
+        """The SMILES of a conformer, its stereo read from where its atoms are."""
+        mol = Chem.RWMol()
+        for a in made["atoms"]:
+            mol.AddAtom(Chem.Atom(a["el"]))
+        for b in made["bonds"]:
+            mol.AddBond(b["a1"], b["a2"], {1: Chem.BondType.SINGLE, 2: Chem.BondType.DOUBLE, 3: Chem.BondType.TRIPLE}[b["order"]])
+        mol = mol.GetMol()
+        conf = Chem.Conformer(mol.GetNumAtoms())
+        for i in range(mol.GetNumAtoms()):
+            conf.SetAtomPosition(i, frame[3 * i : 3 * i + 3])
+        mol.AddConformer(conf)
+        Chem.SanitizeMol(mol)
+        Chem.AssignStereochemistryFrom3D(mol)
+        return Chem.MolToSmiles(Chem.RemoveHs(mol))
+
+    def test_a_double_bond_its_ring_holds_cis_is_one_way_only(self):
+        # (cycloheptene: Z alone, no double bond of either configuration in a ring of seven)
+        block = self.block("C1CCC=CCC1")
+        self.assertEqual(self.open_of(block), {"atoms": [], "bonds": []})
+        self.assertEqual(len(self.isomers(block)["isomers"]), 1)
+
+    def test_what_tells_two_stereoisomers_apart_is_all_held(self):
+        # (each pair of one drawing: a double bond's two ways, an axis's, a centre's, a metal's arrangement)
+        held_of = self.worker.stereo_held
+        base = self.worker.read(self.block("CC=CC"))
+        ways = [self.worker.configured(base, {"doubles": [{"bond": 1, "ends": [0, 3], "cis": cis}]}) for cis in (True, False)]
+        self.assertNotEqual(*map(held_of, ways))
+        # (cis of one atom is trans of the other on that end)
+        base = self.worker.read(self.block("CC(F)=CC"))
+        named = [self.worker.configured(base, {}) for _ in range(2)]
+        for mol, end in zip(named, (0, 2)):
+            mol.GetBondWithIdx(2).SetStereoAtoms(end, 4)
+            mol.GetBondWithIdx(2).SetStereo(Chem.BondStereo.STEREOCIS)
+        self.assertNotEqual(*map(held_of, named))
+        axis = self.worker.read(self.block("Cc1cccc(Cl)c1-c1c(C)cccc1Cl"))
+        turned = [Chem.Mol(axis) for _ in range(2)]
+        for mol, way in zip(turned, (Chem.BondStereo.STEREOATROPCW, Chem.BondStereo.STEREOATROPCCW)):
+            mol.GetBondBetweenAtoms(7, 8).SetStereo(way)
+        self.assertNotEqual(*map(held_of, turned))
+        self.assertNotEqual(*(held_of(Chem.MolFromSmiles(s)) for s in ("C[C@H](O)CC", "C[C@@H](O)CC")))
+        self.assertNotEqual(*(held_of(Chem.MolFromSmiles(s)) for s in ("Cl[Pt@SP1](Cl)(N)N", "Cl[Pt@SP2](Cl)(N)N")))
+
     def test_a_c_n_named_is_passed_by_and_left_as_it_came(self):
         # (the guanidine a Generate made: 2 for its stereocentre, not 4 - its C=N, named, held while the rest are given)
         block = self.block("CN=C(N)NCC(O)c1ccc(OC(F)F)cc1", either=True)

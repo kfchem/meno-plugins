@@ -842,6 +842,23 @@ def parity(named, order):
     return sign
 
 
+def without_marks(mol, centres, doubles):
+    """`mol` with the wavy bonds its drawing has at `centres` and at either
+    end of `doubles` (by index) no longer said to be so, in place. RDKit reads
+    a wavy bond as stereo not known, and that stands over a configuration set
+    beside it: a double bond given cis or trans would be left with neither, a
+    centre given its sense turned as one still open. A double bond left open
+    beside one of these stays open."""
+    at = set(centres)
+    for i in doubles:
+        at |= {mol.GetBondWithIdx(i).GetBeginAtomIdx(), mol.GetBondWithIdx(i).GetEndAtomIdx()}
+    for bond in mol.GetBonds():
+        # (a wavy bond, once read, is no more than this property of the bond)
+        if bond.HasProp("_UnknownStereo") and {bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()} & at:
+            bond.ClearProp("_UnknownStereo")
+    return mol
+
+
 def configured(mol, given):
     """`mol` with the configurations Meno gives (lib/chem/stereoOpen
     `Configuration`) as RDKit's tags. A centre's: the sign of the volume its
@@ -849,20 +866,23 @@ def configured(mol, given):
     CHI_TETRAHEDRAL_CCW where that is positive for its neighbours in the
     order of its bonds (measured on RDKit 2026.03.6, 2026-11-04, and held by
     scripts/calc/test_plugin_rdkit.py), turned by the parity of Meno's order
-    against that one. A double bond's: cis or trans of the two atoms named."""
-    out = Chem.Mol(mol)
-    for c in (given or {}).get("centres") or []:
+    against that one. A double bond's: cis or trans of the two atoms named.
+    A wavy bond the drawing has at any of them is one no more
+    (`without_marks`): it is given."""
+    given = given or {}
+    out = without_marks(Chem.Mol(mol), [int(c["atom"]) for c in given.get("centres") or []], [int(d["bond"]) for d in given.get("doubles") or []])
+    for c in given.get("centres") or []:
         atom = out.GetAtomWithIdx(int(c["atom"]))
         order, named = neighbours_of(atom), [int(n) for n in c["neighbours"]]
         if sorted(order) != sorted(named):
             raise ValueError(f"atom {c['atom']}'s neighbours are not {named}")
         sense = int(c["sense"]) * parity(named, order)
         atom.SetChiralTag(Chem.ChiralType.CHI_TETRAHEDRAL_CCW if sense > 0 else Chem.ChiralType.CHI_TETRAHEDRAL_CW)
-    for d in (given or {}).get("doubles") or []:
+    for d in given.get("doubles") or []:
         bond = out.GetBondWithIdx(int(d["bond"]))
         bond.SetStereoAtoms(int(d["ends"][0]), int(d["ends"][1]))
         bond.SetStereo(Chem.BondStereo.STEREOCIS if d["cis"] else Chem.BondStereo.STEREOTRANS)
-    if given and (given.get("centres") or given.get("doubles")):
+    if given.get("centres") or given.get("doubles"):
         # (written as RDKit writes the stereoisomer it is: the double bonds' cis and trans as their neighbours'
         #  directions, which its perception reads, and then a tag on a centre the rest leave no stereocentre - a
         #  ribitol's middle carbon, its ends alike - taken off, and a ring's as its canonical form has it. Each of
@@ -922,6 +942,20 @@ class TooLong(Exception):
     """A structure's stereoisomers not all tried by the time given (`embeddable`'s `deadline`)."""
 
 
+def stereo_held(mol):
+    """Everything of `mol` that tells it from its other stereoisomers, atom by
+    atom and bond by bond: each atom's tag (and which arrangement of its
+    kind), each bond's stereo - cis or trans, an axis's turn - with the two
+    atoms it is said of. A MOL block does not say it all: cis or trans is in
+    it by the coordinates alone, so E and Z given to one drawing
+    (`configured`) are written as one block."""
+    turn = "_chiralPermutation"
+    return (
+        tuple((int(a.GetChiralTag()), a.GetIntProp(turn) if a.HasProp(turn) else 0) for a in mol.GetAtoms()),
+        tuple((int(b.GetStereo()), *b.GetStereoAtoms()) for b in mol.GetBonds()),
+    )
+
+
 def embeddable(mol, moving, most, in_3d=True, deadline=None):
     """Each stereoisomer the stereo `mol` leaves unassigned gives - the ones
     it gives kept as they are - at most `most`, and, `in_3d`, only those
@@ -931,15 +965,15 @@ def embeddable(mol, moving, most, in_3d=True, deadline=None):
     are given (`held_one_way`) - the other way where none of them embeds so
     - and let go again in each: never enumerated, never chosen.
 
-    Worked out once for each structure as it is asked about - its atoms,
-    bonds and stereo as given, in their order, and how (`EMBEDDABLE`): a
-    page asks what to make and then makes it, and trying to embed each
+    Worked out once for each structure as it is asked about - its atoms and
+    bonds in their order, its stereo as given (`stereo_held`), and how
+    (`EMBEDDABLE`): a page asks what to make and then makes it, and trying to embed each
     stereoisomer is slow (a camphor some 10 s). The tries themselves are
     never cut short; but where a `deadline` is given (time.monotonic()),
     TooLong is raised once it has passed, looked at as each stereoisomer
     comes back - between RDKit's tries, never within one - and nothing is
     kept of it. Each caller is given copies of its own."""
-    key = (Chem.MolToMolBlock(mol, includeStereo=True, kekulize=False), tuple(moving), most, in_3d)
+    key = (Chem.MolToMolBlock(mol, includeStereo=True, kekulize=False), stereo_held(mol), tuple(moving), most, in_3d)
     made = EMBEDDABLE.get(key)
     if made is None:
         options = StereoEnumerationOptions(onlyUnassigned=True, unique=True, maxIsomers=most, tryEmbedding=in_3d)
@@ -993,6 +1027,8 @@ def op_stereoisomers(m):
         raise ValueError(f"cannot make sense of the structure ({problem})" if problem else "This structure could not be read.")
     mol = configured(mol, m.get("configured"))
     moving = sorted(int(i) for i in m.get("notEnumerated") or [])
+    # (each double bond left open is given both ways, a wavy bond beside it or not)
+    without_marks(mol, [], [b.GetIdx() for b in mol.GetBonds() if b.GetStereo() == Chem.BondStereo.STEREOANY])
     most = int(m["most"])
     if m.get("whole"):
         # (how many the open elements could give at most, before any is made: over the most, counted only to one past
