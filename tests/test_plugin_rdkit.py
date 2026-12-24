@@ -729,6 +729,26 @@ class FreeOfItsRules(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "from 0 to 1"):
                 self.made("CC(=O)NC", count=5, free=no)
 
+    #: Rings of eight and nine as drawn: the regular ring, whose double bond (its first two atoms') reads cis, and the
+    #: same with one end of it moved to the other side of the bond, which reads trans.
+    RINGS = (
+        (8, ((0.75, -1.81), (-0.75, -1.81), (-1.81, -0.75), (-1.81, 0.75), (-0.75, 1.81), (0.75, 1.81), (1.81, 0.75), (1.81, -0.75)), (-1.81, -2.87)),
+        (9, ((0.75, -2.06), (-0.75, -2.06), (-1.9, -1.1), (-2.16, 0.38), (-1.41, 1.68), (0.0, 2.19), (1.41, 1.68), (2.16, 0.38), (1.9, -1.1)), (-1.9, -3.02)),
+    )
+
+    def test_a_ring_of_eight_or_nine_is_made_trans_or_cis_as_it_is_drawn(self):
+        # (trans-cyclooctene and cis-cyclooctene are two compounds: each conformer made of one is it, never the other,
+        #  whatever share is free - the ring's own torsion about its C=C near 0 in the one, over 90 in the other)
+        for n, regular, moved in self.RINGS:
+            for trans in (False, True):
+                at = [*regular[:2], moved if trans else regular[2], *regular[3:]]
+                block = drawn([("C", x, y) for x, y in at], [(i, (i + 1) % n, 2 if i == 0 else 1) for i in range(n)])
+                for free in (0, 0.5, 1):
+                    [iso] = self.worker.op_conformers({"molblock": block, "count": 20, "free": free})["isomers"]
+                    self.assertEqual(iso["cip"]["bonds"], {"0": "E" if trans else "Z"}, (n, trans, free))
+                    t = [abs(self.torsion(f, n - 1, 0, 1, 2)) for f in iso["frames"]]
+                    self.assertTrue(t and all(v > 90 if trans else v < 20 for v in t), (n, trans, free, t))
+
     def test_is_rdkits_kdg_with_its_amides_let_go_and_says_so(self):
         # (the known answer, RDKit's own: what its rows name, made here from its own KDG)
         free = self.made("CC(=O)OCC#CC(=O)Nc1ccccc1", count=8, free=1)
@@ -892,6 +912,32 @@ class StartedFromGeometries(unittest.TestCase):
         block = self.molblock("CCC(C)O")
         with self.assertRaisesRegex(ValueError, "each stereoisomer by itself"):
             self.worker.op_conformers({"molblock": block, "starts": [start], "isomers": [{"atoms": [{"at": 2}]}, {"atoms": [{"at": 2}]}]})
+
+    def test_refuses_the_geometry_of_another_stereoisomer_saying_which(self):
+        # (the two forms of a centre, a double bond in no ring and in a ring of eight, and an axis, each made by a search
+        #  of its own: each form's geometries are taken for it, and none of the other's - drawn open, it takes both)
+        of = lambda block, **asked: self.worker.op_conformers({"molblock": block, **asked})["isomers"][0]
+        for one, other, left_open in (
+            ("C[C@H](O)CC", "C[C@@H](O)CC", "CC(O)CC"),
+            ("C[S@](=O)CC", "C[S@@](=O)CC", "CS(=O)CC"),
+            ("C/C=C/C", "C/C=C\\C", "CC=CC"),
+            ("C1CCC/C=C/CC1", "C1CCC/C=C\\CC1", None),
+        ):
+            blocks = [self.molblock(s) for s in (one, other)]
+            frames = [of(b, count=3)["frames"] for b in blocks]
+            self.assertEqual([len(of(b, starts=f)["frames"]) for b, f in zip(blocks, frames)], [3, 3], one)
+            for b, own, not_its in ((blocks[0], *frames), (blocks[1], *frames[::-1])):
+                with self.assertRaisesRegex(ValueError, "Geometry 2 .* another stereoisomer", msg=one):
+                    of(b, starts=[own[0], not_its[0]])
+            if left_open:
+                self.assertEqual(len(of(self.molblock(left_open), starts=[f[0] for f in frames])["frames"]), 2, one)
+        block, axis = biaryl(0), {"atoms": [0, 6], "refs": [1, 7]}
+        senses = [[{**axis, "sense": s}] for s in (1, -1)]
+        frames = [of(block, axes=x, count=3)["frames"] for x in senses]
+        for x, own, not_its in ((senses[0], *frames), (senses[1], *frames[::-1])):
+            self.assertEqual(len(of(block, axes=x, starts=own)["frames"]), 3)
+            with self.assertRaisesRegex(ValueError, "Geometry 1 .* another stereoisomer"):
+                of(block, axes=x, starts=not_its)
 
     def test_holds_what_the_search_holds(self):
         # (a distance restrained while each is optimised, as in a search embedded: butane's ends, held apart from anti)

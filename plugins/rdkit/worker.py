@@ -602,11 +602,44 @@ def embedding_words(free, randomly):
     return said + (", from random coordinates" if randomly else "")
 
 
+def is_as_configured(mol, places):
+    """Whether a geometry (each atom's x, y, z) has every configuration
+    `mol` states: each centre's, the sign of the volume its first three
+    neighbours span; each double bond's, its two named atoms on one side or
+    on two; each axis's, the sign of the torsion from its ends' lowest-
+    numbered other neighbours (`configured`, `axes_given`). What it leaves
+    open is not asked about, and a centre laid flat has neither."""
+    apart = lambda a, b: [v - u for u, v in zip(places[a], places[b])]
+    cross = lambda u, v: [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+    dot = lambda u, v: sum(x * y for x, y in zip(u, v))
+    stated = configuration_of_isomer(mol, range(mol.GetNumAtoms()), range(mol.GetNumBonds()))
+    for c in stated["centres"]:
+        u, v, w = (apart(c["atom"], n) for n in c["neighbours"][:3])
+        if c["sense"] * dot(cross(u, v), w) <= 0:
+            return False
+    for d in stated["doubles"]:
+        bond = mol.GetBondWithIdx(d["bond"])
+        a, b = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        along = apart(a, b)
+        if (dot(cross(along, apart(a, d["ends"][0])), cross(along, apart(b, d["ends"][1]))) > 0) != d["cis"]:
+            return False
+    for bond in mol.GetBonds():
+        if bond.GetStereo() in ATROPISOMERS:
+            a, b = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+            i, j = (min(n for n in neighbours_of(mol.GetAtomWithIdx(x)) if n != y) for x, y in ((a, b), (b, a)))
+            turn = dot(cross(apart(i, a), apart(a, b)), apart(b, j))
+            if turn * (1 if bond.GetStereo() == Chem.BondStereo.STEREOATROPCW else -1) <= 0:
+                return False
+    return True
+
+
 def put_in(mol, starts):
     """A molecule's conformers as the geometries Meno gives (`starts`), in
     their order: each the coordinates of all its atoms, hydrogens and all, in
     the order a search gives them back (its `frames`). One that is not that is
-    refused, saying which - never cut, filled in, or left out."""
+    refused, saying which - never cut, filled in, or left out - and so is one
+    that is another stereoisomer (`is_as_configured`): what is given back is
+    the molecule asked for."""
     if not isinstance(starts, list) or not starts:
         raise ValueError("No geometry to start from was given.")
     if len(starts) > MOST_CONFORMERS:
@@ -617,6 +650,8 @@ def put_in(mol, starts):
             raise ValueError(f"Geometry {k} to start from is to have three coordinates for each of the {n} atoms, hydrogens and all")
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in xyz):
             raise ValueError(f"Geometry {k} to start from has a coordinate that is no number")
+        if not is_as_configured(mol, [xyz[i : i + 3] for i in range(0, 3 * n, 3)]):
+            raise ValueError(f"Geometry {k} to start from is another stereoisomer than the one asked for")
     mol.RemoveAllConformers()
     ids = []
     for xyz in starts:
