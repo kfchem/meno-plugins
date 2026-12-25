@@ -1141,6 +1141,160 @@ class NoOtherStereoisomer(unittest.TestCase):
 
 
 @unittest.skipUnless(Chem, "RDKit is not installed here")
+class EveryCentreStated(unittest.TestCase):
+    """Every centre a structure states is the same in every conformer given back, one that RDKit's own perception leaves
+    out among them: the spiro carbon of spiro[4.4]nonane-1,6-dione, whose two rings are alike, and the two N of Troger's
+    base, held by their cage beside an aryl. Each known by geometry, from the coordinates alone, against the drawing."""
+
+    #: Those RDKit's perception leaves out, each with its other hand.
+    LEFT_OUT = (
+        ("O=C1CCC[C@]12CCCC2=O", "O=C1CCC[C@@]12CCCC2=O"),  # (spiro[4.4]nonane-1,6-dione)
+        ("OC(=O)[C@@H]1C[C@]2(C1)C[C@H](C2)C(=O)O", "OC(=O)[C@@H]1C[C@@]2(C1)C[C@H](C2)C(=O)O"),  # (spiro[3.3]heptane-2,6-dicarboxylic acid)
+        ("C1Cc2ccccc2[C@]13CCc4ccccc43", "C1Cc2ccccc2[C@@]13CCc4ccccc43"),  # (1,1'-spirobiindane)
+        ("C1CO[C@]2(C1)CCCO2", "C1CO[C@@]2(C1)CCCO2"),  # (1,6-dioxaspiro[4.4]nonane)
+        ("O=C1CCC[N@+]12CCCC2=O", "O=C1CCC[N@@+]12CCCC2=O"),  # (a spiro ammonium)
+        ("Cc1ccc2c(c1)C[N@]1C[N@@]2Cc2cc(C)ccc21", "Cc1ccc2c(c1)C[N@@]1C[N@]2Cc2cc(C)ccc21"),  # (Troger's base)
+        ("c1ccccc1[N@]1O[C@@H]1c1ccccc1", "c1ccccc1[N@@]1O[C@H]1c1ccccc1"),  # (2,3-diphenyloxaziridine)
+        ("c1ccccc1[N@]1O[C@H]1c1ccccc1", "c1ccccc1[N@@]1O[C@@H]1c1ccccc1"),  # (its other diastereomer)
+    )
+    #: Those it perceives by itself, each with its other hand; the last three have none, one of them meso.
+    PERCEIVED = (
+        ("O=C1CCC[C@]12CCCN2", "O=C1CCC[C@@]12CCCN2"),  # (a 2-azaspiro ketone)
+        ("CC[N@+](C)(CCC)c1ccccc1", "CC[N@@+](C)(CCC)c1ccccc1"),  # (an ammonium of four groups)
+        ("C[S@](=O)c1ccccc1", "C[S@@](=O)c1ccccc1"),  # (methyl phenyl sulfoxide)
+        ("CC[P@](C)c1ccccc1", "CC[P@@](C)c1ccccc1"),  # (ethylmethylphenylphosphine)
+        ("C[S@](=O)(=N)c1ccccc1", "C[S@@](=O)(=N)c1ccccc1"),  # (S-methyl-S-phenylsulfoximine)
+        ("C[C@H]1C[N@@]2C[C@@H]1CC2", "C[C@@H]1C[N@]2C[C@H]1CC2"),  # (3-methyl-1-azabicyclo[2.2.1]heptane)
+        ("C[C@H]1CC[C@@H](O)CC1",),  # (4-methylcyclohexanol, one of cis and trans)
+        ("C[C@H]1CC[C@H](O)CC1",),  # (the other)
+        ("O[C@H]([C@@H](O)C(=O)O)C(=O)O",),  # (tartaric acid, the meso one)
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("plugin_rdkit", WORKER)
+        cls.worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.worker)
+
+    @staticmethod
+    def as_written(smiles):
+        """A SMILES' molecule with each tag it gives, none taken off by RDKit's perception."""
+        p = Chem.SmilesParserParams()
+        p.sanitize = p.removeHs = False
+        mol = Chem.MolFromSmiles(smiles, p)
+        mol.UpdatePropertyCache(strict=False)
+        Chem.FastFindRings(mol)
+        return mol
+
+    def drawn(self, smiles, v3000=True):
+        """A drawing of a SMILES with a wedge at each centre it gives, as Meno sends one."""
+        from rdkit.Chem import rdDepictor
+
+        mol = self.as_written(smiles)
+        tags = [a.GetChiralTag() for a in mol.GetAtoms()]
+        rdDepictor.Compute2DCoords(mol)
+        for a, tag in zip(mol.GetAtoms(), tags):
+            a.SetChiralTag(tag)
+        Chem.WedgeMolBonds(mol, mol.GetConformer())
+        return Chem.MolToV3KMolBlock(mol, kekulize=False) if v3000 else Chem.MolToMolBlock(mol, kekulize=False)
+
+    @staticmethod
+    def volume(frame, c, i, j, k):
+        """The volume i, j and k span as seen from atom c in a frame: below nothing where the three go anticlockwise, seen from c's fourth neighbour."""
+        a, b, d = ([frame[3 * n + x] - frame[3 * c + x] for x in range(3)] for n in (i, j, k))
+        return (a[1] * b[2] - a[2] * b[1]) * d[0] + (a[2] * b[0] - a[0] * b[2]) * d[1] + (a[0] * b[1] - a[1] * b[0]) * d[2]
+
+    def kept_in(self, smiles, frames):
+        """How many frames have each centre the SMILES gives as it gives it."""
+        wanted = [(a.GetIdx(), [n.GetIdx() for n in a.GetNeighbors()][:3], 1 if a.GetChiralTag() == Chem.ChiralType.CHI_TETRAHEDRAL_CCW else -1)
+                  for a in self.as_written(smiles).GetAtoms() if a.GetChiralTag() != Chem.ChiralType.CHI_UNSPECIFIED]
+        assert wanted, smiles
+        return sum(all(sense * self.volume(f, c, *three) > 0 for c, three, sense in wanted) for f in frames)
+
+    def made(self, smiles, v3000=True, **asked):
+        [iso] = self.worker.op_conformers({"molblock": self.drawn(smiles, v3000), "count": 12, **asked})["isomers"]
+        return iso
+
+    def test_the_spiro_centre_of_the_dione_is_the_hand_drawn(self):
+        # (by hand from the SMILES: its neighbours in the order written are atoms 4, 1, 9 and 6, and @ says 1, 9, 6 go anticlockwise seen from 4)
+        for smiles, sign in (("O=C1CCC[C@]12CCCC2=O", -1), ("O=C1CCC[C@@]12CCCC2=O", 1)):
+            for f in self.made(smiles)["frames"]:
+                self.assertGreater(sign * self.volume(f, 5, 1, 9, 6), 1, smiles)
+
+    def test_every_conformer_has_every_centre_drawn_and_none_is_lost(self):
+        for free in (0, 0.5):
+            for smiles in (s for pair in self.LEFT_OUT + self.PERCEIVED for s in pair):
+                with self.subTest(smiles=smiles, free=free):
+                    iso = self.made(smiles, free=free)
+                    self.assertEqual((len(iso["frames"]), self.kept_in(smiles, iso["frames"])), (12, 12))
+                    self.assertNotIn("setAside", iso)
+        # (and from a V2000 block)
+        for smiles in (self.LEFT_OUT[0][0], self.LEFT_OUT[5][1]):
+            self.assertEqual(self.kept_in(smiles, self.made(smiles, v3000=False)["frames"]), 12)
+
+    def test_both_hands_asked_for_at_once_are_two_and_a_geometry_of_the_other_is_refused(self):
+        for smiles, centre in (("O=C1CCCC12CCCC2=O", (5,)), ("Cc1ccc2c(c1)CN1CN2Cc2cc(C)ccc21", (8, 10))):
+            block = self.drawn(smiles)
+            mol = self.worker.read(block)
+            hands = [{"centres": [{"atom": c, "neighbours": self.worker.neighbours_of(mol.GetAtomWithIdx(c)), "sense": x} for c, x in zip(centre, senses)], "doubles": []}
+                     for senses in ((1, -1), (-1, 1))]
+            both = self.worker.op_conformers({"molblock": block, "count": 8, "isomers": hands})["isomers"]
+            for iso, hand in zip(both, hands):
+                self.assertEqual(len(iso["frames"]), 8, smiles)
+                for c in hand["centres"]:
+                    for f in iso["frames"]:
+                        self.assertGreater(c["sense"] * self.volume(f, c["atom"], *c["neighbours"][:3]), 0, smiles)
+            with self.assertRaisesRegex(ValueError, "^Geometry 1 to start from is another stereoisomer than the one asked for$"):
+                self.worker.op_conformers({"molblock": block, "isomers": hands[1:], "starts": both[0]["frames"][:1]})
+
+    def test_an_n_embedded_as_a_pyramid_has_its_own_bond_lengths(self):
+        # (before any force field: each N-C of Troger's base an N-C's, 1.4 to 1.5 A, no other element's)
+        for free in (0, 1):
+            mol = self.worker.with_held(Chem.AddHs(self.worker.read(self.drawn(self.LEFT_OUT[5][0]))))
+            ids, _ = self.worker.embed(mol, 6, 7, 1, free, [], None)
+            lengths = [(mol.GetConformer(cid).GetAtomPosition(n) - mol.GetConformer(cid).GetAtomPosition(a.GetIdx())).Length()
+                       for cid in ids for n in (8, 10) for a in mol.GetAtomWithIdx(n).GetNeighbors()]
+            self.assertEqual(len(lengths), 36)
+            self.assertTrue(1.35 < min(lengths) and max(lengths) < 1.6, (min(lengths), max(lengths)))
+            self.assertEqual({a.GetSymbol() for a in mol.GetAtoms()}, {"C", "H", "N"})
+
+    def test_a_search_from_a_molecule_in_3d_keeps_the_hand_it_has(self):
+        for smiles in (s for pair in self.LEFT_OUT for s in pair):
+            iso = self.made(smiles, count=1)
+            [f] = iso["frames"]
+            entry = {"atoms": [{"el": a["el"], "charge": a["charge"], "x": f[3 * i], "y": f[3 * i + 1], "z": f[3 * i + 2]} for i, a in enumerate(iso["atoms"])], "bonds": iso["bonds"]}
+            again = self.worker.conformers(self.worker.mol_of(entry), count=12)
+            self.assertEqual((len(again["frames"]), self.kept_in(smiles, again["frames"])), (12, 12), smiles)
+
+    def test_a_biaryls_axis_is_held_each_way(self):
+        # (2,2'-dimethylbiphenyl: the torsion of its two methyl-bearing carbons about the bond between its rings)
+        for sense in (1, -1):
+            iso = self.made("Cc1ccccc1-c1ccccc1C", axes=[{"atoms": [6, 7], "refs": [1, 12], "sense": sense}])
+            self.assertEqual((len(iso["frames"]), {math.copysign(1, FreeOfItsRules.torsion(f, 1, 6, 7, 12)) for f in iso["frames"]}), (12, {sense}))
+
+    def test_an_n_that_turns_over_is_not_held_whatever_its_wedge(self):
+        held = lambda smiles: self.worker.held_centres(self.worker.read(self.drawn(smiles)))
+        self.assertEqual([i for i, _ in held("Cc1ccc2c(c1)C[N@]1C[N@@]2Cc2cc(C)ccc21")], [8, 10])
+        for smiles in (
+            "CC[N@](C)c1ccccc1",  # (N-ethyl-N-methylaniline)
+            "C1Cc2cccc3c2[N@]1CO3",  # (rings with one bond in common: no cage)
+            "c1ccccc1[N@]1C[C@@H]1C",  # (an N-aryl aziridine: no oxygen in its ring)
+            "CC(=O)[N@]1O[C@@H]1C",  # (an N-acyl oxaziridine)
+            "c1ccc2c(c1)[N@]1CCCCC[C@@H]2CC1",  # (a cage with a bridge of five)
+            "c1ccc2c(c1)[N@]1CC[C@@H]2CC1",  # (two of its neighbours alike: no centre)
+            "C1C[N@]2CC[N@@]1CC2",  # (all three alike)
+        ):
+            self.assertEqual(held(smiles), (), smiles)
+        # (and both ways round of the aniline come back)
+        frames = self.made("CC[N@](C)c1ccccc1", count=24)["frames"]
+        self.assertTrue(0 < self.kept_in("CC[N@](C)c1ccccc1", frames) < 24)
+
+    def test_a_wedge_that_states_no_centre_or_stands_at_a_metal_holds_nothing(self):
+        for smiles in ("C[C@](C)(O)CC", "C1CC[C@@](CC1)(C)C", "C1CO[Zn@]2(N1)NCCO2", "C1C[Zn][C@]12CC[Zn]2"):
+            self.assertEqual(self.worker.held_centres(self.worker.read(self.drawn(smiles))), (), smiles)
+
+
+@unittest.skipUnless(Chem, "RDKit is not installed here")
 class HowManyTried(unittest.TestCase):
     """How many conformers are tried is Meno's to say (lib/chem/conformersSought): the search tries the number it
     is sent, never one of its own."""

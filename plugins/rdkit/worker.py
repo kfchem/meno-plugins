@@ -263,10 +263,145 @@ def read(molblock, sanitize=True, axes=None):
     dipolar_adducts(mol)
     if sanitize:
         sanitized(mol)
-        Chem.AssignChiralTypesFromBondDirs(mol)
+        drawn = senses_drawn(mol)
         Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
+        hold_let_go(mol, drawn)
         axes_given(mol, axes)
     return mol
+
+
+#: A centre that is stated, and that RDKit's perception leaves out: the sign of the volume its first three neighbours span,
+#: in the order of its bonds. Beside RDKit's own tags, which its perception takes off again; a tag itself only on the
+#: molecule a search embeds (`with_held`), so that nothing RDKit writes of a structure changes by it.
+HELD = "meno_held_centre"
+
+#: The two tags of a tetrahedral centre, by that sign.
+SENSES = {Chem.ChiralType.CHI_TETRAHEDRAL_CCW: 1, Chem.ChiralType.CHI_TETRAHEDRAL_CW: -1}
+
+#: The most atoms in a bridge of a cage whose bridgehead N cannot turn over (bicyclo[3.3.3] and smaller): Meno's rule
+#: (its lib/chem/lonePairCentres), its lone pair having no room to turn into the cage.
+BRIDGE = 3
+
+
+def in_small_cage(atom):
+    """Whether an atom is a bridgehead of a small cage: all three of its
+    bonds in two rings that have two bonds or more in common, each of the
+    three bridges between of one to BRIDGE atoms. The N of an indolizidine,
+    whose rings have one bond in common, is none, and turns over."""
+    mine = {b.GetIdx() for b in atom.GetBonds()}
+    rings = [set(r) for r in atom.GetOwningMol().GetRingInfo().BondRings() if mine & set(r)]
+    for i, r in enumerate(rings):
+        for q in rings[:i]:
+            if mine <= r | q and all(1 <= len(bridge) - 1 <= BRIDGE for bridge in (r & q, r - q, q - r)):
+                return True
+    return False
+
+
+def in_aryl_oxaziridine(atom):
+    """Whether an N is an N-aryl oxaziridine's, its aryl a ring of carbon
+    alone: one Meno keeps the configuration of (its lib/chem/lonePairCentres;
+    the barrier of a 3-methyl-2,3-diphenyloxaziridine measured by Ono,
+    Splitter and Calvin, Tetrahedron Lett. 14, 4107-4110, 1973)."""
+    mol, info = atom.GetOwningMol(), atom.GetOwningMol().GetRingInfo()
+    three = [r for r in info.AtomRings() if len(r) == 3 and atom.GetIdx() in r]
+    if not any(mol.GetAtomWithIdx(i).GetSymbol() == "O" for r in three for i in r):
+        return False
+    aryl = [n.GetIdx() for n in atom.GetNeighbors() if not any(n.GetIdx() in r for r in three)]
+    return bool(aryl) and any(aryl[0] in r and all(mol.GetAtomWithIdx(i).GetIsAromatic() and mol.GetAtomWithIdx(i).GetSymbol() == "C" for i in r) for r in info.AtomRings())
+
+
+def flat_to_rdkit(atom):
+    """Whether an atom is an N of three groups that RDKit counts trigonal,
+    its lone pair beside a pi system: it reads no configuration of one from
+    a wedge, and embeds one either way whatever its tag."""
+    return atom.GetSymbol() == "N" and atom.GetDegree() == 3 and not atom.GetTotalNumHs() and not atom.GetIsAromatic() and atom.GetHybridization() == Chem.HybridizationType.SP2
+
+
+def stays_pyramid(atom):
+    """Whether an atom is an N RDKit counts trigonal that cannot turn over: Troger's base's, an N-aryl oxaziridine's."""
+    return flat_to_rdkit(atom) and (in_small_cage(atom) or in_aryl_oxaziridine(atom))
+
+
+def left_out(atom, ranks):
+    """Whether an atom is a centre RDKit's perception leaves out where it is
+    stated, by two rules (`ranks`: each atom's, those alike by constitution
+    the same). A centre of two rings, its four neighbours alike in pairs
+    or all alike: spiro[4.4]nonane-1,6-dione's, which has two hands, or
+    spiro[3.3]heptane-2,6-dicarboxylic acid's, whose two other centres state
+    a hand only with it. (Held in a structure with one hand alone it holds
+    nothing back: its two are the same molecule, its rings named the other
+    way round.) And an N RDKit counts trigonal that cannot turn over
+    (`stays_pyramid`), its three neighbours different. None at a metal or
+    bonded to one, whose wedges say its shape."""
+    if not (stays_pyramid(atom) or atom.GetDegree() == 4 and all(b.IsInRing() for b in atom.GetBonds())) or by_a_metal(atom):
+        return False
+    alike = [ranks[a.GetIdx()] for a in atom.GetNeighbors()]
+    return len(set(alike)) == 3 if len(alike) == 3 else all(alike.count(r) in (2, 4) for r in alike)
+
+
+def by_a_metal(atom):
+    """Whether an atom is a metal, or a star that stands for one's ligand, or bonded to one."""
+    return any(is_metal(a) or not a.GetAtomicNum() for a in (atom, *atom.GetNeighbors()))
+
+
+def ranks_of(mol):
+    """Each atom's rank by the structure's constitution, those alike the same."""
+    return list(Chem.CanonicalRankAtoms(mol, breakTies=False, includeChirality=False))
+
+
+def pyramids(mol, flat):
+    """A copy of `mol` with a P in the place of each N of `flat` (by index),
+    which RDKit counts trigonal (`flat_to_rdkit`): the same groups about it,
+    and a pyramid to RDKit whatever stands beside it, so that its wedges are
+    read and its tag held (measured on RDKit 2026.03.6)."""
+    stood = Chem.Mol(mol)
+    for i in flat:
+        stood.GetAtomWithIdx(i).SetAtomicNum(15)
+    stood.UpdatePropertyCache(strict=False)
+    return stood
+
+
+def senses_drawn(mol):
+    """`mol` given the tags its wedges state, as RDKit reads them before its
+    perception takes any off; and the sense of each, by atom - among them an
+    N's that cannot turn over and that RDKit counts trigonal, to which it
+    gives no tag."""
+    Chem.AssignChiralTypesFromBondDirs(mol)
+    senses = {a.GetIdx(): SENSES[a.GetChiralTag()] for a in mol.GetAtoms() if a.GetChiralTag() in SENSES}
+    flat = [a.GetIdx() for a in mol.GetAtoms() if stays_pyramid(a)]
+    if flat:
+        stood = pyramids(mol, flat)
+        # (the wedges as the block has them: RDKit has let go of one at such an N as it read the block)
+        Chem.ReapplyMolBlockWedging(stood)
+        Chem.AssignChiralTypesFromBondDirs(stood)
+        senses.update({i: SENSES[stood.GetAtomWithIdx(i).GetChiralTag()] for i in flat if stood.GetAtomWithIdx(i).GetChiralTag() in SENSES})
+    return senses
+
+
+def hold_let_go(mol, senses, given=False):
+    """`mol` with each centre of `senses` (by atom) that RDKit's perception
+    has let go held beside its tags (HELD), where it is one it leaves out
+    (`left_out`) - or whichever Meno itself names (`given`). In place."""
+    let_go = [i for i in senses if mol.GetAtomWithIdx(i).GetChiralTag() not in SENSES]
+    ranks = ranks_of(mol) if let_go and not given else []
+    for i in senses:
+        atom = mol.GetAtomWithIdx(i)
+        atom.ClearProp(HELD)
+        if i in let_go and (not by_a_metal(atom) if given else left_out(atom, ranks)):
+            atom.SetIntProp(HELD, senses[i])
+
+
+def with_held(mol):
+    """`mol` with each centre held beside RDKit's tags (HELD) given its tag, in place: for the search that embeds it."""
+    for atom in mol.GetAtoms():
+        if atom.HasProp(HELD):
+            atom.SetChiralTag(next(tag for tag, sense in SENSES.items() if sense == atom.GetIntProp(HELD)))
+    return mol
+
+
+def held_centres(mol):
+    """The centres held beside RDKit's tags, each its atom and sense: what tells two hands apart whose SMILES RDKit writes the same."""
+    return tuple((a.GetIdx(), a.GetIntProp(HELD)) for a in mol.GetAtoms() if a.HasProp(HELD))
 
 
 #: RDKit's two configurations of a single bond about which its ends are held turned (an atropisomer's).
@@ -661,6 +796,12 @@ def stated_by(mol, but=()):
     }
 
 
+def volume(places, c, i, j, k):
+    """The volume three atoms span as seen from a fourth, `c`: its sign says which way round they stand."""
+    (a, b, d), (e, f, g), (h, l, m) = ([v - u for u, v in zip(places[c], places[n])] for n in (i, j, k))
+    return (b * g - d * f) * h + (d * e - a * g) * l + (a * f - b * e) * m
+
+
 def is_as_configured(mol, places, stated=None):
     """Whether a geometry (each atom's x, y, z) has every configuration
     `mol` states (`stated`, where it was worked out before: `stated_by`):
@@ -672,11 +813,10 @@ def is_as_configured(mol, places, stated=None):
     cross = lambda u, v: [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
     dot = lambda u, v: sum(x * y for x, y in zip(u, v))
     stated = stated or stated_by(mol)
-    volume = lambda c, i, j, k: dot(cross(apart(c, i), apart(c, j)), apart(c, k))
     side = lambda i, a, b, j: dot(cross(apart(a, b), apart(a, i)), cross(apart(a, b), apart(b, j)))
     turn = lambda i, a, b, j: dot(cross(apart(i, a), apart(a, b)), apart(b, j))
     return (
-        all(sense * volume(*four) > 0 for *four, sense in stated["centres"])
+        all(sense * volume(places, *four) > 0 for *four, sense in stated["centres"])
         and all((side(*four) > 0) == cis for *four, cis in stated["doubles"])
         and all(sense * turn(*four) > 0 for *four, sense in stated["axes"])
     )
@@ -716,14 +856,24 @@ def embed(mol, count, seed, threads, free, held, holds):
     laid flat (`lay_flat`). The conformers it now has, by their ids, and
     whether from random coordinates."""
     loose = math.floor(round(count * free, 6))
-    kinds = [(n, let_go, embed_params(mol, seed, threads, let_go, held, holds)) for n, let_go in ((count - loose, False), (loose, True)) if n]
+    # (an N held that RDKit counts trigonal is embedded as a pyramid: a P in its place, at the distances of the molecule with
+    #  that N tetrahedral - `shaped`, for them alone)
+    flat = [a.GetIdx() for a in mol.GetAtoms() if a.GetChiralTag() in SENSES and flat_to_rdkit(a)]
+    stood = pyramids(mol, flat) if flat else mol
+    shaped = Chem.Mol(mol) if flat else mol
+    for i in flat:
+        shaped.GetAtomWithIdx(i).SetHybridization(Chem.HybridizationType.SP3)
+    kinds = [(n, let_go, embed_params(shaped, seed, threads, let_go, held, holds, bool(flat))) for n, let_go in ((count - loose, False), (loose, True)) if n]
     mol.RemoveAllConformers()
     # (a crowded cage embeds from random coordinates where it does not otherwise)
     for randomly in (False, True):
         for n, let_go, params in kinds:
             params.useRandomCoords = params.useRandomCoords or randomly
             params.clearConfs = False
-            made = list(rdDistGeom.EmbedMultipleConfs(mol, numConfs=n, params=params))
+            made = list(rdDistGeom.EmbedMultipleConfs(stood, numConfs=n, params=params))
+            if flat:
+                for cid in made:
+                    mol.AddConformer(Chem.Conformer(stood.GetConformer(cid)))
             if let_go:
                 lay_flat(mol, made, threads)
         if mol.GetNumConformers():
@@ -731,10 +881,11 @@ def embed(mol, count, seed, threads, free, held, holds):
     raise ValueError("no 3D structure could be made of it")
 
 
-def embed_params(mol, seed, threads, free, held, holds):
+def embed_params(mol, seed, threads, free, held, holds, own_bounds=False):
     """How a molecule's conformers are embedded: by ETKDG v3, `free` of its
     rules for torsions or not, its metals held as Meno's `holds` say and the
-    distances of `held` at their values."""
+    distances of `held` at their values - its own distances set where
+    another atom is to be embedded in the place of one of its (`own_bounds`)."""
     eta = holds["eta"] if holds else []
     params = rdDistGeom.ETKDGv3()
     if free:
@@ -752,6 +903,8 @@ def embed_params(mol, seed, threads, free, held, holds):
     if held:
         bounds = held_bounds(mol, held, bounds, free)
         params.embedFragmentsSeparately = False
+    if bounds is None and own_bounds:
+        bounds = rdDistGeom.GetMoleculeBoundsMatrix(mol, useMacrocycle14config=not free, forceTransAmides=not free)
     if bounds is not None:
         params.SetBoundsMat(bounds)
     if eta:
@@ -888,7 +1041,10 @@ def configured(mol, given):
         #  ribitol's middle carbon, its ends alike - taken off, and a ring's as its canonical form has it. Each of
         #  the 250 stereoisomers of a 70-structure set made again so is the one enumerated: 2026-11-04)
         Chem.SetDoubleBondNeighborDirections(out)
+        given_senses = {int(c["atom"]): SENSES[out.GetAtomWithIdx(int(c["atom"])).GetChiralTag()] for c in given.get("centres") or []}
         Chem.AssignStereochemistry(out, cleanIt=True, force=True)
+        # (a centre Meno names that RDKit's perception leaves out is held beside its tags: a spiro centre's)
+        hold_let_go(out, given_senses, given=True)
     return out
 
 
@@ -1656,11 +1812,12 @@ def mmff_tight(mol, ids, field, iters, threads=THREADS):
 def conformers_of(iso, how, made):
     """A stereoisomer's conformers, as RDKit makes them (`conformers`): each
     stereoisomer made itself, an enantiomer as much as any. `made` keeps
-    what has been made, by SMILES, for the rest of the request."""
-    smiles = smiles_of(iso)
-    if smiles not in made:
-        made[smiles] = conformers(iso, **how)
-    return made[smiles]
+    what has been made, by SMILES, for the rest of the request - and by the
+    centres held that the SMILES does not tell (`held_centres`)."""
+    which = (smiles_of(iso), held_centres(iso))
+    if which not in made:
+        made[which] = conformers(iso, **how)
+    return made[which]
 
 
 def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(), holds=None, fallback="UFF", threads=THREADS, free=0, starts=None):
@@ -1692,7 +1849,7 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
     if not count and starts is None:
         raise ValueError("How many conformers to try was not given.")
     eta = holds["eta"] if holds else []
-    mol = Chem.AddHs(mol)
+    mol = with_held(Chem.AddHs(mol))
     holds = with_hydrides(mol, holds)
     refused_without_mmff(mol, field, fallback)
     if rows:
@@ -1967,6 +2124,23 @@ def held_apart(entry, rows):
     return {frozenset((int(b["a1"]), int(b["a2"]))) for b in entry.get("bonds") or [] if b.get("coordination") and frozenset((int(b["a1"]), int(b["a2"]))) in pairs}
 
 
+#: The least volume, in cubic angstroms, the first three neighbours of a centre span in 3D for it to have a sense: a carbon's
+#: span about 2.6 at bonds of 1.5, a flat one's none.
+LEAST_VOLUME = 0.1
+
+
+def senses_in_3d(mol):
+    """The sense of each centre RDKit's perception leaves out (`left_out`), by
+    atom, as the molecule's own geometry has it; none for one laid flat."""
+    places, senses = mol.GetConformer().GetPositions().tolist(), {}
+    for atom in mol.GetAtoms():
+        if atom.GetDegree() >= 3:
+            v = volume(places, atom.GetIdx(), *neighbours_of(atom)[:3])
+            if abs(v) > LEAST_VOLUME:
+                senses[atom.GetIdx()] = 1 if v > 0 else -1
+    return senses
+
+
 def mol_of(entry, apart=()):
     """A molecule in 3D as Meno gives one: its atoms - element, isotope, place
     in angstroms, charge, radical - and its bonds by index with their orders;
@@ -1999,6 +2173,7 @@ def mol_of(entry, apart=()):
     mol.AddConformer(conf, assignId=True)
     sanitized(mol)
     Chem.AssignStereochemistryFrom3D(mol)
+    hold_let_go(mol, senses_in_3d(mol))
     return mol
 
 
