@@ -242,8 +242,9 @@ def tagged_ball():
     }
 
 
-def run_job(d, entry, options, scene=None):
-    """The renderer's job for one entry, its preset's files put where Meno puts them, run by Blender: its output."""
+def run_job(d, entry, options, scene=None, script=None):
+    """The renderer's job for one entry, its preset's files put where Meno puts them, run by Blender: its output. `script`: a
+    Python text run in the renderer's place, in the job's folder."""
     (pathlib.Path(d) / "scene.gltf").write_text(json.dumps(scene or tagged_ball()), encoding="utf-8")
     said = worker.answer(json.dumps({"id": 1, "op": "prepare", "step": "render", "entries": [entry], "options": options}))
     job = json.loads(said)["result"]["jobs"][0] if isinstance(said, str) else said["result"]["jobs"][0]
@@ -254,7 +255,11 @@ def run_job(d, entry, options, scene=None):
         to = pathlib.Path(d, "presets", MANIFEST["id"], f)
         to.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(FOLDER / f, to)
-    return subprocess.run([blender(), *job["args"]], cwd=d, capture_output=True, text=True, timeout=900)
+    args = job["args"]
+    if script is not None:
+        (pathlib.Path(d) / "script.py").write_text(script, encoding="utf-8")
+        args = ["script.py" if a == "render.py" else a for a in args]
+    return subprocess.run([blender(), *args], cwd=d, capture_output=True, text=True, timeout=900)
 
 
 SCENE = {"scene": "scene.gltf", "film": False, "width": 96, "height": 72, "frames": 1, "fps": 1}
@@ -292,6 +297,42 @@ class StudiosRender(unittest.TestCase):
                     self.assertGreater(opaque_share(pathlib.Path(d) / "picture.png"), 0.99)
                     # (and Blender's log says nothing is to go: no deprecated part of its API is used)
                     self.assertNotIn("DeprecationWarning", run.stdout + run.stderr)
+
+
+# run in the renderer's place: the same code keys the film, and the ball's size is written down at each frame instead of rendered
+BALLS = '''
+import json
+code = open("render.py", encoding="utf-8").read().rstrip()
+assert code.endswith("\\nmain()")
+space = {"__name__": "render", "__file__": "render.py"}
+exec(compile(code[:-len("main()")], "render.py", "exec"), space)
+seen = []
+
+def keyed_frames(scene, folder, sub, count, progress):
+    for f in range(1, count + 1):
+        scene.frame_set(f)
+        seen.append(next(o for o in scene.objects if o.get("stick") == 0.0).scale.x)
+    return [sub]
+
+space["keyed_frames"], space["assemble"] = keyed_frames, lambda *a: json.dump(seen, open("seen.json", "w"))
+space["main"]()
+'''
+
+
+@unittest.skipUnless(blender(), "Blender is not installed here")
+class PulseLoops(unittest.TestCase):
+    def test_a_ball_swells_and_settles_with_no_jump_at_the_loop_s_seam_or_between_pulses(self):
+        pulse = next(m for m in PRESETS["motions"] if m["id"] == "pulse")
+        presets = [{"interface": "preset", "from": MANIFEST["id"], "motion": {"id": "pulse", "file": pulse["file"]}, "values": {}}]
+        with tempfile.TemporaryDirectory() as d:
+            entry = {**SCENE, "film": True, "frames": 240, "fps": 30, "mode": "loop", "presets": presets}
+            run = run_job(d, entry, {"samples": 1, "background": "black", "device": "cpu", "denoise": False}, script=BALLS)
+            self.assertEqual(run.returncode, 0, run.stdout[-2500:] + run.stderr[-2500:])
+            seen = json.loads((pathlib.Path(d) / "seen.json").read_text())
+        rest = min(seen)
+        steps = [abs(b - a) / rest for a, b in zip(seen, seen[1:] + seen[:1])]
+        self.assertGreater(max(seen) / rest, 1.08)   # (it swells by a tenth as a pulse passes)
+        self.assertLess(max(steps), 0.04)            # (over some frames, never within one)
 
 
 def two_balls():
