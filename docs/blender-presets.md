@@ -141,6 +141,10 @@ A motion that can be a step says how it begins and how it ends:
   `ctx.request["frames"]`, as Once. A motion of one molecule becoming the
   next is keyed by its `key_change`, as in a film of its own.
 
+The manifest says the same of the motion, `starts` and `ends`, beside its
+`file`: Meno puts a film together by them, and offers a motion that leaves
+them out for a whole film alone.
+
 A step begins as the one before it ends: with the same molecule whole, or
 with none, when the molecule may be another. In a Loop the first step
 follows the last. The renderer refuses any other order, saying which step.
