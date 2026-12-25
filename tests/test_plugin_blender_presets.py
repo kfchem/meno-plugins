@@ -7,6 +7,7 @@ The manifest is checked everywhere. Where Blender is installed - BLENDER names i
 look of each is rendered on a tagged scene, its files put in the job as Meno puts them; elsewhere those tests are skipped.
 """
 
+import ast
 import importlib.util
 import json
 import math
@@ -67,6 +68,20 @@ class Manifest(unittest.TestCase):
         for f in declared_files():
             if (FOLDER / f).is_file():
                 self.assertTrue((FOLDER / f).read_text(encoding="utf-8").startswith("# SPDX-License-Identifier: GPL-3.0-or-later"), f)
+
+    def test_each_motion_says_what_it_begins_and_ends_with_as_its_file_does(self):
+        # (what a film of several motions is put together by, and what the renderer holds each step to)
+        for m in PRESETS["motions"]:
+            said = {}
+            for node in ast.parse((FOLDER / m["file"]).read_text(encoding="utf-8")).body:
+                if isinstance(node, ast.Assign):
+                    for target in node.targets:
+                        names, value = ([e.id for e in target.elts], ast.literal_eval(node.value)) if isinstance(target, ast.Tuple) and {getattr(e, "id", "") for e in target.elts} == {"STARTS", "ENDS"} else ([getattr(target, "id", "")], None)
+                        if value is not None:
+                            said.update(zip(names, value))
+                        elif names[0] in ("STARTS", "ENDS"):
+                            said[names[0]] = ast.literal_eval(node.value)
+            self.assertEqual((m["starts"], m["ends"]), (said["STARTS"], said["ENDS"]), m["id"])
 
     def test_a_look_s_own_choices_are_shown_with_it(self):
         looks = {x["id"] for x in PRESETS["looks"]}
