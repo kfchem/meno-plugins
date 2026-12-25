@@ -176,13 +176,13 @@ def keyed():
     # --- A's bonds let go: each follows its atoms as the first of them lifts, and shrinks into its middle
     own = {F["i"]: F for F in FLY if F["kind"] != "bud"}
     for ob, bi, off in BOND_OBJ:
-        b = BONDS[bi]; a_, c_ = b["a"], b["b"]
-        tg = min(own[a_]["t0"], own[c_]["t0"]) - 0.02
+        b = BONDS[bi]
+        tg = min(own[i]["t0"] for i in (b["a"], *b["far"])) - 0.02
         for f in range(1, N + 1):
             t = tsec(f)
             g = 1 - out_c(lin(t, tg, tg + 0.24), 2.5)
             # (its own stretch of the bond, beside it as Meno drew it)
-            qa, qb = place(own[a_], t), place(own[c_], t)
+            qa, qb = ends_of(b, lambda i: place(own[i], t))
             pa, pb = qa + (qb - qa) * ob["t0"] + off, qa + (qb - qa) * ob["t1"] + off
             m_ = pa.lerp(pb, 0.5)
             mm, q, ln = bond_frame(m_.lerp(pa, g), m_.lerp(pb, g))
@@ -190,9 +190,9 @@ def keyed():
             ob.location = mm; ob.rotation_quaternion = q; ob.scale = (max(th, 1e-6), max(th, 1e-6), max(ln / 2 / ob["half"], 1e-5))
             for path in ("location", "rotation_quaternion", "scale"): ob.keyframe_insert(path, frame=f)
 
-    # --- B's bonds, drawn out from their middles once both their atoms have landed
+    # --- B's bonds, drawn out from their middles once the atoms at both their ends have landed
     for ob, b, off in b_sticks(hero):
-        t0 = max(landed.get(b["a"], T), landed.get(b["b"], T)) + 0.03
+        t0 = max(landed.get(j, T) for j in (b["a"], *b["far"])) + 0.03
         for f in range(1, N + 1):
             draw_stick(ob, b, off, out_c(lin(tsec(f), t0, t0 + 0.3), 3), f)
 

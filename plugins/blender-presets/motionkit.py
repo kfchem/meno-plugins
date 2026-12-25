@@ -16,8 +16,9 @@
 
 A motion's `key(ctx)` calls `run(ctx, module, nominal)`, which executes this kit in a namespace holding `CFG` - the motion's
 settings, from `ctx.request` - and `CTX`, and hands the names it defines to the motion's module, whose `keyed()` then keys
-Meno's molecule: ATOMS and BONDS (each atom's element, place and radius, each bond's atoms and order), ATOM_OBJ and
-BOND_OBJ (Meno's own balls and sticks), the easing curves, studio(), camera_at() and finish().
+Meno's molecule: ATOMS and BONDS (each atom's element, place and radius; each bond's order, the atom `a` it starts from and
+those at its `far` end: one, or, of a stick to a ring's middle, the ring's), ends_of() (where a bond's two ends are), ATOM_OBJ
+and BOND_OBJ (Meno's own balls and sticks), the easing curves, studio(), camera_at() and finish().
 
 The molecule is Meno's, as the renderer took it in: its balls and sticks, their elements, places, radii and colours. It is
 staged here at 4 cm an ångström - the size of a product on a table - its middle at the origin, and the scene's other objects
@@ -164,16 +165,29 @@ def lies(ob, at, turn, size, pa, pb):
     t0, t1 = sorted(((e0 - pa).dot(d) / max(d.length_squared, 1e-12), (e1 - pa).dot(d) / max(d.length_squared, 1e-12)))
     return t0, t1, at - (pa + d * ((t0 + t1) / 2)), h
 
+def bond_of(b, at):
+    """One of Meno's bonds by its atoms' numbers here, `at` giving them from Meno's: the atom it starts from, those at its far end
+    - one, or, of a stick to a ring's middle, the ring's - and its order. None where an end has no atom drawn."""
+    a, far = at.get(b["atoms"][0]), [at[i] for i in b["centre"] or b["atoms"][1:] if i in at]
+    if a is None or not far:
+        return None
+    return {"a": a, "far": far, "order": b["order"] if b["order"] in (1, 2, 3) else 1}
+
+def ends_of(b, place):
+    """Where a bond's two ends are, `place` giving an atom's: at its atoms; a stick to a ring's middle ends in the middle of the
+    ring's, wherever they are."""
+    return place(b["a"]), sum((place(j) for j in b["far"]), Vector()) / len(b["far"])
+
 for m_ in SHOWN:
+    here_ = {i: k for (m, i), k in at_.items() if m == m_["index"]}
     for b_ in m_["bonds"]:
-        a, c = at_.get((m_["index"], b_["atoms"][0])), at_.get((m_["index"], b_["atoms"][1]))
-        # (a stick to a ring's centre, or to an atom not drawn, stays where Meno put it)
-        if a is None or c is None or b_["centre"]:
+        bond = bond_of(b_, here_)
+        # (a stick to an atom not drawn stays where Meno put it)
+        if bond is None:
             continue
         bi = len(BONDS)
-        o_ = b_["order"]
-        BONDS.append({"a": a, "b": c, "order": o_ if o_ in (1, 2, 3) else 1})
-        pa, pb = ATOMS[a]["p"], ATOMS[c]["p"]
+        BONDS.append(bond)
+        pa, pb = ends_of(bond, lambda i: ATOMS[i]["p"])
         for ob in b_["objects"]:
             onto_root(ob)
             t0, t1, off, h = lies(ob, ob.location, ob.rotation_quaternion, ob.scale, pa, pb)
@@ -202,20 +216,20 @@ if CFG.get("next") is not None:
     low_ = min(a["p"].z - a["r"] for a in NEXT_ATOMS) - CFG.get("float", 0.004)
     for a in NEXT_ATOMS: a["p"] = a["p"] - Vector((0, 0, low_))
     for b_ in nx_["bonds"]:
-        a, c = at2_.get(b_["atoms"][0]), at2_.get(b_["atoms"][1])
-        if a is None or c is None or b_["centre"]:
+        bond = bond_of(b_, at2_)
+        if bond is None:
             continue
-        o_ = b_["order"]
         # (its sticks as Meno drew them, stood with its atoms: how many, how thick, how far beside the bond, in what colour)
         sticks = []
         for ob in b_["objects"]:
             at, turn, size = ob.matrix_world.decompose()
-            t0, t1, off, h = lies(ob, at - c_ - Vector((0, 0, low_)), turn, size, NEXT_ATOMS[a]["p"], NEXT_ATOMS[c]["p"])
+            t0, t1, off, h = lies(ob, at - c_ - Vector((0, 0, low_)), turn, size, *ends_of(bond, lambda i: NEXT_ATOMS[i]["p"]))
             sticks.append({"mesh": ob.data, "col": CTX.colour_of(ob), "rad": size.x, "half": h, "t0": t0, "t1": t1, "off": off})
-        NEXT_BONDS.append({"a": a, "b": c, "order": o_ if o_ in (1, 2, 3) else 1, "sticks": sticks})
+        NEXT_BONDS.append({**bond, "sticks": sticks})
 NB = [[] for _ in ATOMS]
-for i, b in enumerate(BONDS):
-    NB[b["a"]].append(b["b"]); NB[b["b"]].append(b["a"])
+for b in BONDS:
+    for j in b["far"]:
+        NB[b["a"]].append(j); NB[j].append(b["a"])
 
 def graph_dist(sources):
     d = [1e9] * len(ATOMS); q = list(sources)
@@ -340,7 +354,7 @@ def hero_material(name="hero", extra=None):
 
 # (each stick laid from its bond's first atom to its second, as the motions key it: its Z running along the bond)
 for ob_, bi_, off_ in BOND_OBJ:
-    place_bond(ob_, bi_, off_, ATOMS[BONDS[bi_]["a"]]["p"], ATOMS[BONDS[bi_]["b"]]["p"])
+    place_bond(ob_, bi_, off_, *ends_of(BONDS[bi_], lambda i: ATOMS[i]["p"]))
 
 MOL_OBJ = ATOM_OBJ + [b[0] for b in BOND_OBJ]
 

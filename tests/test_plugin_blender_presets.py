@@ -323,9 +323,10 @@ class MotionsRender(unittest.TestCase):
                     self.assertNotIn("DeprecationWarning", run.stdout + run.stderr)
 
 
-def two_bonded():
+def two_bonded(ring=False, alone=False):
     """Two molecules as Meno draws them, a change's first and next, apart from each other and unlike in everything a stick has:
-    C-O, one thin stick in two halves, each in its atom's colour; and N=N-H, the double bond two sticks well apart, black."""
+    C-O, one thin stick in two halves, each in its atom's colour; and N=N-H, the double bond two sticks well apart, black. With
+    `ring`, the next is an O over a ring of three C, bound to the ring's middle alone: one stick in two halves; `alone`: with no first."""
     import base64
     import math
     import struct
@@ -360,10 +361,16 @@ def two_bonded():
         g["nodes"] += kids + [{"name": "Molecule", "translation": at, "children": list(range(k, k + len(kids))), "extras": {"meno": {"molecule": len(roots) - 2, "bonds": bonds}}}]
         roots.append(len(g["nodes"]) - 1)
 
-    molecule([0, 0, 0], [("C", 0.4, [0, 0, 0]), ("O", 0.35, [1.4, 0, 0])], [{"a": 0, "b": 1, "order": 1}],
-             [(0, "C", 0.08, 0, 0.7, 0), (0, "O", 0.08, 0.7, 1.4, 0)])
-    molecule([5, 1, 2], [("N", 0.4, [0, 0, 0]), ("N", 0.4, [1.2, 0, 0]), ("H", 0.25, [2.2, 0, 0])], [{"a": 0, "b": 1, "order": 2}, {"a": 1, "b": 2, "order": 1}],
-             [(0, "black", 0.05, 0, 1.2, 0.17), (0, "black", 0.05, 0, 1.2, -0.17), (1, "black", 0.12, 1.2, 2.2, 0)])
+    if not alone:
+        molecule([0, 0, 0], [("C", 0.4, [0, 0, 0]), ("O", 0.35, [1.4, 0, 0])], [{"a": 0, "b": 1, "order": 1}],
+                 [(0, "C", 0.08, 0, 0.7, 0), (0, "O", 0.08, 0.7, 1.4, 0)])
+    if ring:
+        around = [("C", 0.4, [1.6, 0.8 * math.cos(a), 0.8 * math.sin(a)]) for a in (0, 2 * math.pi / 3, 4 * math.pi / 3)]
+        molecule([5, 1, 2], [("O", 0.35, [0, 0, 0]), *around], [{"a": 0, "b": 1, "order": 1, "centre": [1, 2, 3]}],
+                 [(0, "O", 0.08, 0, 0.8, 0), (0, "C", 0.08, 0.8, 1.6, 0)])
+    else:
+        molecule([5, 1, 2], [("N", 0.4, [0, 0, 0]), ("N", 0.4, [1.2, 0, 0]), ("H", 0.25, [2.2, 0, 0])], [{"a": 0, "b": 1, "order": 2}, {"a": 1, "b": 2, "order": 1}],
+                 [(0, "black", 0.05, 0, 1.2, 0.17), (0, "black", 0.05, 0, 1.2, -0.17), (1, "black", 0.12, 1.2, 2.2, 0)])
     g["scenes"][0]["nodes"] = roots
     return g
 
@@ -382,7 +389,7 @@ def seen(scene):
     scene.view_layers[0].update()
     balls, others = [], []
     for o in scene.objects:
-        if o.hide_render or o.type != "MESH": continue
+        if o.hide_render or o.type != "MESH" or not o.data.vertices: continue
         w = [o.matrix_world @ v.co for v in o.data.vertices]
         low, high = [min(p[k] for p in w) for k in range(3)], [max(p[k] for p in w) for k in range(3)]
         if max(b - a for a, b in zip(low, high)) < 1e-3: continue      # (drawn to nothing)
@@ -390,7 +397,7 @@ def seen(scene):
         if "stick" not in o: others.append([o.name.split(".")[0], box]); continue
         landed = "mx" in o and o["mx"] > 0.5                          # (a ball that takes the next atom's colour as it lands)
         balls.append([box, [round(c, 3) for c in o["col2" if landed else "col"]][:3], bool(o.material_slots and o.material_slots[0].material)])
-    return {"molecule": sorted(balls), "others": sorted(others)}
+    return {"molecule": sorted(balls), "others": sorted(others), "steps": [o["d"] for o in scene.objects if "d" in o]}
 
 def keyed_frames(scene, folder, sub, count, progress):
     ends = []
@@ -409,13 +416,13 @@ space["main"]()
 class ChangesJoin(unittest.TestCase):
     def test_the_molecule_a_change_makes_is_the_one_the_next_piece_starts_from(self):
         for m in [m for m in PRESETS["motions"] if "change" in m.get("shortest", {})]:
-            for studio in [None, *PRESETS["studios"]]:
-                with self.subTest(motion=m["id"], studio=studio and studio["id"]), tempfile.TemporaryDirectory() as d:
+            for studio, ring in [(None, False), *((s, False) for s in PRESETS["studios"]), (None, True)]:
+                with self.subTest(motion=m["id"], studio=studio and studio["id"], ring=ring), tempfile.TemporaryDirectory() as d:
                     presets = {"interface": "preset", "from": MANIFEST["id"], "motion": {"id": m["id"], "file": m["file"]}, "values": {}}
                     if studio:
                         presets["studio"] = {"id": studio["id"], "file": studio["file"]}
                     entry = {**SCENE, "film": True, "frames": 240, "fps": 30, "mode": "loop", "presets": [presets]}
-                    run = run_job(d, entry, {"samples": 1, "background": "black", "device": "cpu", "denoise": False}, scene=two_bonded(), script=SEEN)
+                    run = run_job(d, entry, {"samples": 1, "background": "black", "device": "cpu", "denoise": False}, scene=two_bonded(ring), script=SEEN)
                     self.assertEqual(run.returncode, 0, run.stdout[-2500:] + run.stderr[-2500:])
                     pieces = json.loads((pathlib.Path(d) / "seen.json").read_text())
                     self.assertEqual(len(pieces), 2)
@@ -431,3 +438,14 @@ class ChangesJoin(unittest.TestCase):
                         # (and the camera moves on through the join: within the last frame's motion blur, and the next one's)
                         self.assertNotEqual(camera[2], camera[3])
                         self.assertNotEqual(camera_next[0], camera_next[1])
+
+    def test_a_stick_to_a_ring_s_middle_takes_part_in_a_motion_of_one_molecule(self):
+        for m in [m for m in PRESETS["motions"] if "change" not in m.get("shortest", {})]:
+            with self.subTest(motion=m["id"]), tempfile.TemporaryDirectory() as d:
+                presets = [{"interface": "preset", "from": MANIFEST["id"], "motion": {"id": m["id"], "file": m["file"]}, "values": {}}]
+                entry = {**SCENE, "film": True, "frames": 240, "fps": 30, "mode": "once", "presets": presets}
+                run = run_job(d, entry, {"samples": 1, "background": "black", "device": "cpu", "denoise": False}, scene=two_bonded(ring=True, alone=True), script=SEEN)
+                self.assertEqual(run.returncode, 0, run.stdout[-2500:] + run.stderr[-2500:])
+                [[start, end, _]] = json.loads((pathlib.Path(d) / "seen.json").read_text())
+                self.assertEqual([o for seen in (start, end) for o in seen["others"] if o[0].startswith("stick")], [])
+                self.assertLess(max(end["steps"], default=0), 1e8)          # (a pulse reaches every atom)
