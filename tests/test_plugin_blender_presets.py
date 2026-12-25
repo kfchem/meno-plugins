@@ -45,7 +45,7 @@ class Manifest(unittest.TestCase):
         renderer = json.loads((RENDERER / "manifest.json").read_text(encoding="utf-8"))
         [dep] = MANIFEST["depends"]
         self.assertEqual(dep["plugin"], renderer["id"])
-        self.assertEqual(renderer["interfaces"], [{"id": "preset", "version": "1.0.0"}])
+        self.assertEqual(renderer["interfaces"], [{"id": "preset", "version": "1.1.0"}])
         self.assertEqual(dep["interfaces"], [{"id": "preset", "versions": ">=1.0.0 <2.0.0"}])
         self.assertEqual(dep["versions"], ">=0.7.0 <0.8.0")
         self.assertTrue(renderer["version"].startswith("0.7."))

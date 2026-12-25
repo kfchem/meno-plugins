@@ -115,6 +115,44 @@ before anything is keyed, the motion's file and the names said.
 
 The renderer renders the frames and makes the film.
 
+## A film in steps
+
+A film may be made of several motions, one after the other, on one
+molecule or more (interface 1.1.0): Caffeine assembles, becomes aspirin,
+a pulse runs through it, it dissolves. The entry gives them as `steps`,
+in order, in the place of one motion for the whole film:
+
+| Field | What it is |
+|---|---|
+| `from` | The preset plugin the motion is of, one of those in `presets`. |
+| `motion` | The motion's `id` and `file`. |
+| `molecule` | The molecule it shows, by its number among those rendered, the first 0. |
+| `next` | For a motion of one molecule becoming the next: the one it becomes. |
+| `frames` | Its share of the film's frames, two or more. The shares add up to the film's. |
+
+A motion that can be a step says how it begins and how it ends:
+
+- `STARTS`: `"whole"` - the molecule as Meno drew it, at rest, with
+  nothing beside it -, `"empty"` - none of it seen - or `"dark"` - out of
+  the dark, or of a bare form: a film's first step alone.
+- `ENDS`: `"whole"` or `"empty"`.
+- `key_step(ctx, molecule)`, for a motion of one molecule: keys it over
+  `ctx.request["frames"]`, as Once. A motion of one molecule becoming the
+  next is keyed by its `key_change`, as in a film of its own.
+
+A step begins as the one before it ends: with the same molecule whole, or
+with none, when the molecule may be another. In a Loop the first step
+follows the last. The renderer refuses any other order, saying which step.
+Each step is keyed in a scene of its own; `ctx.request` says where it
+stands in the film: `start` (seconds from the film's beginning), `whole`
+(the film's length), `loop`, and `previous`, the molecule shown before
+where this step begins with another.
+
+The camera, the light and the finish are the film's, not the step's: the
+same through every join.
+
+A motion without these is offered for a whole film alone, as before.
+
 ## What a preset may change
 
 A preset changes only what it is for. A look dresses Meno's atoms and
