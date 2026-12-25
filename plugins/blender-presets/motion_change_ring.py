@@ -15,6 +15,7 @@ import motion_kit as kit
 
 NOMINAL = 5.0
 LOOPS = "seamless"
+STARTS = ENDS = "whole"
 
 
 def key_change(ctx, a, b):

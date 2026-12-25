@@ -106,12 +106,13 @@ slime suit the Dark cyclorama.
   still moving.
 
 Film looks and motions keys each of its motions with a kit the motions
-share (`motionkit.py`, and `change.py` for a change; `motion_kit.py` hands
-them over): the kit's names are handed to the motion's module before it
-is keyed, again at each keying. A name the motion binds itself is never
-replaced by the kit's: a motion that binds one of the kit's names to
-something else (the same module imported by both is not that) is refused
-before anything is keyed, the motion's file and the names said.
+share (`motionkit.py`, with `stage.py` for a film in parts and
+`change.py` for a change; `motion_kit.py` hands them over): the kit's
+names are handed to the motion's module before it is keyed, again at
+each keying. A name the motion binds itself is never replaced by the
+kit's: a motion that binds one of the kit's names to something else (the
+same module imported by both is not that) is refused before anything is
+keyed, the motion's file and the names said.
 
 The renderer renders the frames and makes the film.
 
@@ -140,6 +141,10 @@ A motion that can be a step says how it begins and how it ends:
   `ctx.request["frames"]`, as Once. A motion of one molecule becoming the
   next is keyed by its `key_change`, as in a film of its own.
 
+The manifest says the same of the motion, `starts` and `ends`, beside its
+`file`: Meno puts a film together by them, and offers a motion that leaves
+them out for a whole film alone.
+
 A step begins as the one before it ends: with the same molecule whole, or
 with none, when the molecule may be another. In a Loop the first step
 follows the last. The renderer refuses any other order, saying which step.
@@ -149,7 +154,9 @@ stands in the film: `start` (seconds from the film's beginning), `whole`
 where this step begins with another.
 
 The camera, the light and the finish are the film's, not the step's: the
-same through every join.
+same through every join. In Film looks and motions `stage.py` has the one
+camera move, every molecule stands on the same floor, and a motion that
+asks for less light (Pulse) has it between its ends alone.
 
 A motion without these is offered for a whole film alone, as before.
 

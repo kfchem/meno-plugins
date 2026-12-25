@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The part Film looks and motions' changes of molecules share: the molecule a piece ends as, who goes where, and the
-# camera that runs on through every piece of the film.
+# camera refitted from the one to the other.
 #
 # Copyright (C) 2026 Meno contributors
 #
@@ -13,22 +13,16 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
 # Public License, in this folder's LICENSE, for more details.
 """A change of molecules (docs/blender-presets.md, *A motion*): a film in pieces, one for each molecule that becomes
-the next - A, the piece's molecule, staged by the kit (motionkit.py), into B, the next. Executed after the kit, in its
-namespace, by motion_kit.py `change`, before the change's own `keyed()`.
+the next - A, the piece's molecule, staged by the kit (motionkit.py), into B, the next. Executed after the kit and the stage
+(stage.py), in their namespace, by motion_kit.py `change`, before the change's own `keyed()`.
 
-CFG adds: next (B's index among Meno's molecules: the kit gives it as NEXT_ATOMS and NEXT_BONDS), t_offset (where the piece
-starts in the film, in seconds), t_total (the film's length) and loop (whether the film comes back to its first molecule).
-Every molecule stands on the same floor (the kit's `stand`), turned as the canvas shows it. Who goes where in a change
+CFG adds: next (B's index among Meno's molecules: the kit gives it as NEXT_ATOMS and NEXT_BONDS). Who goes where in a change
 (`hungarian`) is the change's choreography: which grain flies to which place, never a mapping of the molecules.
 """
 
 # --- B, built as studio.py builds A: the scene's up the studio's up, its heavy atoms' middle on the vertical, on the floor
 # (B: Meno's next molecule, as the kit gives it - its atoms' elements, places, radii and colours, stood on the floor)
 BA, BB = NEXT_ATOMS, NEXT_BONDS
-
-def middle(atoms):
-    """The middle of a molecule's height, where the camera looks."""
-    return 0.5 * (min(a["p"].z for a in atoms) + max(a["p"].z for a in atoms))
 
 # --- who goes where
 def hungarian(cost):
@@ -94,40 +88,17 @@ def draw_stick(ob, b, off, g, f):
     ob.scale = (th, th, max(d.length * (u1 - u0) / 2 / ob["half"], 1e-5))
     for path in ("location", "rotation_quaternion", "scale"): ob.keyframe_insert(path, frame=f)
 
-# --- the camera: one move through the whole film - turning slowly the one way (Once) or swinging and back (Loop) - each
-# piece framing A, then B as it is made; where one piece ends the next begins, just there
-T_OFF, T_TOTAL = float(CFG.get("t_offset", 0.0)), float(CFG.get("t_total", CFG["seconds"]))
-# (the frames the camera is keyed on: the piece's, and one more at each end, so that a join's motion blur has its neighbour
-# and the camera is not seen to stop there)
-CAMERA_FRAMES = range(0, N + 2)
-# (frames to a second of the change's own time - its moments are timed in it, `tsec`, and played over the piece's length)
-FPSM = FPS / SCALE
-
-def film_time(f):
-    """A frame's moment in the whole film, in seconds (the film's, not the change's own)."""
-    return T_OFF + (f - 1) / FPS
-
-def fit(atoms, look_z, margin=None):
-    """The distance at which a molecule's widest extent fills `margin` of the frame, looked at from the middle of its height."""
-    margin = margin or CFG.get("margin", 0.62)
-    hw = CAM.sensor_width / 2 / CAM.lens; hh = hw * sc.render.resolution_y / sc.render.resolution_x
-    w = max(abs(a["p"].x) + a["r"] for a in atoms); h = max(abs(a["p"].z - look_z) + a["r"] for a in atoms)
-    return max(w / (hw * margin), h / (hh * margin))
-
+# --- the camera: the film's one move (stage.py), framing A, then B as it is made
 Z_A, Z_B = middle(ATOMS), middle(BA)
 D_A, D_B = fit(ATOMS, Z_A), fit(BA, Z_B)
+# (frames to a second of the change's own time - its moments are timed in it, `tsec`, and played over the piece's length)
+FPSM = FPS / SCALE
 
 def change_camera(f, refit, far=None, far_z=None, out=0.0):
     """The camera at frame f: framing A until the change refits it to B (`refit`, 0 to 1); `out` of the way, where asked, to
     framing what the change spreads out - at least `far` away, looking at the height `far_z`."""
-    u = film_time(f) / max(T_TOTAL, 1e-6)
-    if CFG.get("loop"):
-        yaw = -14.0 + 16.0 * math.sin(2 * math.pi * u); pitch = 7.0 + 2.0 * math.sin(2 * math.pi * u + 0.8)
-    else:
-        yaw = -24.0 + 30.0 * in_out(u, 2.2); pitch = 6.0 + 4.0 * in_out(u, 2.2)
-    d = (D_A + (D_B - D_A) * refit) * CFG.get("frame_room", 1.08)
+    d = D_A + (D_B - D_A) * refit
     if far is not None: d = d + (max(d, far) - d) * out
     z = Z_A + (Z_B - Z_A) * refit
     if far_z is not None: z = z + (far_z - z) * out
-    look = Vector((0, 0, z))
-    camera_at(f, yaw, pitch, d, look=look, fstop=CFG.get("fstop", 5.0))
+    stage_camera(f, d, z)

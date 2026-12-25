@@ -7,8 +7,10 @@ The manifest is checked everywhere. Where Blender is installed - BLENDER names i
 look of each is rendered on a tagged scene, its files put in the job as Meno puts them; elsewhere those tests are skipped.
 """
 
+import ast
 import importlib.util
 import json
+import math
 import os
 import pathlib
 import shutil
@@ -66,6 +68,20 @@ class Manifest(unittest.TestCase):
         for f in declared_files():
             if (FOLDER / f).is_file():
                 self.assertTrue((FOLDER / f).read_text(encoding="utf-8").startswith("# SPDX-License-Identifier: GPL-3.0-or-later"), f)
+
+    def test_each_motion_says_what_it_begins_and_ends_with_as_its_file_does(self):
+        # (what a film of several motions is put together by, and what the renderer holds each step to)
+        for m in PRESETS["motions"]:
+            said = {}
+            for node in ast.parse((FOLDER / m["file"]).read_text(encoding="utf-8")).body:
+                if isinstance(node, ast.Assign):
+                    for target in node.targets:
+                        names, value = ([e.id for e in target.elts], ast.literal_eval(node.value)) if isinstance(target, ast.Tuple) and {getattr(e, "id", "") for e in target.elts} == {"STARTS", "ENDS"} else ([getattr(target, "id", "")], None)
+                        if value is not None:
+                            said.update(zip(names, value))
+                        elif names[0] in ("STARTS", "ENDS"):
+                            said[names[0]] = ast.literal_eval(node.value)
+            self.assertEqual((m["starts"], m["ends"]), (said["STARTS"], said["ENDS"]), m["id"])
 
     def test_a_look_s_own_choices_are_shown_with_it(self):
         looks = {x["id"] for x in PRESETS["looks"]}
@@ -313,10 +329,72 @@ class ScanComesUp(unittest.TestCase):
         self.assertLess(max(steps), 0.06)            # (from dark to full in no fewer than some 25 frames of the 210)
 
 
-def opaque_share(png):
-    """The share of a picture's pixels that are opaque, as Blender reads it."""
-    code = "import bpy,sys; p=list(bpy.data.images.load(sys.argv[-1]).pixels); a=p[3::4]; print('SHARE', sum(1 for x in a if x > 0.99) / len(a))"
-    run = subprocess.run([blender(), "-b", "--factory-startup", "--python-expr", code, "--", str(png)], capture_output=True, text=True, timeout=300)
+def in_steps(steps, frames, studio=None, **more):
+    """A film in steps, as Meno hands it: each step written "motion:molecule", or "motion:molecule>next" for a change."""
+    made = []
+    for step in steps.split():
+        name, _, shown = step.partition(":")
+        shown, _, becomes = shown.partition(">")
+        motion = next(m for m in PRESETS["motions"] if m["id"] == name)
+        made.append({"from": MANIFEST["id"], "motion": {"id": name, "file": motion["file"]}, "molecule": int(shown), **({"next": int(becomes)} if becomes else {}), "frames": frames})
+    chosen = {} if studio is None else {"studio": {"id": studio["id"], "file": studio["file"]}}
+    return {**SCENE, "film": True, "fps": 30, "frames": frames * len(made), "presets": [{"interface": "preset", "from": MANIFEST["id"], **chosen}], "steps": made, **more}
+
+
+@unittest.skipUnless(blender(), "Blender is not installed here")
+class FilmInSteps(unittest.TestCase):
+    """Several motions in one film (docs/blender-presets.md, *A film in steps*): each begins as the one before it ends."""
+
+    def seen(self, entry):
+        with tempfile.TemporaryDirectory() as d:
+            run = run_job(d, entry, {"samples": 1, "background": "black", "device": "cpu", "denoise": False}, scene=two_bonded(), script=SEEN)
+            self.assertEqual(run.returncode, 0, run.stdout[-2500:] + run.stderr[-2500:])
+            return json.loads((pathlib.Path(d) / "seen.json").read_text())
+
+    def test_a_step_that_begins_with_the_molecule_begins_as_the_last_one_ended(self):
+        films = [("reveal:0 change-ring:0>1 pulse:1 change-shatter:1>0 scan:0 dissolve:0", "once"), ("assemble:0 pulse:0 change-scan:0>1 scan:1 dissolve:1", "loop")]
+        for (steps, mode), studio in zip(films, reversed(PRESETS["studios"])):
+            seen = self.seen(in_steps(steps, 90, studio, mode=mode))
+            for k, (last, first) in enumerate(zip(seen, seen[1:])):
+                with self.subTest(join=steps.split()[k:k + 2]):
+                    (_, end, camera), (start, _, camera_next) = last, first
+                    for a, b in zip(end["molecule"], start["molecule"], strict=True):
+                        self.assertEqual(a[1:], b[1:])
+                        for x, y in zip(a[0], b[0]):
+                            self.assertAlmostEqual(x, y, delta=4e-4)        # (a hundredth of an angstrom)
+                    self.assertEqual(end["others"], start["others"])
+                    for name, light in end["lights"].items():
+                        for x, y in zip(light, start["lights"][name], strict=True):
+                            self.assertAlmostEqual(x, y, delta=0.01 * max(1, abs(x)))
+                    # (the camera goes on as it went: the join's step no longer than the frame beside it)
+                    went, goes = math.dist(camera[2], camera[3]) * 4, math.dist(camera[2], camera_next[1])
+                    self.assertGreater(went, 0)
+                    self.assertLess(goes, 1.5 * went + 1e-5)
+
+    def test_between_a_step_that_ends_with_none_and_one_that_begins_with_none_nothing_is_seen(self):
+        # (the frames at the join rendered, on a transparent background: not one pixel of either molecule)
+        script = SEEN[:SEEN.index("pieces = []")] + """
+def keyed_frames(scene, folder, sub, count, progress):
+    for f in (1, count // 2, count):
+        scene.frame_set(f); scene.render.filepath = f"{folder}/{sub}-{f}.png"; bpy.ops.render.render(write_still=True)
+    return [sub]
+
+space["keyed_frames"], space["assemble"] = keyed_frames, lambda *a: None
+space["main"]()
+"""
+        with tempfile.TemporaryDirectory() as d:
+            entry = in_steps("dissolve:0 assemble:1", 90, width=160, height=90)
+            run = run_job(d, entry, {"samples": 4, "film-background": "transparent", "device": "cpu", "denoise": False}, scene=two_bonded(), script=script)
+            self.assertEqual(run.returncode, 0, run.stdout[-2500:] + run.stderr[-2500:])
+            share = {p.stem: opaque_share(p, above=0.004) for p in pathlib.Path(d).glob("step-*.png")}
+            self.assertEqual((share["step-01-90"], share["step-02-1"]), (0, 0), share)
+            self.assertGreater(min(share["step-01-1"], share["step-01-45"], share["step-02-90"]), 0.001, share)
+
+
+def opaque_share(png, above=0.99):
+    """The share of a picture's pixels that are opaque - their alpha `above` this -, as Blender reads it."""
+    code = "import bpy,sys; p=list(bpy.data.images.load(sys.argv[-1]).pixels); a=p[3::4]; print('SHARE', sum(1 for x in a if x > float(sys.argv[-2])) / len(a))"
+    run = subprocess.run([blender(), "-b", "--factory-startup", "--python-expr", code, "--", str(above), str(png)], capture_output=True, text=True, timeout=300)
     return float(next(l.split()[1] for l in run.stdout.splitlines() if l.startswith("SHARE")))
 
 
@@ -470,7 +548,8 @@ def seen(scene):
         if "stick" not in o: others.append([o.name.split(".")[0], box]); continue
         landed = "mx" in o and o["mx"] > 0.5                          # (a ball that takes the next atom's colour as it lands)
         balls.append([box, [round(c, 3) for c in o["col2" if landed else "col"]][:3], bool(o.material_slots and o.material_slots[0].material)])
-    return {"molecule": sorted(balls), "others": sorted(others), "steps": [o["d"] for o in scene.objects if "d" in o]}
+    return {"molecule": sorted(balls), "others": sorted(others), "steps": [o["d"] for o in scene.objects if "d" in o],
+            "lights": {o.name: [*o.matrix_world.translation, *o.matrix_world.to_quaternion(), o.data.energy] for o in scene.objects if o.type == "LIGHT" and not o.hide_render}}
 
 def keyed_frames(scene, folder, sub, count, progress):
     ends = []

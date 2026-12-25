@@ -175,6 +175,8 @@
             "why": "This motion is made with light traced"
           }
         ],
+        "starts": "dark",
+        "ends": "whole",
         "file": "motion_reveal.py"
       },
       {
@@ -191,6 +193,8 @@
             "why": "This motion is made with light traced"
           }
         ],
+        "starts": "whole",
+        "ends": "whole",
         "file": "motion_pulse.py"
       },
       {
@@ -208,6 +212,8 @@
             "why": "This motion is made with light traced"
           }
         ],
+        "starts": "empty",
+        "ends": "whole",
         "file": "motion_assemble.py"
       },
       {
@@ -224,6 +230,8 @@
             "why": "This motion is made with light traced"
           }
         ],
+        "starts": "whole",
+        "ends": "whole",
         "file": "motion_scan.py"
       },
       {
@@ -241,6 +249,8 @@
             "why": "This motion is made with light traced"
           }
         ],
+        "starts": "whole",
+        "ends": "empty",
         "file": "motion_dissolve.py"
       },
       {
@@ -257,6 +267,8 @@
             "why": "This motion is made with light traced"
           }
         ],
+        "starts": "whole",
+        "ends": "whole",
         "file": "motion_change_ring.py"
       },
       {
@@ -273,6 +285,8 @@
             "why": "This motion is made with light traced"
           }
         ],
+        "starts": "whole",
+        "ends": "whole",
         "file": "motion_change_scan.py"
       },
       {
@@ -289,6 +303,8 @@
             "why": "This motion is made with light traced"
           }
         ],
+        "starts": "whole",
+        "ends": "whole",
         "file": "motion_change_shatter.py"
       }
     ],
@@ -474,6 +490,7 @@
     "files": [
       "motionkit.py",
       "motion_kit.py",
+      "stage.py",
       "change.py",
       "looks_shared.py",
       "studio_common.py"
