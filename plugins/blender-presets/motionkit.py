@@ -93,7 +93,7 @@ for o_ in [o for o in sc.objects if o.type == "LIGHT"]:
     bpy.data.objects.remove(o_)
 bpy.context.view_layer.update()
 # (a change's piece is one molecule becoming the next: the stage is that molecule's - `molecule` - the others hidden, the next
-# given as its atoms and bonds alone - NEXT_ATOMS, NEXT_BONDS - for the change to draw)
+# given as its atoms and bonds alone - NEXT_ATOMS, NEXT_BONDS, each ball and stick as Meno drew it - for the change to draw)
 ONE = CFG.get("molecule")
 SHOWN = [m for m in CTX.molecules if ONE is None or m["index"] == ONE]
 
@@ -108,8 +108,15 @@ for m_ in CTX.molecules:
 balls_ = [(m, a) for m in SHOWN for a in m["atoms"]]
 if not balls_:
     raise SystemExit("motionkit.py: the scene holds no atoms to move")
-heavy_ = [a["object"].matrix_world.translation.copy() for _, a in balls_ if a["element"] != "H"] or [a["object"].matrix_world.translation.copy() for _, a in balls_]
-centre = sum(heavy_, Vector()) / len(heavy_)
+
+def heavy_middle(atoms):
+    """The middle of some of Meno's atoms, where they stand: of the heavy ones, or of all where all are hydrogens."""
+    at = [a["object"].matrix_world.translation.copy() for a in atoms if a["element"] != "H"] or [a["object"].matrix_world.translation.copy() for a in atoms]
+    return sum(at, Vector()) / max(len(at), 1)
+
+centre = heavy_middle([a for _, a in balls_])
+# (how far a change's piece stages its molecule from where the film's first stood: its backdrop is moved back by as much)
+FROM_FIRST = centre - heavy_middle(CTX.molecules[0]["atoms"]) if ONE is not None else Vector()
 # (the stage: everything Meno sent - its molecules, a studio's backdrop - at 4 cm an ångström, its molecules' middle at the
 # origin; the camera apart, which the motion places)
 STAGE = bpy.data.objects.new("stage", None); sc.collection.objects.link(STAGE)
@@ -148,6 +155,15 @@ def half_of(me):
         half_[me.name] = max((abs(v.co.z) for v in me.vertices), default=1.0) or 1.0
     return half_[me.name]
 
+def lies(ob, at, turn, size, pa, pb):
+    """How one of Meno's sticks lies on its bond, from pa to pb: where along it the stick starts and ends (0 at pa, 1 at pb),
+    how far beside it, and its mesh's half length."""
+    d = pb - pa; h = half_of(ob.data)
+    axis = turn @ Vector((0, 0, 1)) * (h * size.z)
+    e0, e1 = at - axis, at + axis
+    t0, t1 = sorted(((e0 - pa).dot(d) / max(d.length_squared, 1e-12), (e1 - pa).dot(d) / max(d.length_squared, 1e-12)))
+    return t0, t1, at - (pa + d * ((t0 + t1) / 2)), h
+
 for m_ in SHOWN:
     for b_ in m_["bonds"]:
         a, c = at_.get((m_["index"], b_["atoms"][0])), at_.get((m_["index"], b_["atoms"][1]))
@@ -158,14 +174,9 @@ for m_ in SHOWN:
         o_ = b_["order"]
         BONDS.append({"a": a, "b": c, "order": o_ if o_ in (1, 2, 3) else 1})
         pa, pb = ATOMS[a]["p"], ATOMS[c]["p"]
-        d = pb - pa
         for ob in b_["objects"]:
             onto_root(ob)
-            h = half_of(ob.data)
-            axis = ob.rotation_quaternion @ Vector((0, 0, 1)) * (h * ob.scale.z)
-            e0, e1 = ob.location - axis, ob.location + axis
-            t0, t1 = sorted(((e0 - pa).dot(d) / max(d.length_squared, 1e-12), (e1 - pa).dot(d) / max(d.length_squared, 1e-12)))
-            off = ob.location - (pa + d * ((t0 + t1) / 2))
+            t0, t1, off, h = lies(ob, ob.location, ob.rotation_quaternion, ob.scale, pa, pb)
             ob["col"] = CTX.colour_of(ob); ob["colB"] = ob["col"]; ob["stick"] = 1.0
             ob["rnd"] = random.random(); ob["bond"] = bi; ob["rad"] = ob.scale.x; ob["t0"] = t0; ob["t1"] = t1; ob["half"] = h
             BOND_OBJ.append((ob, bi, off))
@@ -186,7 +197,7 @@ if CFG.get("next") is not None:
     at2_ = {}
     for a, p, r in pts_:
         at2_[a["index"]] = len(NEXT_ATOMS)
-        NEXT_ATOMS.append({"el": a["element"], "p": p - c_, "r": r, "col": tuple(a["colour"])})
+        NEXT_ATOMS.append({"el": a["element"], "p": p - c_, "r": r, "col": tuple(a["colour"]), "mesh": a["object"].data})
     # (stood on the same floor as the stage's molecule)
     low_ = min(a["p"].z - a["r"] for a in NEXT_ATOMS) - CFG.get("float", 0.004)
     for a in NEXT_ATOMS: a["p"] = a["p"] - Vector((0, 0, low_))
@@ -195,9 +206,13 @@ if CFG.get("next") is not None:
         if a is None or c is None or b_["centre"]:
             continue
         o_ = b_["order"]
-        NEXT_BONDS.append({"a": a, "b": c, "order": o_ if o_ in (1, 2, 3) else 1})
-# (a stick's radius as Meno draws one, for the sticks a change draws of its own)
-STICK_R = sorted(b[0]["rad"] for b in BOND_OBJ)[len(BOND_OBJ) // 2] if BOND_OBJ else 0.105 * K
+        # (its sticks as Meno drew them, stood with its atoms: how many, how thick, how far beside the bond, in what colour)
+        sticks = []
+        for ob in b_["objects"]:
+            at, turn, size = ob.matrix_world.decompose()
+            t0, t1, off, h = lies(ob, at - c_ - Vector((0, 0, low_)), turn, size, NEXT_ATOMS[a]["p"], NEXT_ATOMS[c]["p"])
+            sticks.append({"mesh": ob.data, "col": CTX.colour_of(ob), "rad": size.x, "half": h, "t0": t0, "t1": t1, "off": off})
+        NEXT_BONDS.append({"a": a, "b": c, "order": o_ if o_ in (1, 2, 3) else 1, "sticks": sticks})
 NB = [[] for _ in ATOMS]
 for i, b in enumerate(BONDS):
     NB[b["a"]].append(b["b"]); NB[b["b"]].append(b["a"])
@@ -290,25 +305,6 @@ def hero_bsdf(nt, colour_socket):
 
 # --- the molecule's objects ------------------------------------------------------
 
-# (meshes for what a motion adds of its own - sparks, shards, a ring's balls)
-def sphere_mesh(name, seg=96, rings=48):
-    import bmesh
-    me = bpy.data.meshes.new(name); bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=rings, radius=1.0)
-    bm.to_mesh(me); bm.free()
-    for p in me.polygons: p.use_smooth = True
-    return me
-
-def cylinder_mesh(name, seg=48):
-    import bmesh
-    me = bpy.data.meshes.new(name); bm = bmesh.new()
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=seg, radius1=1.0, radius2=1.0, depth=2.0)
-    bm.to_mesh(me); bm.free()
-    for p in me.polygons: p.use_smooth = abs(p.normal.z) < 0.5
-    return me
-
-SPHERE = sphere_mesh("sphere"); CYL = cylinder_mesh("cyl")
-
 def bond_frame(pa, pb):
     d = pb - pa
     q = Vector((0, 0, 1)).rotation_difference(d.normalized())
@@ -349,12 +345,11 @@ for ob_, bi_, off_ in BOND_OBJ:
 MOL_OBJ = ATOM_OBJ + [b[0] for b in BOND_OBJ]
 
 def assign(m, objs=None):
-    """A material on Meno's balls and sticks, or on given objects alone (linked to the object)."""
+    """A material on Meno's balls and sticks, or on given objects alone: on the object, never on the mesh it shares."""
     for ob in (MOL_OBJ if objs is None else objs):
         if not ob.material_slots:
             ob.data.materials.append(m)
-        if objs is None:
-            ob.material_slots[0].link = "OBJECT"
+        ob.material_slots[0].link = "OBJECT"
         ob.material_slots[0].material = m
 
 
@@ -379,6 +374,9 @@ WHITE = CFG.get("bg") == "white"
 # wall; none where the scene is as asked, its background put under it by the renderer)
 BACKDROP = next((o for o in sc.objects if o.type == "MESH" and o.name.split(".")[0] in ("paper", "wall")), None)
 SWEEP = "visible" if BACKDROP is not None else "catcher"
+if BACKDROP is not None:
+    # (one backdrop for a whole change of molecules, where its first piece has it: it does not move where a piece ends)
+    BACKDROP.location += FROM_FIRST
 sc.render.film_transparent = BACKDROP is None
 
 def studio(dark=True, key=1.0, rim=1.0):

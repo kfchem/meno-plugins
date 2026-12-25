@@ -94,14 +94,9 @@ def keyed():
     for ob in COL.objects:
         if ob.type == "MESH": ob.parent = None
     for ob in ATOM_OBJ: ob.location = ATOMS[ob["idx"]]["p"]
-    BOBJ = []
-    for j, a in enumerate(BA):
-        ob = bpy.data.objects.new(f"Batom{j:03d}", SPHERE); COL.objects.link(ob)
-        ob.location = a["p"]; ob.scale = (a["r"],) * 3
-        ob["col"] = a["col"]; ob["colB"] = a["col"]; ob["stick"] = 0.0
-        BOBJ.append(ob)
-    BOBJ += [x[0] for x in b_sticks()]
+    BOBJ = [b_ball(f"Batom{j:03d}", j) for j in range(len(BA))]
     assign(mB, BOBJ)
+    BOBJ += [x[0] for x in b_sticks(mB)]
     # (each molecule seen only while some of it is: A hidden once the sheet is below it, B before the sheet reaches it - so
     # that neither costs a frame where it is all see-through)
     for ob in ATOM_OBJ + [b[0] for b in BOND_OBJ]:
@@ -176,7 +171,7 @@ def keyed():
 
     # --- the camera: the film's one move, refitting from A to B as the sheet passes
     lights, cyc = studio()
-    for f in range(1, N + 1):
+    for f in CAMERA_FRAMES:
         change_camera(f, in_out(lin(tsec(f), TS, TE + 0.4), 2.4))
     for a in bpy.data.actions:
         for fc in all_fcurves(a):

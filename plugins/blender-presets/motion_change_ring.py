@@ -47,20 +47,22 @@ def keyed():
 
     # --- who lands where: on the ring each source has its angle; an atom falls to the B atom nearest where the ring has
     # turned it, heavy to heavy and hydrogen to hydrogen, the same element preferred (Hungarian, least in all). Where B has
-    # more, a bud takes the ring beside a source; where fewer, the spare ones fall into the B atom nearest them
+    # more, a bud takes the ring beside a source; where fewer, the spare ones fall into the B atom nearest them. Where one
+    # molecule has none of a kind (carbon dioxide has no hydrogen), the other's bud from any atom of A, or fall into any of B's
     EPEN = (0.9 * K) ** 2
     FLY = []      # each: source A atom, its angle on the ring, the B atom it lands as (or falls into), kind
     for heavy in (True, False):
         As = [i for i, a in enumerate(ATOMS) if (a["el"] != "H") == heavy]
         Bs = [j for j, a in enumerate(BA) if (a["el"] != "H") == heavy]
-        if not As or not Bs:
+        if not As and not Bs:
             continue
+        buds_from, falls_into = As or range(len(ATOMS)), Bs or range(len(BA))
         srcs = [(i, ang(ATOMS[i]["p"]), "move") for i in As]
         nbud = max(0, len(Bs) - len(As))
         if nbud:
             # (buds spread round the ring: each beside its source, half a place on)
             step = 2 * math.pi / (len(As) + nbud)
-            order = sorted(As, key=lambda i: ang(ATOMS[i]["p"]))
+            order = sorted(buds_from, key=lambda i: ang(ATOMS[i]["p"]))
             for k in range(nbud):
                 i = order[(k * len(order)) // nbud]
                 srcs.append((i, ang(ATOMS[i]["p"]) + 0.5 * step * (1 if k % 2 else -1), "bud"))
@@ -81,7 +83,7 @@ def keyed():
             if c < len(Bs):
                 FLY.append({"i": i, "th": th, "j": Bs[c], "kind": kind, "inner": not heavy})
             else:
-                j = min(Bs, key=lambda j: (at_drop(srcs[r]) - BA[j]["p"]).length)
+                j = min(falls_into, key=lambda j: (at_drop(srcs[r]) - BA[j]["p"]).length)
                 FLY.append({"i": i, "th": th, "j": j, "kind": "merge", "inner": not heavy})
     print("RING " + ", ".join(f"{sum(F['kind'] == k for F in FLY)} {k}" for k in ("move", "bud", "merge")) + f", ring {RING_R / K:.1f} A", flush=True)
 
@@ -116,7 +118,7 @@ def keyed():
     for ob in ATOM_OBJ: ob.location = ATOMS[ob["idx"]]["p"]
     for F in FLY:
         if F["kind"] == "bud":
-            F["ob"] = bpy.data.objects.new(f"bud{F['j']:03d}", SPHERE); COL.objects.link(F["ob"])
+            F["ob"] = b_ball(f"bud{F['j']:03d}", F["j"])
             F["r0"] = 0.0
         else:
             F["ob"] = ATOM_OBJ[F["i"]]; F["r0"] = ATOMS[F["i"]]["r"]
@@ -189,17 +191,17 @@ def keyed():
             for path in ("location", "rotation_quaternion", "scale"): ob.keyframe_insert(path, frame=f)
 
     # --- B's bonds, drawn out from their middles once both their atoms have landed
-    for ob, b, pa, pb, rad in b_sticks():
+    for ob, b, off in b_sticks(hero):
         t0 = max(landed.get(b["a"], T), landed.get(b["b"], T)) + 0.03
         for f in range(1, N + 1):
-            draw_stick(ob, pa, pb, rad, out_c(lin(tsec(f), t0, t0 + 0.3), 3), f)
+            draw_stick(ob, b, off, out_c(lin(tsec(f), t0, t0 + 0.3), 3), f)
 
     # --- the camera: the film's one move, drawn back to hold the ring while it is out
     lights, cyc = studio()
     hw = CAM.sensor_width / 2 / CAM.lens
     D_R = (RING_R + 0.4 * K) / (hw * CFG.get("ring_margin", 0.66))
     TL = max(landed.values())
-    for f in range(1, N + 1):
+    for f in CAMERA_FRAMES:
         t = tsec(f)
         wide = in_out(lin(t, TU, TU + LIFT + LIFT_SPREAD), 2.4) * (1 - in_out(lin(t, DROP_AT, TL), 2.4))
         change_camera(f, in_out(lin(t, DROP_AT, TL + 0.4), 2.4), far=D_R, far_z=RING_Z, out=wide)

@@ -102,15 +102,7 @@ def keyed():
 
     # --- B's objects: its atoms, to fuse as their shards land, and its sticks, to be drawn after
     BCOL = bpy.data.collections.new("B"); sc.collection.children.link(BCOL)
-    b_atoms = []
-    for i, a in enumerate(BA):
-        ob = bpy.data.objects.new(f"Batom{i:03d}", SPHERE); BCOL.objects.link(ob)
-        ob.location = a["p"]; ob["col"] = a["col"]; ob["colB"] = a["col"]; ob["stick"] = 0.0; ob["r"] = a["r"]
-        b_atoms.append(ob)
-    b_bonds = []
-    for ob, b, pa, pb, rad in b_sticks():
-        COL.objects.unlink(ob); BCOL.objects.link(ob)
-        b_bonds.append((ob, b, pa, pb))
+    b_atoms = [b_ball(f"Batom{i:03d}", i) for i in range(len(BA))]
 
     # --- materials: the molecules' own; a shard's cut face hot on dark, bare porcelain on white --------------------------------
     def fuse_flash(nt, sh, col, pr):
@@ -125,8 +117,10 @@ def keyed():
         return ad.outputs[0]
     hero = hero_material(extra=fuse_flash)
     assign(hero)
+    assign(hero, b_atoms)
+    b_bonds = b_sticks(hero)
     for ob in b_atoms + [x[0] for x in b_bonds]:
-        ob.data = ob.data  # shared meshes carry the hero material
+        COL.objects.unlink(ob); BCOL.objects.link(ob)
     inner, nti, outi = new_material("inner")
     if WHITE:
         pi = nnew(nti, "ShaderNodeBsdfPrincipled", Roughness=0.55); pi.inputs["Base Color"].default_value = (0.86, 0.85, 0.83, 1)
@@ -256,21 +250,14 @@ def keyed():
             x = (f - fj) / FPSM
             k = 0.0 if x < -0.12 else spring(x + 0.12, 2.4, 6.5)
             ob.scale = (r * k,) * 3; ob.keyframe_insert("scale", frame=f)
-    for ob, b, pa, pb in b_bonds:
+    for ob, b, off in b_bonds:
         fa, fb_ = first.get(b["a"], FL), first.get(b["b"], FL)
         f0 = max(fa, fb_) + 2
         for f in range(1, N + 1):
-            g = out_c(lin(f, f0, f0 + 0.35 * FPSM), 3)
-            mid = pa.lerp(pb, 0.5)
-            a_ = mid.lerp(pa, g); b_ = mid.lerp(pb, g)
-            mm, q, ln = bond_frame(a_, b_)
-            # (thin as well as short until it is drawn: a stick of no length but full radius would show as a disc)
-            th = ob["rad"] * smooth(lin(g, 0.0, 0.15))
-            ob.location = mm; ob.rotation_quaternion = q; ob.scale = (th, th, max(ln / 2, 1e-5))
-            for path in ("location", "rotation_quaternion", "scale"): ob.keyframe_insert(path, frame=f)
+            draw_stick(ob, b, off, out_c(lin(f, f0, f0 + 0.35 * FPSM), 3), f)
 
     # --- the camera: the film's one move, refitting from A to B as it breaks and gathers
-    for f in range(1, N + 1):
+    for f in CAMERA_FRAMES:
         change_camera(f, in_out(lin(tsec(f), TB, TL + 0.6), 2.4))
     for a in bpy.data.actions:
         for fc in all_fcurves(a):

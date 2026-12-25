@@ -242,8 +242,9 @@ def tagged_ball():
     }
 
 
-def run_job(d, entry, options, scene=None):
-    """The renderer's job for one entry, its preset's files put where Meno puts them, run by Blender: its output."""
+def run_job(d, entry, options, scene=None, script=None):
+    """The renderer's job for one entry, its preset's files put where Meno puts them, run by Blender: its output. `script`: a
+    Python text run in the renderer's place, in the job's folder."""
     (pathlib.Path(d) / "scene.gltf").write_text(json.dumps(scene or tagged_ball()), encoding="utf-8")
     said = worker.answer(json.dumps({"id": 1, "op": "prepare", "step": "render", "entries": [entry], "options": options}))
     job = json.loads(said)["result"]["jobs"][0] if isinstance(said, str) else said["result"]["jobs"][0]
@@ -254,7 +255,11 @@ def run_job(d, entry, options, scene=None):
         to = pathlib.Path(d, "presets", MANIFEST["id"], f)
         to.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(FOLDER / f, to)
-    return subprocess.run([blender(), *job["args"]], cwd=d, capture_output=True, text=True, timeout=900)
+    args = job["args"]
+    if script is not None:
+        (pathlib.Path(d) / "script.py").write_text(script, encoding="utf-8")
+        args = ["script.py" if a == "render.py" else a for a in args]
+    return subprocess.run([blender(), *args], cwd=d, capture_output=True, text=True, timeout=900)
 
 
 SCENE = {"scene": "scene.gltf", "film": False, "width": 96, "height": 72, "frames": 1, "fps": 1}
@@ -316,3 +321,113 @@ class MotionsRender(unittest.TestCase):
                     self.assertEqual(run.returncode, 0, run.stdout[-2500:] + run.stderr[-2500:])
                     self.assertTrue((pathlib.Path(d) / "film.mp4").is_file())
                     self.assertNotIn("DeprecationWarning", run.stdout + run.stderr)
+
+
+def two_bonded():
+    """Two molecules as Meno draws them, a change's first and next, apart from each other and unlike in everything a stick has:
+    C-O, one thin stick in two halves, each in its atom's colour; and N=N-H, the double bond two sticks well apart, black."""
+    import base64
+    import math
+    import struct
+    g = tagged_ball()
+    around, pos, idx = 8, [], []
+    for a in range(around):
+        p = 2 * math.pi * a / around
+        pos += [math.cos(p), -0.5, math.sin(p), math.cos(p), 0.5, math.sin(p)]
+        i, j = 2 * a, 2 * ((a + 1) % around)
+        idx += [i, i + 1, j, j, i + 1, j + 1]
+    data = struct.pack(f"<{len(pos)}f", *pos) + struct.pack(f"<{len(idx)}H", *idx)
+    g["buffers"].append({"byteLength": len(data), "uri": "data:application/octet-stream;base64," + base64.b64encode(data).decode()})
+    g["bufferViews"] += [{"buffer": 1, "byteOffset": 0, "byteLength": len(pos) * 4}, {"buffer": 1, "byteOffset": len(pos) * 4, "byteLength": len(idx) * 2}]
+    g["accessors"] += [{"bufferView": 2, "componentType": 5126, "count": len(pos) // 3, "type": "VEC3", "min": [-1, -0.5, -1], "max": [1, 0.5, 1]},
+                       {"bufferView": 3, "componentType": 5123, "count": len(idx), "type": "SCALAR"}]
+    colours = {"C": [0.2, 0.2, 0.2, 1], "O": [1, 0.05, 0.05, 1], "N": [0.05, 0.1, 1, 1], "H": [0.9, 0.9, 0.9, 1], "black": [0, 0, 0, 1]}
+    g["materials"] = [{"pbrMetallicRoughness": {"baseColorFactor": c, "metallicFactor": 0, "roughnessFactor": 1}} for c in colours.values()]
+    ball = {c: k for k, c in enumerate(colours)}
+    stick = {c: k + len(colours) for c, k in ball.items()}
+    g["meshes"] = [{"name": f"ball {c}", "primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": k}]} for c, k in ball.items()]
+    g["meshes"] += [{"name": f"stick {c}", "primitives": [{"attributes": {"POSITION": 2}, "indices": 3, "material": k}]} for c, k in ball.items()]
+    g["nodes"], roots = g["nodes"][2:], [0, 1]          # (its camera and its light)
+
+    def molecule(at, atoms, bonds, sticks):
+        kids = []
+        for i, (el, r, p) in enumerate(atoms):
+            kids.append({"mesh": ball[el], "scale": [r] * 3, "translation": p, "extras": {"meno": {"atom": i, "element": el}}})
+        for b, colour, r, x0, x1, y in sticks:
+            # (laid along x: glTF's cylinder stands on y)
+            kids.append({"mesh": stick[colour], "scale": [r, x1 - x0, r], "translation": [(x0 + x1) / 2, y, 0], "rotation": [0, 0, -math.sqrt(0.5), math.sqrt(0.5)], "extras": {"meno": {"bond": b}}})
+        k = len(g["nodes"])
+        g["nodes"] += kids + [{"name": "Molecule", "translation": at, "children": list(range(k, k + len(kids))), "extras": {"meno": {"molecule": len(roots) - 2, "bonds": bonds}}}]
+        roots.append(len(g["nodes"]) - 1)
+
+    molecule([0, 0, 0], [("C", 0.4, [0, 0, 0]), ("O", 0.35, [1.4, 0, 0])], [{"a": 0, "b": 1, "order": 1}],
+             [(0, "C", 0.08, 0, 0.7, 0), (0, "O", 0.08, 0.7, 1.4, 0)])
+    molecule([5, 1, 2], [("N", 0.4, [0, 0, 0]), ("N", 0.4, [1.2, 0, 0]), ("H", 0.25, [2.2, 0, 0])], [{"a": 0, "b": 1, "order": 2}, {"a": 1, "b": 2, "order": 1}],
+             [(0, "black", 0.05, 0, 1.2, 0.17), (0, "black", 0.05, 0, 1.2, -0.17), (1, "black", 0.12, 1.2, 2.2, 0)])
+    g["scenes"][0]["nodes"] = roots
+    return g
+
+
+# run in the renderer's place: the same code keys the film, and at each piece's first and last frame what is seen is written down
+# - every ball and stick (place, thickness, colour, whether it has a material), the backdrop, the camera - instead of rendered
+SEEN = '''
+import json, bpy
+code = open("render.py", encoding="utf-8").read().rstrip()
+assert code.endswith("\\nmain()")
+space = {"__name__": "render", "__file__": "render.py"}
+exec(compile(code[:-len("main()")], "render.py", "exec"), space)
+pieces = []
+
+def seen(scene):
+    scene.view_layers[0].update()
+    balls, others = [], []
+    for o in scene.objects:
+        if o.hide_render or o.type != "MESH": continue
+        w = [o.matrix_world @ v.co for v in o.data.vertices]
+        low, high = [min(p[k] for p in w) for k in range(3)], [max(p[k] for p in w) for k in range(3)]
+        if max(b - a for a, b in zip(low, high)) < 1e-3: continue      # (drawn to nothing)
+        box = [round(x, 4) for x in low + high]
+        if "stick" not in o: others.append([o.name.split(".")[0], box]); continue
+        landed = "mx" in o and o["mx"] > 0.5                          # (a ball that takes the next atom's colour as it lands)
+        balls.append([box, [round(c, 3) for c in o["col2" if landed else "col"]][:3], bool(o.material_slots and o.material_slots[0].material)])
+    return {"molecule": sorted(balls), "others": sorted(others)}
+
+def keyed_frames(scene, folder, sub, count, progress):
+    ends = []
+    for f in (1, count):
+        scene.frame_set(f); ends.append(seen(scene))
+    ends.append([list(scene.camera.matrix_world.translation) for f in (0.75, 1, count, count + 0.25) if scene.frame_set(int(f), subframe=f - int(f)) is None])
+    pieces.append(ends)
+    return [sub]
+
+space["keyed_frames"], space["assemble"] = keyed_frames, lambda *a: json.dump(pieces, open("seen.json", "w"))
+space["main"]()
+'''
+
+
+@unittest.skipUnless(blender(), "Blender is not installed here")
+class ChangesJoin(unittest.TestCase):
+    def test_the_molecule_a_change_makes_is_the_one_the_next_piece_starts_from(self):
+        for m in [m for m in PRESETS["motions"] if "change" in m.get("shortest", {})]:
+            for studio in [None, *PRESETS["studios"]]:
+                with self.subTest(motion=m["id"], studio=studio and studio["id"]), tempfile.TemporaryDirectory() as d:
+                    presets = {"interface": "preset", "from": MANIFEST["id"], "motion": {"id": m["id"], "file": m["file"]}, "values": {}}
+                    if studio:
+                        presets["studio"] = {"id": studio["id"], "file": studio["file"]}
+                    entry = {**SCENE, "film": True, "frames": 240, "fps": 30, "mode": "loop", "presets": [presets]}
+                    run = run_job(d, entry, {"samples": 1, "background": "black", "device": "cpu", "denoise": False}, scene=two_bonded(), script=SEEN)
+                    self.assertEqual(run.returncode, 0, run.stdout[-2500:] + run.stderr[-2500:])
+                    pieces = json.loads((pathlib.Path(d) / "seen.json").read_text())
+                    self.assertEqual(len(pieces), 2)
+                    for k, balls_and_sticks in ((0, 6), (1, 4)):
+                        (_, end, camera), (start, _, camera_next) = pieces[k], pieces[1 - k]
+                        self.assertEqual(len(end["molecule"]), balls_and_sticks)
+                        self.assertTrue(all(material for _, _, material in end["molecule"]))
+                        for a, b in zip(end["molecule"], start["molecule"], strict=True):
+                            self.assertEqual(a[1:], b[1:])
+                            for x, y in zip(a[0], b[0]):
+                                self.assertAlmostEqual(x, y, delta=4e-4)        # (a hundredth of an angstrom)
+                        self.assertEqual(end["others"], start["others"])
+                        # (and the camera moves on through the join: within the last frame's motion blur, and the next one's)
+                        self.assertNotEqual(camera[2], camera[3])
+                        self.assertNotEqual(camera_next[0], camera_next[1])

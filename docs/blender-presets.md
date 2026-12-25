@@ -101,7 +101,9 @@ slime suit the Dark cyclorama.
   `change`): `key_change(ctx, a, b)`, which keys one piece, molecule `a`
   becoming molecule `b`, both Meno's as drawn. The renderer makes the
   pieces, one for each change, the camera running on through them, and
-  joins them.
+  joins them. A piece ends as the next one starts: molecule `b` made of
+  Meno's own balls and sticks, any backdrop where it stood, the camera
+  still moving.
 
 Film looks and motions keys each of its motions with a kit the motions
 share (`motionkit.py`, and `change.py` for a change; `motion_kit.py` hands
