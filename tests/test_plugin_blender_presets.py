@@ -336,6 +336,42 @@ class StudiosRender(unittest.TestCase):
                     self.assertNotIn("DeprecationWarning", run.stdout + run.stderr)
 
 
+# run in the renderer's place: the same code keys the film, and the ball's size is written down at each frame instead of rendered
+BALLS = '''
+import json
+code = open("render.py", encoding="utf-8").read().rstrip()
+assert code.endswith("\\nmain()")
+space = {"__name__": "render", "__file__": "render.py"}
+exec(compile(code[:-len("main()")], "render.py", "exec"), space)
+seen = []
+
+def keyed_frames(scene, folder, sub, count, progress):
+    for f in range(1, count + 1):
+        scene.frame_set(f)
+        seen.append(next(o for o in scene.objects if o.get("stick") == 0.0).scale.x)
+    return [sub]
+
+space["keyed_frames"], space["assemble"] = keyed_frames, lambda *a: json.dump(seen, open("seen.json", "w"))
+space["main"]()
+'''
+
+
+@unittest.skipUnless(blender(), "Blender is not installed here")
+class PulseLoops(unittest.TestCase):
+    def test_a_ball_swells_and_settles_with_no_jump_at_the_loop_s_seam_or_between_pulses(self):
+        pulse = next(m for m in PRESETS["motions"] if m["id"] == "pulse")
+        presets = [{"interface": "preset", "from": MANIFEST["id"], "motion": {"id": "pulse", "file": pulse["file"]}, "values": {}}]
+        with tempfile.TemporaryDirectory() as d:
+            entry = {**SCENE, "film": True, "frames": 240, "fps": 30, "mode": "loop", "presets": presets}
+            run = run_job(d, entry, {"samples": 1, "background": "black", "device": "cpu", "denoise": False}, script=BALLS)
+            self.assertEqual(run.returncode, 0, run.stdout[-2500:] + run.stderr[-2500:])
+            seen = json.loads((pathlib.Path(d) / "seen.json").read_text())
+        rest = min(seen)
+        steps = [abs(b - a) / rest for a, b in zip(seen, seen[1:] + seen[:1])]
+        self.assertGreater(max(seen) / rest, 1.08)   # (it swells by a tenth as a pulse passes)
+        self.assertLess(max(steps), 0.04)            # (over some frames, never within one)
+
+
 def two_balls():
     """Two molecules of one ball each, tagged as Meno tags them: a change's first and next."""
     g = tagged_ball()

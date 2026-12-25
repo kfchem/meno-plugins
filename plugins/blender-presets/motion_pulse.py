@@ -26,6 +26,9 @@ def keyed():
     V = CFG.get("speed", 9.0)          # bonds a second (faster: the maintainer, 2026-10-16)
     T0 = 0.0 if LOOP else 1.5          # release
     EVERY = CFG["seconds"] / CFG.get("pulses", 3) if LOOP else 1e6
+    # (in a loop each point sees the pulses come one after the other, however far it is from the sources: its own time runs from
+    # LEAD before one reaches it to LEAD before the next does, and is set back there, where nothing of either is seen on it)
+    LEAD = 0.5
     W, TAIL = 0.16, CFG.get("tail", 0.35 if WHITE else 0.8)
     ENERGY = CFG.get("energy", (0.0, 0.18, 1.0, 1) if WHITE else (0.02, 0.35, 1.0, 1))
     ECHO = 0.0 if LOOP else 0.55
@@ -38,10 +41,11 @@ def keyed():
         stick = attr(nt, "stick").outputs["Fac"]
         ds = math_(nt, "MINIMUM", math_(nt, "ADD", dA, u), math_(nt, "ADD", dB, math_(nt, "SUBTRACT", 1.0, u)))
         deff = nnew(nt, "ShaderNodeMix", data_type="FLOAT"); nt.links.new(stick, deff.inputs[0]); nt.links.new(d, deff.inputs[2]); nt.links.new(ds, deff.inputs[3])
-        ph = math_(nt, "SUBTRACT", T, T0)
-        if LOOP: ph = math_(nt, "FLOORED_MODULO", ph, EVERY)
+        # (a point's own time: from the moment the pulse reaches it)
+        ph = math_(nt, "SUBTRACT", math_(nt, "SUBTRACT", T, T0), math_(nt, "DIVIDE", deff.outputs[0], V))
+        if LOOP: ph = math_(nt, "SUBTRACT", math_(nt, "FLOORED_MODULO", math_(nt, "ADD", ph, LEAD), EVERY), LEAD)
         def glow(shift, k):
-            x = math_(nt, "SUBTRACT", math_(nt, "MULTIPLY", math_(nt, "SUBTRACT", ph, shift), V), deff.outputs[0])
+            x = math_(nt, "MULTIPLY", math_(nt, "SUBTRACT", ph, shift), V)
             xw = math_(nt, "DIVIDE", x, W)
             head = math_(nt, "EXPONENT", math_(nt, "MULTIPLY", math_(nt, "MULTIPLY", xw, xw), -1.0))
             xa = math_(nt, "DIVIDE", x, 0.6)
@@ -53,10 +57,11 @@ def keyed():
         if ECHO:
             h2, t2, a2 = glow(ECHO, 0.35)
             head = math_(nt, "ADD", h1, h2); tail = math_(nt, "ADD", t1, t2); heada = math_(nt, "ADD", a1, a2)
-        # charge gathering at the sources just before release
-        pre = math_(nt, "POWER", math_(nt, "MAP_RANGE", 0, 0, 0) if False else math_(nt, "DIVIDE", math_(nt, "ADD", ph, 0.5) if not LOOP else math_(nt, "SUBTRACT", ph, EVERY - 0.5), 0.5, None, True), 2.0)
+        # charge gathering at the sources just before release, and gone with the head as it leaves them
+        pre = math_(nt, "POWER", math_(nt, "DIVIDE", math_(nt, "ADD", ph, 0.5), 0.5, None, True), 2.0)
         issrc = math_(nt, "LESS_THAN", deff.outputs[0], 0.01)
-        pre = math_(nt, "MULTIPLY", math_(nt, "MULTIPLY", pre, issrc), math_(nt, "LESS_THAN", ph, 0.0) if not LOOP else math_(nt, "GREATER_THAN", ph, EVERY - 0.5))
+        left = math_(nt, "DIVIDE", math_(nt, "MULTIPLY", math_(nt, "MAXIMUM", ph, 0.0), V), 0.6)
+        pre = math_(nt, "MULTIPLY", math_(nt, "MULTIPLY", pre, issrc), math_(nt, "EXPONENT", math_(nt, "MULTIPLY", math_(nt, "MULTIPLY", left, left), -1.0)))
         lw = nnew(nt, "ShaderNodeLayerWeight", Blend=0.35)
         rimf = math_(nt, "SUBTRACT", 1.0, lw.outputs["Facing"])          # 0 facing, 1 at the edge
         rimf = math_(nt, "POWER", rimf, 1.6)
@@ -100,15 +105,16 @@ def keyed():
     D = fit_distance(CFG.get("margin", 0.72))
 
     def head_at(t, d):
-        ph = t - T0
-        if LOOP: ph = ph % EVERY
+        ph = t - T0 - d / V
+        if LOOP: ph = (ph + LEAD) % EVERY - LEAD
         s = 0.0
         for shift, k in ((0.0, 1.0), (ECHO, 0.35)) if ECHO else ((0.0, 1.0),):
-            x = (ph - shift) * V - d
+            x = (ph - shift) * V
             s += k * math.exp(-(x / 0.8) ** 2)
         return s
 
-    for f in range(1, N + 1):
+    # (keyed one frame past both ends: the motion blur at a loop's seam has its neighbour)
+    for f in range(0, N + 2):
         t = tsec(f)
         for ob in ATOM_OBJ:
             r = ob["r"] * (1 + 0.10 * head_at(t - 0.04, ob["d"]))
