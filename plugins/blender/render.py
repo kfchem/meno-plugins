@@ -53,6 +53,8 @@ The settings (all checked by the worker that wrote them):
     presets     where a preset plugin's look, studio or motion is chosen (docs/blender-presets.md): for each such
                 plugin, which (`from`), the chosen ones' files (`look`, `studio`, `motion`) and its own options (`values`); its files
                 are in the job's folder, under presets/<plugin id>/, put there by Meno
+    steps       a film in steps: its motions one after the other, each of a preset plugin among `presets` (`from`, `motion`), the
+                molecule it shows (`molecule`), the one that becomes (`next`) where it is a change, and its `frames`
     mode        a film's: "once" or "loop"
     shading     "lit", as a renderer lights it, or "toon": each material a Toon BSDF in the colour it had,
                 lit in one band - `band` its size - which Cycles draws as a band, without noise removal
@@ -801,6 +803,48 @@ def change_film(s, folder, scene_path, gltf, meno, motion):
     return made
 
 
+def steps_film(s, folder, scene_path, gltf, meno):
+    """A film in steps: several motions, one after the other - of one molecule (`key_step`), or of one becoming the next
+    (`key_change`) - each keyed in a scene of its own, on the stage they share. The frames, in order.
+
+    A step begins as the one before it ends: with the same molecule whole, or with none of it (`STARTS`, `ENDS`); a motion that
+    begins in the dark can only be the first. Loop's last step is followed by its first."""
+    steps, loop = s["steps"], s["mode"] == "loop"
+    motions = [presets.module_of(folder, p, "motion") for p in steps]
+    for k, (p, m) in enumerate(zip(steps, motions)):
+        if not hasattr(m, "key_change" if "next" in p else "key_step"):
+            raise SystemExit(f"render.py: step {k + 1} of the film has a motion that cannot be one of several")
+        if k == 0 and not loop:
+            continue
+        q, before = steps[k - 1], motions[k - 1]
+        if m.STARTS != before.ENDS or (m.STARTS == "whole" and p["molecule"] != q.get("next", q["molecule"])):
+            raise SystemExit(f"render.py: step {k + 1} of the film does not begin as the step before it ends")
+    progress = Progress(s["frames"])
+    say("progress 0/100")
+    made, start = [], 0
+    for k, (p, motion) in enumerate(zip(steps, motions)):
+        scene, ctx = built(s, folder, scene_path, gltf, meno)
+        # (every step's molecules are there, before a frame is rendered)
+        for j, r in enumerate(steps if k == 0 else []):
+            if max(r["molecule"], r.get("next", 0)) >= len(ctx.molecules):
+                raise SystemExit(f"render.py: step {j + 1} of the film is of a molecule the scene does not hold")
+        n = p["frames"]
+        # (the molecule shown before, where this step begins with another: the last one has gone, and this one comes)
+        q = steps[k - 1] if k or loop else p
+        shown = q.get("next", q["molecule"])
+        ctx.request.update(frames=n, seconds=n / s["fps"], mode="once", start=start / s["fps"], whole=s["frames"] / s["fps"], loop=loop,
+                           previous=ctx.molecules[shown]["index"] if shown != p["molecule"] else None)
+        say(f"Step {k + 1} of {len(steps)}")
+        if "next" in p:
+            motion.key_change(ctx, ctx.molecules[p["molecule"]], ctx.molecules[p["next"]])
+        else:
+            motion.key_step(ctx, ctx.molecules[p["molecule"]])
+        made += keyed_frames(scene, folder, f"step-{k + 1:02d}", n, progress)
+        start += n
+    progress.end()
+    return made
+
+
 def main():
     s = settings_of()
     folder = os.getcwd()
@@ -809,7 +853,9 @@ def main():
         gltf = json.load(f)
     meno = (gltf.get("scenes") or [{}])[0].get("extras", {}).get("meno", {})
     motion = presets.load(folder, s, "motion")
-    if motion is not None:
+    if s.get("steps"):
+        assemble(steps_film(s, folder, scene_path, gltf, meno), s, folder)
+    elif motion is not None:
         film = change_film if hasattr(motion, "key_change") else motion_film
         assemble(film(s, folder, scene_path, gltf, meno, motion), s, folder)
     else:

@@ -200,7 +200,7 @@ class Preset(unittest.TestCase):
 
     def test_the_renderer_declares_no_look_or_motion(self):
         m = json.loads((FOLDER / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(m["interfaces"], [{"id": "preset", "version": "1.0.0"}])
+        self.assertEqual(m["interfaces"], [{"id": "preset", "version": "1.1.0"}])
         for role in m["roles"]:
             self.assertNotIn("looks", role)
             self.assertNotIn("motions", role)
@@ -765,6 +765,84 @@ def png_pixel(png, x, y):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def in_steps(steps, **more):
+    """A film in steps of some preset plugin's motions, as Meno hands it: each step (motion, molecule, next or None, frames)."""
+    made = [{"from": "some-presets", "motion": {"id": m, "file": f"{m}.py"}, "molecule": a, **({} if b is None else {"next": b}), "frames": n} for m, a, b, n in steps]
+    return {**SCENE, "film": True, "fps": 2, "frames": sum(s["frames"] for s in made), "presets": [{"interface": "preset", "from": "some-presets"}], "steps": made, **more}
+
+
+class Steps(unittest.TestCase):
+    """A film in steps (docs/blender-presets.md, *A film in steps*): several motions one after the other."""
+
+    def test_are_passed_to_render_py_as_asked(self):
+        said = ask("prepare", step="render", entries=[in_steps([("show", 0, None, 4), ("turn", 0, 1, 2)], mode="loop")], options={})
+        settings = json.loads({f["name"]: f["text"] for f in said["result"]["jobs"][0]["files"]}["render.json"])
+        self.assertEqual(settings["steps"], [{"from": "some-presets", "motion": {"id": "show", "file": "show.py"}, "molecule": 0, "frames": 4},
+                                             {"from": "some-presets", "motion": {"id": "turn", "file": "turn.py"}, "molecule": 0, "next": 1, "frames": 2}])
+
+    def test_of_another_shape_are_refused(self):
+        good = in_steps([("show", 0, None, 4), ("turn", 0, 1, 2)])
+        self.assertTrue(ask("prepare", step="render", entries=[good], options={})["ok"])
+        first = good["steps"][0]
+        for bad in [{"steps": []}, {"steps": "show"}, {"frames": 7}, {"steps": [{**first, "frames": 6, "motion": {"file": "../elsewhere.py"}}]},
+                    {"steps": [{**first, "frames": 6, "from": "another"}]}, {"steps": [{**first, "frames": 6, "molecule": -1}]}, {"presets": None},
+                    {"presets": [{"interface": "preset", "from": "some-presets", "motion": {"file": "show.py"}}]}]:
+            self.assertFalse(ask("prepare", step="render", entries=[{**good, **bad}], options={})["ok"], bad)
+
+    #: Motions that key nothing and say what they are asked: of one molecule, of one becoming the next, and one that ends with none.
+    MOTIONS = {"show": """STARTS = ENDS = "whole"
+def key_step(ctx, molecule):
+    r = ctx.request
+    ctx.say(f"SHOW {molecule['index']} from {r['start']} of {r['whole']} for {r['seconds']}, before {r['previous']}, loop {r['loop']}")
+""", "turn": """STARTS = ENDS = "whole"
+def key_change(ctx, a, b):
+    ctx.say(f"TURN {a['index']} into {b['index']} from {ctx.request['start']}")
+""", "go": """STARTS, ENDS = "whole", "empty"
+def key_step(ctx, molecule):
+    ctx.say(f"GO {molecule['index']}")
+""", "come": """STARTS, ENDS = "empty", "whole"
+def key_step(ctx, molecule):
+    ctx.say(f"COME {molecule['index']}, before {ctx.request['previous']}")
+""", "alone": "def key(ctx): pass\n"}
+
+    def film(self, d, steps, **more):
+        scene = {**BALL, **ball_mesh()}
+        node = next(i for i, n in enumerate(scene["nodes"]) if "mesh" in n)
+        balls = [{**scene["nodes"][node], "extras": {"meno": {"atom": 0, "element": "C"}}} for _ in range(2)]
+        n = len(scene["nodes"])
+        scene["nodes"] = scene["nodes"] + balls + [{"children": [n + i], "extras": {"meno": {"molecule": i, "bonds": []}}} for i in range(2)]
+        scene["scenes"] = [{**scene["scenes"][0], "nodes": [i for i in scene["scenes"][0]["nodes"] if i != node] + [n + 2, n + 3]}]
+        d = pathlib.Path(d)
+        (d / "scene.gltf").write_text(json.dumps(scene), encoding="utf-8")
+        (d / "presets/some-presets").mkdir(parents=True)
+        for name, text in self.MOTIONS.items():
+            (d / "presets/some-presets" / f"{name}.py").write_text(text, encoding="utf-8")
+        said = ask("prepare", step="render", entries=[in_steps(steps, width=32, height=32, **more)], options={"samples": 1, "device": "cpu", "denoise": False})
+        for f in said["result"]["jobs"][0]["files"]:
+            (d / f["name"]).write_text(f["text"], encoding="utf-8")
+        return subprocess.run([blender(), *said["result"]["jobs"][0]["args"]], cwd=d, capture_output=True, text=True, timeout=600)
+
+    @unittest.skipUnless(blender(), "Blender is not installed here")
+    def test_are_keyed_in_turn_each_told_where_it_stands_in_the_film(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = self.film(d, [("show", 0, None, 4), ("turn", 0, 1, 2), ("go", 1, None, 2), ("come", 0, None, 2)], mode="loop")
+            self.assertEqual(run.returncode, 0, run.stdout[-2000:] + run.stderr[-2000:])
+            said = [line for line in run.stdout.splitlines() if re.match(r"(SHOW|TURN|GO|COME) ", line)]
+            self.assertEqual(said, ["SHOW 0 from 0.0 of 5.0 for 2.0, before None, loop True", "TURN 0 into 1 from 2.0", "GO 1", "COME 0, before 1"])
+            self.assertEqual([len(list(pathlib.Path(d, "frames", f"step-{k:02d}").glob("*.png"))) for k in (1, 2, 3, 4)], [4, 2, 2, 2])
+            self.assertTrue(pathlib.Path(d, "film.mp4").stat().st_size > 0)
+
+    @unittest.skipUnless(blender(), "Blender is not installed here")
+    def test_that_do_not_begin_as_the_last_one_ended_are_refused(self):
+        for steps, mode, step in [([("show", 0, None, 2), ("show", 1, None, 2)], "once", 2), ([("go", 0, None, 2), ("show", 0, None, 2)], "once", 2),
+                                  ([("turn", 0, 1, 2)], "loop", 1), ([("show", 0, None, 2), ("alone", 0, None, 2)], "once", 2), ([("go", 0, None, 2), ("come", 5, None, 2)], "once", 2)]:
+            with self.subTest(steps=steps), tempfile.TemporaryDirectory() as d:
+                run = self.film(d, steps, mode=mode)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(f"step {step} of", run.stdout + run.stderr)
+                self.assertEqual(list(pathlib.Path(d).glob("frames/**/*.png")), [], "nothing was rendered before")
 
 
 spec_p = importlib.util.spec_from_file_location("plugin_blender_presets", FOLDER / "presets.py")

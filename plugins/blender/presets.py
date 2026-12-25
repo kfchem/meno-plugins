@@ -196,8 +196,12 @@ def load(folder, entry, kind):
     """The chosen look's, studio's or motion's module, run from the preset's folder - its shared files importable beside it;
     none where none of that kind was chosen."""
     item = item_of(entry, kind)
-    if item is None:
-        return None
+    return None if item is None else module_of(folder, item, kind)
+
+
+def module_of(folder, item, kind):
+    """The module of the look, studio or motion (`kind`) that `item` names - a preset plugin's choices, or a step of a film
+    (`steps`) - from that plugin's files."""
     base = preset_folder(folder, item)
     name = item[kind].get("file")
     path = os.path.normpath(os.path.join(base, name))

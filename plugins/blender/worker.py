@@ -74,6 +74,7 @@ KINDS = ("look", "studio", "motion")
 PLUGIN_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 PRESET_FILE = re.compile(r"^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_/.-]{0,127}\.py$")
 MODES = {"once", "loop"}
+STEPS_MOST = 100
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.gltf$")
 
 
@@ -145,6 +146,28 @@ def presets_of(items):
     return out
 
 
+def steps_of(items, presets, frames):
+    """A film's steps as Meno hands them (`steps`): each a motion of a preset plugin among `presets`, the molecule it shows, the
+    one it becomes (`next`) where it is a change, and its share of the film's frames - each checked for its shape alone."""
+    if not isinstance(items, list) or not 1 <= len(items) <= STEPS_MOST:
+        raise Refused(f"a film's steps are not a list of 1 to {STEPS_MOST}")
+    if any("motion" in p for p in presets):
+        raise Refused("a film in steps has one motion chosen for all of it too")
+    out = []
+    for s in items:
+        p = preset_of({"interface": INTERFACE, "from": s.get("from"), "motion": s.get("motion")}) if isinstance(s, dict) else {}
+        if "motion" not in p:
+            raise Refused("a step of a film has no motion")
+        if p["from"] not in {q["from"] for q in presets}:
+            raise Refused("a step's motion is of a preset plugin that is not handed")
+        out.append({"from": p["from"], "motion": p["motion"], "molecule": whole(s.get("molecule"), "A step's molecule", 0, 9999),
+                    **({"next": whole(s["next"], "A step's next molecule", 0, 9999)} if s.get("next") is not None else {}),
+                    "frames": whole(s.get("frames"), "A step's frames", 2, 3600)})
+    if sum(s["frames"] for s in out) != frames:
+        raise Refused("a film's steps do not add up to its frames")
+    return out
+
+
 def plugin_home():
     """The plugin's data folder, where its environment (`venv`) and its files (`files`, Blender's own) are: the folder holding the environment this worker runs in. None where it is run some other way (a test)."""
     prefix = os.path.abspath(sys.prefix)
@@ -197,13 +220,15 @@ def settings_of(entry, options):
     matte = matte_of(width, height) if film and background == "transparent" else None
     if film and background == "transparent" and matte is None:
         raise Refused(TOO_LARGE)
+    frames = whole(entry.get("frames", 1), "The frames", 1, 3600)
+    presets = presets_of(entry["presets"]) if entry.get("presets") is not None else []
     return {
         "scene": scene,
         "out": FILM if film else PICTURE,
         "film": film,
         "width": width,
         "height": height,
-        "frames": whole(entry.get("frames", 1), "The frames", 1, 3600),
+        "frames": frames,
         "fps": whole(entry.get("fps", 1), "The frames a second", 1, 120),
         "engine": one_of(options.get("engine", "cycles"), "engine", ENGINES),
         "samples": whole(options.get("samples", 128), "The samples", 1, 4096),
@@ -226,7 +251,9 @@ def settings_of(entry, options):
         "outline_colour": one_of(entry.get("outline_colour", "black"), "outline colour", OUTLINE_COLOURS),
         # (a film's Once or Loop, and a preset's look, studio or motion, where one is chosen)
         **({"mode": one_of(entry.get("mode", "once"), "mode", MODES)} if film else {}),
-        **({"presets": presets_of(entry["presets"])} if entry.get("presets") is not None else {}),
+        **({"presets": presets} if presets else {}),
+        # (a film in steps: several motions, one after the other, on one or more molecules)
+        **({"steps": steps_of(entry["steps"], presets, frames)} if film and entry.get("steps") is not None else {}),
     }
 
 

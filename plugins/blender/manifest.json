@@ -1,7 +1,7 @@
 {
   "id": "blender",
   "name": "Blender",
-  "version": "0.7.8",
+  "version": "0.7.9",
   "uses": [
     {
       "name": "Blender",
@@ -70,7 +70,7 @@
   "interfaces": [
     {
       "id": "preset",
-      "version": "1.0.0"
+      "version": "1.1.0"
     }
   ],
   "roles": [
