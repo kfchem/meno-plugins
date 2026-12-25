@@ -29,13 +29,9 @@ def keyed():
         if u < 0.5: return ZTOP + (ZBOT - ZTOP) * in_out(lin(u, 0.05, 0.42), 2.2)
         return ZBOT + (ZTOP - ZBOT) * in_out(lin(u, 0.55, 0.92), 2.2)
 
-    def flicker(t):
-        if LOOP: return 1.0
-        steps = [(0.15, 0.35), (0.3, 0.0), (0.42, 0.6), (0.55, 0.15), (0.75, 1.0)]
-        v = 0.0
-        for a, b in steps:
-            if t >= a: v = b
-        return v
+    def comes_up(t):
+        """The hologram's brightness: played once, it comes up out of the dark evenly, before the sheet is seen."""
+        return 1.0 if LOOP else smooth(lin(t, 0.1, 1.2))
 
     # the plane's height and the hologram's brightness as keyed values the shaders read
     ctrl = bpy.data.objects.new("scan", None); sc.collection.objects.link(ctrl)
@@ -115,7 +111,7 @@ def keyed():
             camera_at(f, -12 + 22 * c, 4 + 5 * c, D * (1.1 - 0.1 * c), fstop=4.5)
         ctrl.location = (0, 0, hz(t)); ctrl.keyframe_insert("location", frame=f)
         rf = 1.0 if LOOP else 1 - smoother(lin(t, 4.6, 6.0))
-        vals.location = (flicker(t), 0.7 * on, rf); vals.keyframe_insert("location", frame=f)
+        vals.location = (comes_up(t), 0.7 * on, rf); vals.keyframe_insert("location", frame=f)
     linear_keys()
     finish(bloom=0.6, threshold=2.0, glow_size=0.6)
     render()

@@ -242,8 +242,9 @@ def tagged_ball():
     }
 
 
-def run_job(d, entry, options, scene=None):
-    """The renderer's job for one entry, its preset's files put where Meno puts them, run by Blender: its output."""
+def run_job(d, entry, options, scene=None, script=None):
+    """The renderer's job for one entry, its preset's files put where Meno puts them, run by Blender: its output. `script`: a
+    Python text run in the renderer's place, in the job's folder."""
     (pathlib.Path(d) / "scene.gltf").write_text(json.dumps(scene or tagged_ball()), encoding="utf-8")
     said = worker.answer(json.dumps({"id": 1, "op": "prepare", "step": "render", "entries": [entry], "options": options}))
     job = json.loads(said)["result"]["jobs"][0] if isinstance(said, str) else said["result"]["jobs"][0]
@@ -254,7 +255,11 @@ def run_job(d, entry, options, scene=None):
         to = pathlib.Path(d, "presets", MANIFEST["id"], f)
         to.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(FOLDER / f, to)
-    return subprocess.run([blender(), *job["args"]], cwd=d, capture_output=True, text=True, timeout=900)
+    args = job["args"]
+    if script is not None:
+        (pathlib.Path(d) / "script.py").write_text(script, encoding="utf-8")
+        args = ["script.py" if a == "render.py" else a for a in args]
+    return subprocess.run([blender(), *args], cwd=d, capture_output=True, text=True, timeout=900)
 
 
 SCENE = {"scene": "scene.gltf", "film": False, "width": 96, "height": 72, "frames": 1, "fps": 1}
@@ -269,6 +274,43 @@ class LooksRender(unittest.TestCase):
                 run = run_job(d, entry, {"samples": 2, "background": "white", "device": "cpu", "denoise": False})
                 self.assertEqual(run.returncode, 0, run.stdout[-2500:] + run.stderr[-2500:])
                 self.assertTrue((pathlib.Path(d) / "picture.png").is_file())
+
+
+# run in the renderer's place: the same code keys the film, and the hologram's brightness is written down at each frame instead of rendered
+HOLOGRAM = '''
+import json
+code = open("render.py", encoding="utf-8").read().rstrip()
+assert code.endswith("\\nmain()")
+space = {"__name__": "render", "__file__": "render.py"}
+exec(compile(code[:-len("main()")], "render.py", "exec"), space)
+seen = []
+
+def keyed_frames(scene, folder, sub, count, progress):
+    for f in range(1, count + 1):
+        scene.frame_set(f)
+        seen.append(scene.objects["scan values"].matrix_world.translation.x)
+    return [sub]
+
+space["keyed_frames"], space["assemble"] = keyed_frames, lambda *a: json.dump(seen, open("seen.json", "w"))
+space["main"]()
+'''
+
+
+@unittest.skipUnless(blender(), "Blender is not installed here")
+class ScanComesUp(unittest.TestCase):
+    def test_the_hologram_comes_up_evenly_and_never_goes_back(self):
+        scan = next(m for m in PRESETS["motions"] if m["id"] == "scan")
+        presets = [{"interface": "preset", "from": MANIFEST["id"], "motion": {"id": "scan", "file": scan["file"]}, "values": {}}]
+        with tempfile.TemporaryDirectory() as d:
+            entry = {**SCENE, "film": True, "frames": 210, "fps": 30, "mode": "once", "presets": presets}
+            run = run_job(d, entry, {"samples": 1, "background": "black", "device": "cpu", "denoise": False}, script=HOLOGRAM)
+            self.assertEqual(run.returncode, 0, run.stdout[-2500:] + run.stderr[-2500:])
+            seen = json.loads((pathlib.Path(d) / "seen.json").read_text())
+        steps = [b - a for a, b in zip(seen, seen[1:])]
+        self.assertAlmostEqual(seen[0], 0, places=6)
+        self.assertAlmostEqual(seen[-1], 1, places=6)
+        self.assertGreaterEqual(min(steps), 0)
+        self.assertLess(max(steps), 0.06)            # (from dark to full in no fewer than some 25 frames of the 210)
 
 
 def opaque_share(png):
