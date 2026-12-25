@@ -127,10 +127,25 @@ DIPOLAR_ACCEPTORS = {"B", "Al", "Ga", "In", "Tl"}
 DIPOLAR_DONORS = {"N", "P", "As", "O", "S", "Se", "F", "Cl", "Br", "I"}
 
 
+def bonds_besides(atom):
+    """An atom's bonds but its coordination bonds: their orders and its explicit hydrogens summed."""
+    return atom.GetNumExplicitHs() + sum(x.GetBondTypeAsDouble() for x in atom.GetBonds() if x.GetBondType() != Chem.BondType.DATIVE)
+
+
+def has_a_pair(atom):
+    """Whether an atom has a lone pair: two of its outer electrons or more left by its charge and its bonds besides."""
+    return Chem.GetPeriodicTable().GetNOuterElecs(atom.GetAtomicNum()) - atom.GetFormalCharge() - bonds_besides(atom) >= 2
+
+
 def adduct_why(mol, b):
     """Why a coordination bond to a full main-group acceptor cannot be held
-    in its dipolar form, in words; None where it can."""
+    in its dipolar form, in words; None where it can. One drawn the wrong
+    way round - from a metal, or an atom with no pair, to one that has a
+    pair - is said to be that first: Pt->NH3 is no fault of its N's."""
     donor, acceptor = b.GetBeginAtom(), b.GetEndAtom()
+    # (a group-13 atom's hydrogens are not all written yet: it is taken as one with none to lend)
+    if has_a_pair(acceptor) and (is_metal(donor) or donor.GetSymbol() in DIPOLAR_ACCEPTORS or not has_a_pair(donor)):
+        return f"it starts at {donor.GetSymbol()}, which takes the pair, and is to start at {acceptor.GetSymbol()}, which lends it"
     if acceptor.GetSymbol() not in DIPOLAR_ACCEPTORS:
         return f"{acceptor.GetSymbol()} is not one of B, Al, Ga, In and Tl"
     if acceptor.GetFormalCharge():
@@ -142,7 +157,7 @@ def adduct_why(mol, b):
     datives = [x for x in acceptor.GetBonds() if x.GetBondType() == Chem.BondType.DATIVE]
     if len(datives) > 1:
         return f"{acceptor.GetSymbol()} takes {len(datives)} of them"
-    besides = acceptor.GetNumExplicitHs() + sum(x.GetBondTypeAsDouble() for x in acceptor.GetBonds() if x.GetBondType() != Chem.BondType.DATIVE)
+    besides = bonds_besides(acceptor)
     if besides != 3:
         return f"{acceptor.GetSymbol()} has {besides:g} bonds besides, not three"
     return None

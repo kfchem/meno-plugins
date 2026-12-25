@@ -3040,6 +3040,41 @@ class CoordinationBonds(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "^RDKit cannot hold the coordination bond from [A-Z][a-z]? to [A-Z][a-z]? as drawn: " + why + r"\.$"):
                 self.made(self.block(atoms, bonds))
 
+    def test_one_drawn_the_wrong_way_round_is_refused_naming_the_end_it_starts_at(self):
+        ring = [("C", 1, 2, 0), ("C", 1, 3, 0), ("C", 0, 3.5, 0), ("C", -1, 3, 0), ("C", -1, 2, 0)]
+        for atoms, bonds, taker, lender in [
+            # (an ammine, a pyridine, a water, a carbonyl, each from its metal; an amine borane from its B)
+            ([("Pt", 0, 0, 0), ("Cl", 2, 0, 0), ("Cl", 0, 2, 0), ("N", -2, 0, 0), ("N", 0, -2, 0)], [(1, 1, 2), (1, 1, 3), (9, 1, 4), (9, 1, 5)], "Pt", "N"),
+            ([("Pd", 0, 0, 0), ("N", 0, 1.5, 0), *ring], [(9, 1, 2), (1, 2, 3), (2, 3, 4), (1, 4, 5), (2, 5, 6), (1, 6, 7), (2, 7, 2)], "Pd", "N"),
+            ([("Zn", 0, 0, 2), ("O", 1.5, 0, 0)], [(9, 1, 2)], "Zn", "O"),
+            ([("Fe", 0, 0, 0), ("C", 1.5, 0, -1), ("O", 3, 0, 1)], [(9, 1, 2), (3, 2, 3)], "Fe", "C"),
+            ([("B", 0, 0, 0), ("N", 1.6, 0, 0)], [(9, 1, 2)], "B", "N"),
+            ([("Mg", 0, 0, 0), ("Br", -2, 0, 0), ("C", 0, 2, 0), ("O", 2, 0, 0), ("C", 3, 1, 0), ("C", 3, -1, 0)], [(1, 1, 2), (1, 1, 3), (9, 1, 4), (1, 4, 5), (1, 4, 6)], "Mg", "O"),
+        ]:
+            with self.assertRaises(ValueError) as said:
+                self.worker.op_to_smiles({"molblock": self.block(atoms, bonds)})
+            self.assertEqual(str(said.exception), f"RDKit cannot hold the coordination bond from {taker} to {lender} as drawn: it starts at {taker}, which takes the pair, and is to start at {lender}, which lends it.")
+            # (the other way round it is held)
+            self.assertIn("smiles", self.worker.op_to_smiles({"molblock": self.block(atoms, [(t, b, a) if t == 9 else (t, a, b) for t, a, b in bonds])}))
+        # (a metal's pair lent to a borane is drawn the right way round, and refused for what it is; an ammonium has no pair to lend)
+        for atoms, why in (([("Au", 0, 0, 0), ("B", 1.6, 0, 0)], "Au cannot carry the charge"), ([("Pt", 0, 0, 0), ("N", 1.6, 0, 1)], "N is not one of B, Al, Ga, In and Tl")):
+            with self.assertRaisesRegex(ValueError, why):
+                self.worker.op_to_smiles({"molblock": self.block(atoms, [(9, 1, 2)])})
+
+    def test_diborane_is_refused_however_its_bridges_are_drawn(self):
+        two, bridging = [("B", 0, 0, 0), ("B", 2, 0, 0)], [("H", 1, 1, 0), ("H", 1, -1, 0)]
+        ends = [("H", -1, 1, 0), ("H", -1, -1, 0), ("H", 3, 1, 0), ("H", 3, -1, 0)]
+        to_ends = [(1, 1, 5), (1, 1, 6), (1, 2, 7), (1, 2, 8)]
+        plain, arrows = [(1, 1, 3), (1, 3, 2), (1, 2, 4), (1, 4, 1)], [(1, 1, 3), (9, 3, 2), (1, 2, 4), (9, 4, 1)]
+        for bridges in (plain, arrows, [(1, 1, 2), *plain]):
+            for atoms, bonds in ((two + bridging, bridges), (two + bridging + ends, bridges + to_ends)):
+                for op in (self.worker.op_to_smiles, lambda m: self.worker.op_conformers({**m, "count": 2})):
+                    with self.assertRaisesRegex(ValueError, "^RDKit cannot hold the coordination bond from H to B as drawn: |^cannot make sense of the structure"):
+                        op({"molblock": self.block(atoms, bonds)})
+        # (an entry in 3D the same)
+        with self.assertRaisesRegex(ValueError, "^cannot make sense of the structure"):
+            self.worker.mol_of({"atoms": [{"el": el, "x": x, "y": y, "z": 0} for el, x, y, _ in two + bridging + ends], "bonds": [{"a1": a - 1, "a2": b - 1, "order": 1} for _, a, b in plain + to_ends]})
+
     def test_a_metal_acceptor_keeps_its_ligands_hydrogens(self):
         # (cis-[PtCl2(NH3)2], each ammine's bond to Pt an arrow: six hydrogens, none taken)
         cisplatin = self.block([("Pt", 0, 0, 0), ("Cl", 2, 0, 0), ("Cl", 0, 2, 0), ("N", -2, 0, 0), ("N", 0, -2, 0)], [(1, 1, 2), (1, 1, 3), (9, 4, 1), (9, 5, 1)])
