@@ -74,7 +74,7 @@ def b_sticks(material):
             ob = bpy.data.objects.new(f"Bbond{bi:03d}-{k_}", s_["mesh"]); COL.objects.link(ob); ob.rotation_mode = "QUATERNION"
             ob["col"] = s_["col"]; ob["colB"] = s_["col"]; ob["stick"] = 1.0
             ob["rad"] = s_["rad"]; ob["t0"] = s_["t0"]; ob["t1"] = s_["t1"]; ob["half"] = s_["half"]
-            place_bond(ob, bi, s_["off"], BA[b["a"]]["p"], BA[b["b"]]["p"])
+            place_bond(ob, bi, s_["off"], *ends_of(b, lambda i: BA[i]["p"]))
             out.append((ob, b, s_["off"]))
     assign(material, [x[0] for x in out])
     return out
@@ -82,7 +82,7 @@ def b_sticks(material):
 def draw_stick(ob, b, off, g, f):
     """One of B's sticks as its bond is drawn out from the bond's middle to `g` of its length - the part of the stick that lies
     within it, thin as well as short until it is drawn - keyed on frame f."""
-    pa, pb = BA[b["a"]]["p"], BA[b["b"]]["p"]; d = pb - pa
+    pa, pb = ends_of(b, lambda i: BA[i]["p"]); d = pb - pa
     u0, u1 = (ob["t0"], ob["t1"]) if g >= 1 else (max(ob["t0"], 0.5 - 0.5 * g), min(ob["t1"], 0.5 + 0.5 * g))
     if u1 - u0 < 1e-5:
         # (not reached yet: nothing of it, at the bond's middle)

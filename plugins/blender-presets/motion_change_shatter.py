@@ -251,8 +251,7 @@ def keyed():
             k = 0.0 if x < -0.12 else spring(x + 0.12, 2.4, 6.5)
             ob.scale = (r * k,) * 3; ob.keyframe_insert("scale", frame=f)
     for ob, b, off in b_bonds:
-        fa, fb_ = first.get(b["a"], FL), first.get(b["b"], FL)
-        f0 = max(fa, fb_) + 2
+        f0 = max(first.get(j, FL) for j in (b["a"], *b["far"])) + 2
         for f in range(1, N + 1):
             draw_stick(ob, b, off, out_c(lin(f, f0, f0 + 0.35 * FPSM), 3), f)
 

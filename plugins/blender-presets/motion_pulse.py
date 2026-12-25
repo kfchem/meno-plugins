@@ -22,7 +22,7 @@ def keyed():
     DIST = graph_dist(SRC)
     for ob in ATOM_OBJ: ob["d"] = float(DIST[ob["idx"]])
     for ob, bi, off in BOND_OBJ:
-        ob["dA"] = float(DIST[BONDS[bi]["a"]]); ob["dB"] = float(DIST[BONDS[bi]["b"]])
+        b = BONDS[bi]; ob["dA"] = float(DIST[b["a"]]); ob["dB"] = float(min(DIST[j] for j in b["far"]))
     V = CFG.get("speed", 9.0)          # bonds a second (faster: the maintainer, 2026-10-16)
     T0 = 0.0 if LOOP else 1.5          # release
     EVERY = CFG["seconds"] / CFG.get("pulses", 3) if LOOP else 1e6

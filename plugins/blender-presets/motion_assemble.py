@@ -48,9 +48,9 @@ def keyed():
 
     for ob in ATOM_OBJ: ob["ta"] = arrive[ob["idx"]]; ob["fl"] = 0.35 if ATOMS[ob["idx"]]["el"] == "H" else 1.0
     for ob, bi, off in BOND_OBJ:
-        a, b = BONDS[bi]["a"], BONDS[bi]["b"]
-        ob["tb"] = max(arrive[a], arrive[b]) + 0.06
-        ob["flip"] = 1.0 if arrive[a] > arrive[b] else 0.0      # grows from the atom that landed first
+        b = BONDS[bi]; a, far = arrive[b["a"]], max(arrive[j] for j in b["far"])
+        ob["tb"] = max(a, far) + 0.06
+        ob["flip"] = 1.0 if a > far else 0.0      # grows from the end that landed first
 
     def assemble_shader(nt, sh, col, pr):
         T = time_value(nt)
