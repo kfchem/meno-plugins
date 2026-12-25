@@ -57,49 +57,49 @@ def hungarian(cost):
         if p[j]: row[p[j] - 1] = j - 1
     return row
 
-# --- B's bonds, as the rig draws a molecule: a double bond two sticks side by side, a triple three - so that B, made, is
+# --- B, as Meno draws it - the same balls and sticks, as thick and as far apart, in the same colours - so that B, made, is
 # the very molecule the next piece starts from
-B_NB = [[] for _ in BA]
-for b_ in BB:
-    B_NB[b_["a"]].append(b_["b"]); B_NB[b_["b"]].append(b_["a"])
+def b_ball(name, j):
+    """B's atom `j`: its ball, at its place, for the change to grow and to give its material."""
+    ob = bpy.data.objects.new(name, BA[j]["mesh"]); COL.objects.link(ob)
+    ob.location = BA[j]["p"]; ob.scale = (BA[j]["r"],) * 3
+    ob["col"] = BA[j]["col"]; ob["colB"] = BA[j]["col"]; ob["stick"] = 0.0; ob["r"] = BA[j]["r"]
+    return ob
 
-def b_side(b):
-    a_, c_ = b["a"], b["b"]; pa_, pc_ = BA[a_]["p"], BA[c_]["p"]; d_ = (pc_ - pa_).normalized()
-    for n_ in B_NB[a_] + B_NB[c_]:
-        if n_ not in (a_, c_):
-            v_ = BA[n_]["p"] - pa_; s_ = v_ - d_ * v_.dot(d_)
-            if s_.length > 1e-6: return s_.normalized()
-    s_ = d_.cross(Vector((0, 0, 1)))
-    return s_.normalized() if s_.length > 1e-6 else d_.cross(Vector((1, 0, 0))).normalized()
-
-def b_sticks():
-    """B's sticks, each (object, bond, its two ends, its radius): placed whole, for the change to draw as it will."""
+def b_sticks(material):
+    """B's sticks in `material`, placed whole for the change to draw as it will: each (object, bond, how far beside its bond)."""
     out = []
     for bi, b in enumerate(BB):
-        order = b["order"]
-        sv = b_side(b) if order > 1 else Vector()
-        offs = [Vector()] if order == 1 else ([sv * 0.13 * K, -sv * 0.13 * K] if order == 2 else [Vector(), sv * 0.2 * K, -sv * 0.2 * K])
-        rad = STICK_R * (1.0 if order == 1 else 0.62 if order == 2 else 0.5)
-        for k_, off in enumerate(offs):
-            pa, pb = BA[b["a"]]["p"] + off, BA[b["b"]]["p"] + off
-            ob = bpy.data.objects.new(f"Bbond{bi:03d}-{k_}", CYL); COL.objects.link(ob); ob.rotation_mode = "QUATERNION"
-            mm, q, ln = bond_frame(pa, pb)
-            ob.location = mm; ob.rotation_quaternion = q; ob.scale = (rad, rad, ln / 2)
-            ob["col"] = BA[b["a"]]["col"]; ob["colB"] = BA[b["b"]]["col"]; ob["stick"] = 1.0; ob["rad"] = rad; ob["t0"] = 0.0; ob["t1"] = 1.0; ob["half"] = 1.0
-            out.append((ob, b, pa, pb, rad))
+        for k_, s_ in enumerate(b["sticks"]):
+            ob = bpy.data.objects.new(f"Bbond{bi:03d}-{k_}", s_["mesh"]); COL.objects.link(ob); ob.rotation_mode = "QUATERNION"
+            ob["col"] = s_["col"]; ob["colB"] = s_["col"]; ob["stick"] = 1.0
+            ob["rad"] = s_["rad"]; ob["t0"] = s_["t0"]; ob["t1"] = s_["t1"]; ob["half"] = s_["half"]
+            place_bond(ob, bi, s_["off"], BA[b["a"]]["p"], BA[b["b"]]["p"])
+            out.append((ob, b, s_["off"]))
+    assign(material, [x[0] for x in out])
     return out
 
-def draw_stick(ob, pa, pb, rad, g, f):
-    """A stick drawn out from its middle to `g` of its length (thin as well as short until it is drawn), keyed on frame f."""
-    mid = pa.lerp(pb, 0.5)
-    mm, q, ln = bond_frame(mid.lerp(pa, g), mid.lerp(pb, g))
-    th = rad * smooth(lin(g, 0.0, 0.15))
-    ob.location = mm; ob.rotation_quaternion = q; ob.scale = (max(th, 1e-6), max(th, 1e-6), max(ln / 2, 1e-5))
+def draw_stick(ob, b, off, g, f):
+    """One of B's sticks as its bond is drawn out from the bond's middle to `g` of its length - the part of the stick that lies
+    within it, thin as well as short until it is drawn - keyed on frame f."""
+    pa, pb = BA[b["a"]]["p"], BA[b["b"]]["p"]; d = pb - pa
+    u0, u1 = (ob["t0"], ob["t1"]) if g >= 1 else (max(ob["t0"], 0.5 - 0.5 * g), min(ob["t1"], 0.5 + 0.5 * g))
+    if u1 - u0 < 1e-5:
+        # (not reached yet: nothing of it, at the bond's middle)
+        u0 = u1 = 0.5
+        g = 0.0
+    q = Vector((0, 0, 1)).rotation_difference(d.normalized())
+    th = max(ob["rad"] * smooth(lin(g, 0.0, 0.15)), 1e-6)
+    ob.location = pa + d * ((u0 + u1) / 2) + off; ob.rotation_quaternion = q
+    ob.scale = (th, th, max(d.length * (u1 - u0) / 2 / ob["half"], 1e-5))
     for path in ("location", "rotation_quaternion", "scale"): ob.keyframe_insert(path, frame=f)
 
 # --- the camera: one move through the whole film - turning slowly the one way (Once) or swinging and back (Loop) - each
 # piece framing A, then B as it is made; where one piece ends the next begins, just there
 T_OFF, T_TOTAL = float(CFG.get("t_offset", 0.0)), float(CFG.get("t_total", CFG["seconds"]))
+# (the frames the camera is keyed on: the piece's, and one more at each end, so that a join's motion blur has its neighbour
+# and the camera is not seen to stop there)
+CAMERA_FRAMES = range(0, N + 2)
 # (frames to a second of the change's own time - its moments are timed in it, `tsec`, and played over the piece's length)
 FPSM = FPS / SCALE
 
