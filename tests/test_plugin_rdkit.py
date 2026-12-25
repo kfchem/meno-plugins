@@ -1141,6 +1141,160 @@ class NoOtherStereoisomer(unittest.TestCase):
 
 
 @unittest.skipUnless(Chem, "RDKit is not installed here")
+class EveryCentreStated(unittest.TestCase):
+    """Every centre a structure states is the same in every conformer given back, one that RDKit's own perception leaves
+    out among them: the spiro carbon of spiro[4.4]nonane-1,6-dione, whose two rings are alike, and the two N of Troger's
+    base, held by their cage beside an aryl. Each known by geometry, from the coordinates alone, against the drawing."""
+
+    #: Those RDKit's perception leaves out, each with its other hand.
+    LEFT_OUT = (
+        ("O=C1CCC[C@]12CCCC2=O", "O=C1CCC[C@@]12CCCC2=O"),  # (spiro[4.4]nonane-1,6-dione)
+        ("OC(=O)[C@@H]1C[C@]2(C1)C[C@H](C2)C(=O)O", "OC(=O)[C@@H]1C[C@@]2(C1)C[C@H](C2)C(=O)O"),  # (spiro[3.3]heptane-2,6-dicarboxylic acid)
+        ("C1Cc2ccccc2[C@]13CCc4ccccc43", "C1Cc2ccccc2[C@@]13CCc4ccccc43"),  # (1,1'-spirobiindane)
+        ("C1CO[C@]2(C1)CCCO2", "C1CO[C@@]2(C1)CCCO2"),  # (1,6-dioxaspiro[4.4]nonane)
+        ("O=C1CCC[N@+]12CCCC2=O", "O=C1CCC[N@@+]12CCCC2=O"),  # (a spiro ammonium)
+        ("Cc1ccc2c(c1)C[N@]1C[N@@]2Cc2cc(C)ccc21", "Cc1ccc2c(c1)C[N@@]1C[N@]2Cc2cc(C)ccc21"),  # (Troger's base)
+        ("c1ccccc1[N@]1O[C@@H]1c1ccccc1", "c1ccccc1[N@@]1O[C@H]1c1ccccc1"),  # (2,3-diphenyloxaziridine)
+        ("c1ccccc1[N@]1O[C@H]1c1ccccc1", "c1ccccc1[N@@]1O[C@@H]1c1ccccc1"),  # (its other diastereomer)
+    )
+    #: Those it perceives by itself, each with its other hand; the last three have none, one of them meso.
+    PERCEIVED = (
+        ("O=C1CCC[C@]12CCCN2", "O=C1CCC[C@@]12CCCN2"),  # (a 2-azaspiro ketone)
+        ("CC[N@+](C)(CCC)c1ccccc1", "CC[N@@+](C)(CCC)c1ccccc1"),  # (an ammonium of four groups)
+        ("C[S@](=O)c1ccccc1", "C[S@@](=O)c1ccccc1"),  # (methyl phenyl sulfoxide)
+        ("CC[P@](C)c1ccccc1", "CC[P@@](C)c1ccccc1"),  # (ethylmethylphenylphosphine)
+        ("C[S@](=O)(=N)c1ccccc1", "C[S@@](=O)(=N)c1ccccc1"),  # (S-methyl-S-phenylsulfoximine)
+        ("C[C@H]1C[N@@]2C[C@@H]1CC2", "C[C@@H]1C[N@]2C[C@H]1CC2"),  # (3-methyl-1-azabicyclo[2.2.1]heptane)
+        ("C[C@H]1CC[C@@H](O)CC1",),  # (4-methylcyclohexanol, one of cis and trans)
+        ("C[C@H]1CC[C@H](O)CC1",),  # (the other)
+        ("O[C@H]([C@@H](O)C(=O)O)C(=O)O",),  # (tartaric acid, the meso one)
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("plugin_rdkit", WORKER)
+        cls.worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.worker)
+
+    @staticmethod
+    def as_written(smiles):
+        """A SMILES' molecule with each tag it gives, none taken off by RDKit's perception."""
+        p = Chem.SmilesParserParams()
+        p.sanitize = p.removeHs = False
+        mol = Chem.MolFromSmiles(smiles, p)
+        mol.UpdatePropertyCache(strict=False)
+        Chem.FastFindRings(mol)
+        return mol
+
+    def drawn(self, smiles, v3000=True):
+        """A drawing of a SMILES with a wedge at each centre it gives, as Meno sends one."""
+        from rdkit.Chem import rdDepictor
+
+        mol = self.as_written(smiles)
+        tags = [a.GetChiralTag() for a in mol.GetAtoms()]
+        rdDepictor.Compute2DCoords(mol)
+        for a, tag in zip(mol.GetAtoms(), tags):
+            a.SetChiralTag(tag)
+        Chem.WedgeMolBonds(mol, mol.GetConformer())
+        return Chem.MolToV3KMolBlock(mol, kekulize=False) if v3000 else Chem.MolToMolBlock(mol, kekulize=False)
+
+    @staticmethod
+    def volume(frame, c, i, j, k):
+        """The volume i, j and k span as seen from atom c in a frame: below nothing where the three go anticlockwise, seen from c's fourth neighbour."""
+        a, b, d = ([frame[3 * n + x] - frame[3 * c + x] for x in range(3)] for n in (i, j, k))
+        return (a[1] * b[2] - a[2] * b[1]) * d[0] + (a[2] * b[0] - a[0] * b[2]) * d[1] + (a[0] * b[1] - a[1] * b[0]) * d[2]
+
+    def kept_in(self, smiles, frames):
+        """How many frames have each centre the SMILES gives as it gives it."""
+        wanted = [(a.GetIdx(), [n.GetIdx() for n in a.GetNeighbors()][:3], 1 if a.GetChiralTag() == Chem.ChiralType.CHI_TETRAHEDRAL_CCW else -1)
+                  for a in self.as_written(smiles).GetAtoms() if a.GetChiralTag() != Chem.ChiralType.CHI_UNSPECIFIED]
+        assert wanted, smiles
+        return sum(all(sense * self.volume(f, c, *three) > 0 for c, three, sense in wanted) for f in frames)
+
+    def made(self, smiles, v3000=True, **asked):
+        [iso] = self.worker.op_conformers({"molblock": self.drawn(smiles, v3000), "count": 12, **asked})["isomers"]
+        return iso
+
+    def test_the_spiro_centre_of_the_dione_is_the_hand_drawn(self):
+        # (by hand from the SMILES: its neighbours in the order written are atoms 4, 1, 9 and 6, and @ says 1, 9, 6 go anticlockwise seen from 4)
+        for smiles, sign in (("O=C1CCC[C@]12CCCC2=O", -1), ("O=C1CCC[C@@]12CCCC2=O", 1)):
+            for f in self.made(smiles)["frames"]:
+                self.assertGreater(sign * self.volume(f, 5, 1, 9, 6), 1, smiles)
+
+    def test_every_conformer_has_every_centre_drawn_and_none_is_lost(self):
+        for free in (0, 0.5):
+            for smiles in (s for pair in self.LEFT_OUT + self.PERCEIVED for s in pair):
+                with self.subTest(smiles=smiles, free=free):
+                    iso = self.made(smiles, free=free)
+                    self.assertEqual((len(iso["frames"]), self.kept_in(smiles, iso["frames"])), (12, 12))
+                    self.assertNotIn("setAside", iso)
+        # (and from a V2000 block)
+        for smiles in (self.LEFT_OUT[0][0], self.LEFT_OUT[5][1]):
+            self.assertEqual(self.kept_in(smiles, self.made(smiles, v3000=False)["frames"]), 12)
+
+    def test_both_hands_asked_for_at_once_are_two_and_a_geometry_of_the_other_is_refused(self):
+        for smiles, centre in (("O=C1CCCC12CCCC2=O", (5,)), ("Cc1ccc2c(c1)CN1CN2Cc2cc(C)ccc21", (8, 10))):
+            block = self.drawn(smiles)
+            mol = self.worker.read(block)
+            hands = [{"centres": [{"atom": c, "neighbours": self.worker.neighbours_of(mol.GetAtomWithIdx(c)), "sense": x} for c, x in zip(centre, senses)], "doubles": []}
+                     for senses in ((1, -1), (-1, 1))]
+            both = self.worker.op_conformers({"molblock": block, "count": 8, "isomers": hands})["isomers"]
+            for iso, hand in zip(both, hands):
+                self.assertEqual(len(iso["frames"]), 8, smiles)
+                for c in hand["centres"]:
+                    for f in iso["frames"]:
+                        self.assertGreater(c["sense"] * self.volume(f, c["atom"], *c["neighbours"][:3]), 0, smiles)
+            with self.assertRaisesRegex(ValueError, "^Geometry 1 to start from is another stereoisomer than the one asked for$"):
+                self.worker.op_conformers({"molblock": block, "isomers": hands[1:], "starts": both[0]["frames"][:1]})
+
+    def test_an_n_embedded_as_a_pyramid_has_its_own_bond_lengths(self):
+        # (before any force field: each N-C of Troger's base an N-C's, 1.4 to 1.5 A, no other element's)
+        for free in (0, 1):
+            mol = self.worker.with_held(Chem.AddHs(self.worker.read(self.drawn(self.LEFT_OUT[5][0]))))
+            ids, _ = self.worker.embed(mol, 6, 7, 1, free, [], None)
+            lengths = [(mol.GetConformer(cid).GetAtomPosition(n) - mol.GetConformer(cid).GetAtomPosition(a.GetIdx())).Length()
+                       for cid in ids for n in (8, 10) for a in mol.GetAtomWithIdx(n).GetNeighbors()]
+            self.assertEqual(len(lengths), 36)
+            self.assertTrue(1.35 < min(lengths) and max(lengths) < 1.6, (min(lengths), max(lengths)))
+            self.assertEqual({a.GetSymbol() for a in mol.GetAtoms()}, {"C", "H", "N"})
+
+    def test_a_search_from_a_molecule_in_3d_keeps_the_hand_it_has(self):
+        for smiles in (s for pair in self.LEFT_OUT for s in pair):
+            iso = self.made(smiles, count=1)
+            [f] = iso["frames"]
+            entry = {"atoms": [{"el": a["el"], "charge": a["charge"], "x": f[3 * i], "y": f[3 * i + 1], "z": f[3 * i + 2]} for i, a in enumerate(iso["atoms"])], "bonds": iso["bonds"]}
+            again = self.worker.conformers(self.worker.mol_of(entry), count=12)
+            self.assertEqual((len(again["frames"]), self.kept_in(smiles, again["frames"])), (12, 12), smiles)
+
+    def test_a_biaryls_axis_is_held_each_way(self):
+        # (2,2'-dimethylbiphenyl: the torsion of its two methyl-bearing carbons about the bond between its rings)
+        for sense in (1, -1):
+            iso = self.made("Cc1ccccc1-c1ccccc1C", axes=[{"atoms": [6, 7], "refs": [1, 12], "sense": sense}])
+            self.assertEqual((len(iso["frames"]), {math.copysign(1, FreeOfItsRules.torsion(f, 1, 6, 7, 12)) for f in iso["frames"]}), (12, {sense}))
+
+    def test_an_n_that_turns_over_is_not_held_whatever_its_wedge(self):
+        held = lambda smiles: self.worker.held_centres(self.worker.read(self.drawn(smiles)))
+        self.assertEqual([i for i, _ in held("Cc1ccc2c(c1)C[N@]1C[N@@]2Cc2cc(C)ccc21")], [8, 10])
+        for smiles in (
+            "CC[N@](C)c1ccccc1",  # (N-ethyl-N-methylaniline)
+            "C1Cc2cccc3c2[N@]1CO3",  # (rings with one bond in common: no cage)
+            "c1ccccc1[N@]1C[C@@H]1C",  # (an N-aryl aziridine: no oxygen in its ring)
+            "CC(=O)[N@]1O[C@@H]1C",  # (an N-acyl oxaziridine)
+            "c1ccc2c(c1)[N@]1CCCCC[C@@H]2CC1",  # (a cage with a bridge of five)
+            "c1ccc2c(c1)[N@]1CC[C@@H]2CC1",  # (two of its neighbours alike: no centre)
+            "C1C[N@]2CC[N@@]1CC2",  # (all three alike)
+        ):
+            self.assertEqual(held(smiles), (), smiles)
+        # (and both ways round of the aniline come back)
+        frames = self.made("CC[N@](C)c1ccccc1", count=24)["frames"]
+        self.assertTrue(0 < self.kept_in("CC[N@](C)c1ccccc1", frames) < 24)
+
+    def test_a_wedge_that_states_no_centre_or_stands_at_a_metal_holds_nothing(self):
+        for smiles in ("C[C@](C)(O)CC", "C1CC[C@@](CC1)(C)C", "C1CO[Zn@]2(N1)NCCO2", "C1C[Zn][C@]12CC[Zn]2"):
+            self.assertEqual(self.worker.held_centres(self.worker.read(self.drawn(smiles))), (), smiles)
+
+
+@unittest.skipUnless(Chem, "RDKit is not installed here")
 class HowManyTried(unittest.TestCase):
     """How many conformers are tried is Meno's to say (lib/chem/conformersSought): the search tries the number it
     is sent, never one of its own."""
@@ -2539,6 +2693,59 @@ class StructureSteps(unittest.TestCase):
             self.assertAlmostEqual(got["properties"]["mw"]["value"], mass, places=3, msg=s)
             self.assertEqual(got["properties"], d["properties"], s)
 
+    #: Ethanol and acetic acid, each value of theirs by hand but the logP and polar surface (the table's sums: RDKit 2026.03.6): donors,
+    #: acceptors (a carboxyl's OH is none by RDKit's count), rotatable bonds; and each as labelled, with how many H are D or T.
+    COUNTED = {
+        "CCO": ({"logp": -0.0014, "tpsa": 20.23, "hbd": 1, "hba": 1, "rotatable": 0}, 2 * 12.011 + 5 * 1.008 + 15.999 + 1.008,
+                (("CCO", 0, 0), ("CCO[2H]", 1, 0), ("CCO[3H]", 0, 1), ("[2H]C([2H])([2H])CO", 3, 0), ("CCO[H]", 0, 0))),
+        "CC(=O)O": ({"logp": 0.0909, "tpsa": 37.3, "hbd": 1, "hba": 1, "rotatable": 0}, 2 * 12.011 + 4 * 1.008 + 2 * 15.999,
+                    (("CC(=O)O", 0, 0), ("CC(=O)O[2H]", 1, 0), ("CC(=O)O[3H]", 0, 1), ("[2H]C([2H])([2H])C(=O)O", 3, 0), ("CC(=O)O[H]", 0, 0))),
+    }
+
+    def drawn_whole(self, smiles):
+        """A structure as Meno gives one, each hydrogen its SMILES writes an atom of the drawing."""
+        from rdkit.Chem import AllChem
+
+        p = Chem.SmilesParserParams()
+        p.removeHs = False
+        mol = Chem.MolFromSmiles(smiles, p)
+        AllChem.Compute2DCoords(mol)
+        return {"molblocks": [Chem.MolToV3KMolBlock(mol)]}
+
+    def test_a_deuterium_or_a_tritium_is_counted_as_a_hydrogen_and_weighed_as_itself(self):
+        for counts, mass, written in self.COUNTED.values():
+            for smiles, d, t in written:
+                [drawn] = self.run_step("descriptors", [self.drawn_whole(smiles)])
+                [made] = self.run_3d([self.in_3d(smiles)])
+                for way, props in (("drawn", drawn["properties"]), ("3D", made["properties"])):
+                    self.assertEqual({k: v["value"] for k, v in props.items() if k != "mw"}, counts, (smiles, way))
+                    # (2H 2.0141018, 3H 3.0160493)
+                    self.assertAlmostEqual(props["mw"]["value"], mass + d * (2.0141018 - 1.008) + t * (3.0160493 - 1.008), places=2, msg=(smiles, way))
+        # (heavy water is water, D2 is H2, a lone deuteron a lone ion)
+        got = [self.run_step("descriptors", [self.drawn_whole(s)])[0]["properties"] for s in ("[2H]O[2H]", "O", "[2H][2H]", "[H][H]", "[2H+]")]
+        without_mw = [{k: v["value"] for k, v in g.items() if k != "mw"} for g in got]
+        self.assertEqual((without_mw[0], without_mw[2]), (without_mw[1], without_mw[3]))
+        self.assertEqual(without_mw[4]["not_given"], "logp: not defined for a lone ion")
+        self.assertAlmostEqual(got[0]["mw"]["value"], 20.027, places=2)
+
+    def test_no_logp_with_an_atom_its_table_has_no_value_of_saying_which(self):
+        for smiles, el in (("Cl[Pt](Cl)(<-[NH3])<-[NH3]", "Pt"), ("CCCC[Zn]CCCC", "Zn"), ("C[Gd](C)C", "Gd"), ("C[Zn]C[Pd]C", "Pd or Zn")):
+            [drawn] = self.run_step("descriptors", [self.drawn_whole(smiles)])
+            props = drawn["properties"]
+            self.assertNotIn("logp", props, smiles)
+            self.assertEqual((props["not_given"]["value"], props["not_given"]["unit"]), (f"logp: not defined for a structure with {el}", "none"))
+            self.assertEqual(sorted(props), sorted(["hba", "hbd", "mw", "not_given", "rotatable", "tpsa"]))
+        # (from 3D the same)
+        [made] = self.run_3d([self.in_3d("CCCC[Zn]CCCC")])
+        self.assertEqual(made["properties"]["not_given"]["value"], "logp: not defined for a structure with Zn")
+        # (one it has a value of: the p block's row, and an ion's)
+        for smiles in ("CB(O)O", "C[Si](C)(C)C", "C[Se]C", "CI", "[Na+].CC(=O)[O-]"):
+            [drawn] = self.run_step("descriptors", [self.drawn_whole(smiles)])
+            self.assertIn("logp", drawn["properties"], smiles)
+            self.assertNotIn("not_given", drawn["properties"], smiles)
+        # (and its polar surface is the N and O's, by its method: cisplatin's two ammines')
+        self.assertGreater(self.run_step("descriptors", [self.drawn_whole("Cl[Pt](Cl)(<-[NH3])<-[NH3]")])[0]["properties"]["tpsa"]["value"], 50)
+
     def test_a_molecule_in_3d_is_read_with_every_mark_its_atoms_carry(self):
         # (element, charge, isotope and unpaired electrons, atom by atom, as the entry gives them - and none on an atom it gives none)
         given = [
@@ -2611,6 +2818,7 @@ class StructureSteps(unittest.TestCase):
         # (the complex as RDKit holds it: its weight the copper and its two ammines, Cu 63.546 + 2 x NH3)
         self.assertAlmostEqual(ammine["properties"]["mw"]["value"], 63.546 + 2 * (14.007 + 3 * 1.008), places=2)
         self.assertEqual((ammine["properties"]["hbd"]["value"], ammine["properties"]["hba"]["value"]), (2, 2))
+        self.assertEqual(ammine["properties"]["not_given"]["value"], "logp: not defined for a structure with Cu")
 
     def test_an_entry_rdkit_cannot_make_sense_of_is_set_aside_in_its_own_words_the_rest_kept(self):
         five = {
@@ -2628,12 +2836,12 @@ class StructureSteps(unittest.TestCase):
         whole = self.worker.descriptors_of
 
         def no_values(mol):
-            if mol.GetNumAtoms() == 1:
+            if mol.GetNumHeavyAtoms() == 1 and mol.GetAtomWithIdx(0).GetSymbol() == "O":
                 raise ValueError("no value for it")
             return whole(mol)
 
         with unittest.mock.patch.object(self.worker, "descriptors_of", no_values):
-            got = self.run_3d([self.in_3d("CCO"), self.in_3d("O"), self.in_3d("CO")])
+            got = self.run_3d([self.in_3d("CCO"), self.in_3d("O"), self.in_3d("C")])
         self.assertEqual([g.get("aside") for g in got], [None, "no value for it", None])
 
     def test_no_step_runs_at_once_on_what_it_does_not_do(self):
@@ -2650,15 +2858,15 @@ class StructureSteps(unittest.TestCase):
                 "\n  Meno\n\n  0  0  0     0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\n"
                 f"M  V30 1 {el} 0.0000 0.0000 0 0{chg} VAL=-1\nM  V30 END ATOM\nM  V30 END CTAB\nM  END\n"
             ]}
-        got = self.run_step("descriptors", [lone("Na", 1), lone("Cl", -1), lone("Na", 0), self.entry("C")])
-        for g, mw in zip(got[:3], [22.99, 35.453, 22.99]):
+        got = self.run_step("descriptors", [lone("Na", 1), lone("Cl", -1), lone("Na", 0), lone("Fe", 2), self.entry("C")])
+        for g, mw in zip(got[:4], [22.99, 35.453, 22.99, 55.845]):
             props = g["properties"]
             self.assertNotIn("logp", props)
             self.assertEqual(props["not_given"]["value"], "logp: not defined for a lone ion")
             self.assertEqual(props["mw"]["value"], mw)
             self.assertEqual((props["tpsa"]["value"], props["hbd"]["value"]), (0.0, 0))
-        self.assertIn("logp", got[3]["properties"])
-        self.assertNotIn("not_given", got[3]["properties"])
+        self.assertIn("logp", got[4]["properties"])
+        self.assertNotIn("not_given", got[4]["properties"])
 
 @unittest.skipUnless(Chem, "RDKit is not installed here")
 class SmilesStereoOpen(unittest.TestCase):
@@ -2831,6 +3039,41 @@ class CoordinationBonds(unittest.TestCase):
         ]:
             with self.assertRaisesRegex(ValueError, "^RDKit cannot hold the coordination bond from [A-Z][a-z]? to [A-Z][a-z]? as drawn: " + why + r"\.$"):
                 self.made(self.block(atoms, bonds))
+
+    def test_one_drawn_the_wrong_way_round_is_refused_naming_the_end_it_starts_at(self):
+        ring = [("C", 1, 2, 0), ("C", 1, 3, 0), ("C", 0, 3.5, 0), ("C", -1, 3, 0), ("C", -1, 2, 0)]
+        for atoms, bonds, taker, lender in [
+            # (an ammine, a pyridine, a water, a carbonyl, each from its metal; an amine borane from its B)
+            ([("Pt", 0, 0, 0), ("Cl", 2, 0, 0), ("Cl", 0, 2, 0), ("N", -2, 0, 0), ("N", 0, -2, 0)], [(1, 1, 2), (1, 1, 3), (9, 1, 4), (9, 1, 5)], "Pt", "N"),
+            ([("Pd", 0, 0, 0), ("N", 0, 1.5, 0), *ring], [(9, 1, 2), (1, 2, 3), (2, 3, 4), (1, 4, 5), (2, 5, 6), (1, 6, 7), (2, 7, 2)], "Pd", "N"),
+            ([("Zn", 0, 0, 2), ("O", 1.5, 0, 0)], [(9, 1, 2)], "Zn", "O"),
+            ([("Fe", 0, 0, 0), ("C", 1.5, 0, -1), ("O", 3, 0, 1)], [(9, 1, 2), (3, 2, 3)], "Fe", "C"),
+            ([("B", 0, 0, 0), ("N", 1.6, 0, 0)], [(9, 1, 2)], "B", "N"),
+            ([("Mg", 0, 0, 0), ("Br", -2, 0, 0), ("C", 0, 2, 0), ("O", 2, 0, 0), ("C", 3, 1, 0), ("C", 3, -1, 0)], [(1, 1, 2), (1, 1, 3), (9, 1, 4), (1, 4, 5), (1, 4, 6)], "Mg", "O"),
+        ]:
+            with self.assertRaises(ValueError) as said:
+                self.worker.op_to_smiles({"molblock": self.block(atoms, bonds)})
+            self.assertEqual(str(said.exception), f"RDKit cannot hold the coordination bond from {taker} to {lender} as drawn: it starts at {taker}, which takes the pair, and is to start at {lender}, which lends it.")
+            # (the other way round it is held)
+            self.assertIn("smiles", self.worker.op_to_smiles({"molblock": self.block(atoms, [(t, b, a) if t == 9 else (t, a, b) for t, a, b in bonds])}))
+        # (a metal's pair lent to a borane is drawn the right way round, and refused for what it is; an ammonium has no pair to lend)
+        for atoms, why in (([("Au", 0, 0, 0), ("B", 1.6, 0, 0)], "Au cannot carry the charge"), ([("Pt", 0, 0, 0), ("N", 1.6, 0, 1)], "N is not one of B, Al, Ga, In and Tl")):
+            with self.assertRaisesRegex(ValueError, why):
+                self.worker.op_to_smiles({"molblock": self.block(atoms, [(9, 1, 2)])})
+
+    def test_diborane_is_refused_however_its_bridges_are_drawn(self):
+        two, bridging = [("B", 0, 0, 0), ("B", 2, 0, 0)], [("H", 1, 1, 0), ("H", 1, -1, 0)]
+        ends = [("H", -1, 1, 0), ("H", -1, -1, 0), ("H", 3, 1, 0), ("H", 3, -1, 0)]
+        to_ends = [(1, 1, 5), (1, 1, 6), (1, 2, 7), (1, 2, 8)]
+        plain, arrows = [(1, 1, 3), (1, 3, 2), (1, 2, 4), (1, 4, 1)], [(1, 1, 3), (9, 3, 2), (1, 2, 4), (9, 4, 1)]
+        for bridges in (plain, arrows, [(1, 1, 2), *plain]):
+            for atoms, bonds in ((two + bridging, bridges), (two + bridging + ends, bridges + to_ends)):
+                for op in (self.worker.op_to_smiles, lambda m: self.worker.op_conformers({**m, "count": 2})):
+                    with self.assertRaisesRegex(ValueError, "^RDKit cannot hold the coordination bond from H to B as drawn: |^cannot make sense of the structure"):
+                        op({"molblock": self.block(atoms, bonds)})
+        # (an entry in 3D the same)
+        with self.assertRaisesRegex(ValueError, "^cannot make sense of the structure"):
+            self.worker.mol_of({"atoms": [{"el": el, "x": x, "y": y, "z": 0} for el, x, y, _ in two + bridging + ends], "bonds": [{"a1": a - 1, "a2": b - 1, "order": 1} for _, a, b in plain + to_ends]})
 
     def test_a_metal_acceptor_keeps_its_ligands_hydrogens(self):
         # (cis-[PtCl2(NH3)2], each ammine's bond to Pt an arrow: six hydrogens, none taken)
