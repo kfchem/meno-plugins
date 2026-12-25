@@ -2506,19 +2506,58 @@ DESCRIPTORS = [
 ]
 
 
+def counted_of(mol):
+    """`mol` as its atoms are counted: each hydrogen written out as an atom
+    folded into the atom it stands on, a deuterium and a tritium as an H.
+    RDKit keeps one that has a mass number an atom of its own, and counts
+    ethanol-OD's O-D a rotatable bond and acetic acid-OD's oxygen an
+    acceptor more. One that stands on no other atom stays: dihydrogen's, a
+    lone proton."""
+    plain = Chem.Mol(mol)
+    for atom in plain.GetAtoms():
+        if atom.GetAtomicNum() == 1:
+            atom.SetIsotope(0)
+    return Chem.RemoveHs(plain)
+
+
+#: The types of the Wildman-Crippen table (S. A. Wildman, G. M. Crippen, J. Chem. Inf. Comput. Sci. 39, 868-873, 1999) that say
+#: nothing of the atom they are given: none, which an element with no row in it gets, and counts as nothing; and Me2, the one
+#: row, of one value, for every element of the d block.
+NO_LOGP_TYPE = ("", "Me2")
+
+
+def without_logp(mol):
+    """The elements of a molecule the logP's own table has no value of
+    (NO_LOGP_TYPE), as it types each atom, in order: a sum with one of them
+    in it is the logP of what stands about it, not of the molecule."""
+    n = mol.GetNumAtoms()
+    types, labels = [0] * n, [""] * n
+    rdMolDescriptors._CalcCrippenContribs(mol, True, types, labels)
+    return sorted({a.GetSymbol() for a, label in zip(mol.GetAtoms(), labels) if label in NO_LOGP_TYPE})
+
+
 def descriptors_of(mol):
     """RDKit's descriptors of a molecule (`DESCRIPTORS`), each its value, its
     unit and how it was worked out - of the molecule, its hydrogens counted
-    as its atoms have them, whether they are written out or not. A lone atom
+    as its atoms have them, whether they are written out or not, and those
+    of any isotope alike (`counted_of`); its weight alone has its isotopes'
+    masses. A lone atom
     or ion - Na+, Cl-, a lone metal: one atom, no bond, no hydrogen - has no
     logP of its own: Crippen's is a sum over atoms typed by what they are
-    bonded to, and gives every lone ion one type's value. Left out, and said
-    so; its weight and the rest, as for any."""
-    lone = mol.GetNumAtoms() == 1 and mol.GetAtomWithIdx(0).GetTotalNumHs() == 0
-    given = [d for d in DESCRIPTORS if not (lone and d[0] in UNDEFINED_ALONE)]
-    properties = {name: {"value": round(float(f(mol)), 4) if unit != "none" or name == "logp" else int(f(mol)), "unit": unit, "method": how} for name, unit, how, f in given}
+    bonded to, and gives every lone ion one type's value. Nor has a molecule
+    with an atom that table has no value of (`without_logp`): cisplatin's Pt,
+    a lanthanide. Left out, and said so; its weight and the rest, as for any -
+    its polar surface too, which is by its method that of the N and O alone."""
+    counted = counted_of(mol)
+    lone = counted.GetNumAtoms() == 1 and counted.GetAtomWithIdx(0).GetTotalNumHs() == 0
+    unknown = [] if lone else without_logp(counted)
+    given = [d for d in DESCRIPTORS if not ((lone or unknown) and d[0] in UNDEFINED_ALONE)]
+    values = {name: f(mol if name == "mw" else counted) for name, _, _, f in given}
+    properties = {name: {"value": round(float(values[name]), 4) if unit != "none" or name == "logp" else int(values[name]), "unit": unit, "method": how} for name, unit, how, _ in given}
     if lone:
         properties["not_given"] = {"value": f"{', '.join(UNDEFINED_ALONE)}: not defined for a lone ion", "unit": "none", "method": "what Descriptors leaves out of a lone atom or ion"}
+    if unknown:
+        properties["not_given"] = {"value": f"{', '.join(UNDEFINED_ALONE)}: not defined for a structure with {' or '.join(unknown)}", "unit": "none", "method": "what Descriptors leaves out where its method has no value of an atom"}
     return properties
 
 
@@ -2545,15 +2584,12 @@ def step_descriptors_3d(entries, options):
     """*Descriptors* on molecules in 3D and on conformers: each entry kept
     with RDKit's descriptors of its molecule (`descriptors_of`) - the same
     values the same molecule drawn gives, none of them read from where its
-    atoms stand. Its hydrogens are folded into the atoms they stand on first
-    (`Chem.RemoveHs`), so that what is counted is the molecule and not how
-    its hydrogens are written: written out, a hydroxyl's O-H is a rotatable
-    bond of its own and a carboxyl's OH an acceptor more. One RDKit cannot
+    atoms stand, its hydrogens written out or not (`counted_of`). One RDKit cannot
     make sense of is set aside in its own words, nothing worked out of it."""
     out = []
     for e in entries:
         try:
-            properties = descriptors_of(Chem.RemoveHs(mol_of(e)))
+            properties = descriptors_of(mol_of(e))
         except Exception as x:  # (this entry alone, in the words it was refused in)
             out.append({"aside": str(x) or type(x).__name__, "kind": "unreadable"})
             continue
@@ -2561,7 +2597,7 @@ def step_descriptors_3d(entries, options):
     return {"entries": out}
 
 
-#: The descriptors not defined for a lone atom or ion: Wildman-Crippen logP, a sum over atoms typed by their bonds.
+#: The descriptors not defined for a lone atom or ion, nor with an atom they have no value of: Wildman-Crippen logP, a sum over atoms typed by their bonds.
 UNDEFINED_ALONE = ("logp",)
 
 

@@ -2693,6 +2693,59 @@ class StructureSteps(unittest.TestCase):
             self.assertAlmostEqual(got["properties"]["mw"]["value"], mass, places=3, msg=s)
             self.assertEqual(got["properties"], d["properties"], s)
 
+    #: Ethanol and acetic acid, each value of theirs by hand but the logP and polar surface (the table's sums: RDKit 2026.03.6): donors,
+    #: acceptors (a carboxyl's OH is none by RDKit's count), rotatable bonds; and each as labelled, with how many H are D or T.
+    COUNTED = {
+        "CCO": ({"logp": -0.0014, "tpsa": 20.23, "hbd": 1, "hba": 1, "rotatable": 0}, 2 * 12.011 + 5 * 1.008 + 15.999 + 1.008,
+                (("CCO", 0, 0), ("CCO[2H]", 1, 0), ("CCO[3H]", 0, 1), ("[2H]C([2H])([2H])CO", 3, 0), ("CCO[H]", 0, 0))),
+        "CC(=O)O": ({"logp": 0.0909, "tpsa": 37.3, "hbd": 1, "hba": 1, "rotatable": 0}, 2 * 12.011 + 4 * 1.008 + 2 * 15.999,
+                    (("CC(=O)O", 0, 0), ("CC(=O)O[2H]", 1, 0), ("CC(=O)O[3H]", 0, 1), ("[2H]C([2H])([2H])C(=O)O", 3, 0), ("CC(=O)O[H]", 0, 0))),
+    }
+
+    def drawn_whole(self, smiles):
+        """A structure as Meno gives one, each hydrogen its SMILES writes an atom of the drawing."""
+        from rdkit.Chem import AllChem
+
+        p = Chem.SmilesParserParams()
+        p.removeHs = False
+        mol = Chem.MolFromSmiles(smiles, p)
+        AllChem.Compute2DCoords(mol)
+        return {"molblocks": [Chem.MolToV3KMolBlock(mol)]}
+
+    def test_a_deuterium_or_a_tritium_is_counted_as_a_hydrogen_and_weighed_as_itself(self):
+        for counts, mass, written in self.COUNTED.values():
+            for smiles, d, t in written:
+                [drawn] = self.run_step("descriptors", [self.drawn_whole(smiles)])
+                [made] = self.run_3d([self.in_3d(smiles)])
+                for way, props in (("drawn", drawn["properties"]), ("3D", made["properties"])):
+                    self.assertEqual({k: v["value"] for k, v in props.items() if k != "mw"}, counts, (smiles, way))
+                    # (2H 2.0141018, 3H 3.0160493)
+                    self.assertAlmostEqual(props["mw"]["value"], mass + d * (2.0141018 - 1.008) + t * (3.0160493 - 1.008), places=2, msg=(smiles, way))
+        # (heavy water is water, D2 is H2, a lone deuteron a lone ion)
+        got = [self.run_step("descriptors", [self.drawn_whole(s)])[0]["properties"] for s in ("[2H]O[2H]", "O", "[2H][2H]", "[H][H]", "[2H+]")]
+        without_mw = [{k: v["value"] for k, v in g.items() if k != "mw"} for g in got]
+        self.assertEqual((without_mw[0], without_mw[2]), (without_mw[1], without_mw[3]))
+        self.assertEqual(without_mw[4]["not_given"], "logp: not defined for a lone ion")
+        self.assertAlmostEqual(got[0]["mw"]["value"], 20.027, places=2)
+
+    def test_no_logp_with_an_atom_its_table_has_no_value_of_saying_which(self):
+        for smiles, el in (("Cl[Pt](Cl)(<-[NH3])<-[NH3]", "Pt"), ("CCCC[Zn]CCCC", "Zn"), ("C[Gd](C)C", "Gd"), ("C[Zn]C[Pd]C", "Pd or Zn")):
+            [drawn] = self.run_step("descriptors", [self.drawn_whole(smiles)])
+            props = drawn["properties"]
+            self.assertNotIn("logp", props, smiles)
+            self.assertEqual((props["not_given"]["value"], props["not_given"]["unit"]), (f"logp: not defined for a structure with {el}", "none"))
+            self.assertEqual(sorted(props), sorted(["hba", "hbd", "mw", "not_given", "rotatable", "tpsa"]))
+        # (from 3D the same)
+        [made] = self.run_3d([self.in_3d("CCCC[Zn]CCCC")])
+        self.assertEqual(made["properties"]["not_given"]["value"], "logp: not defined for a structure with Zn")
+        # (one it has a value of: the p block's row, and an ion's)
+        for smiles in ("CB(O)O", "C[Si](C)(C)C", "C[Se]C", "CI", "[Na+].CC(=O)[O-]"):
+            [drawn] = self.run_step("descriptors", [self.drawn_whole(smiles)])
+            self.assertIn("logp", drawn["properties"], smiles)
+            self.assertNotIn("not_given", drawn["properties"], smiles)
+        # (and its polar surface is the N and O's, by its method: cisplatin's two ammines')
+        self.assertGreater(self.run_step("descriptors", [self.drawn_whole("Cl[Pt](Cl)(<-[NH3])<-[NH3]")])[0]["properties"]["tpsa"]["value"], 50)
+
     def test_a_molecule_in_3d_is_read_with_every_mark_its_atoms_carry(self):
         # (element, charge, isotope and unpaired electrons, atom by atom, as the entry gives them - and none on an atom it gives none)
         given = [
@@ -2765,6 +2818,7 @@ class StructureSteps(unittest.TestCase):
         # (the complex as RDKit holds it: its weight the copper and its two ammines, Cu 63.546 + 2 x NH3)
         self.assertAlmostEqual(ammine["properties"]["mw"]["value"], 63.546 + 2 * (14.007 + 3 * 1.008), places=2)
         self.assertEqual((ammine["properties"]["hbd"]["value"], ammine["properties"]["hba"]["value"]), (2, 2))
+        self.assertEqual(ammine["properties"]["not_given"]["value"], "logp: not defined for a structure with Cu")
 
     def test_an_entry_rdkit_cannot_make_sense_of_is_set_aside_in_its_own_words_the_rest_kept(self):
         five = {
@@ -2782,12 +2836,12 @@ class StructureSteps(unittest.TestCase):
         whole = self.worker.descriptors_of
 
         def no_values(mol):
-            if mol.GetNumAtoms() == 1:
+            if mol.GetNumHeavyAtoms() == 1 and mol.GetAtomWithIdx(0).GetSymbol() == "O":
                 raise ValueError("no value for it")
             return whole(mol)
 
         with unittest.mock.patch.object(self.worker, "descriptors_of", no_values):
-            got = self.run_3d([self.in_3d("CCO"), self.in_3d("O"), self.in_3d("CO")])
+            got = self.run_3d([self.in_3d("CCO"), self.in_3d("O"), self.in_3d("C")])
         self.assertEqual([g.get("aside") for g in got], [None, "no value for it", None])
 
     def test_no_step_runs_at_once_on_what_it_does_not_do(self):
@@ -2804,15 +2858,15 @@ class StructureSteps(unittest.TestCase):
                 "\n  Meno\n\n  0  0  0     0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\n"
                 f"M  V30 1 {el} 0.0000 0.0000 0 0{chg} VAL=-1\nM  V30 END ATOM\nM  V30 END CTAB\nM  END\n"
             ]}
-        got = self.run_step("descriptors", [lone("Na", 1), lone("Cl", -1), lone("Na", 0), self.entry("C")])
-        for g, mw in zip(got[:3], [22.99, 35.453, 22.99]):
+        got = self.run_step("descriptors", [lone("Na", 1), lone("Cl", -1), lone("Na", 0), lone("Fe", 2), self.entry("C")])
+        for g, mw in zip(got[:4], [22.99, 35.453, 22.99, 55.845]):
             props = g["properties"]
             self.assertNotIn("logp", props)
             self.assertEqual(props["not_given"]["value"], "logp: not defined for a lone ion")
             self.assertEqual(props["mw"]["value"], mw)
             self.assertEqual((props["tpsa"]["value"], props["hbd"]["value"]), (0.0, 0))
-        self.assertIn("logp", got[3]["properties"])
-        self.assertNotIn("not_given", got[3]["properties"])
+        self.assertIn("logp", got[4]["properties"])
+        self.assertNotIn("not_given", got[4]["properties"])
 
 @unittest.skipUnless(Chem, "RDKit is not installed here")
 class SmilesStereoOpen(unittest.TestCase):
