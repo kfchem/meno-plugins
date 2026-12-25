@@ -16,6 +16,14 @@ def key(ctx):
     kit.run(ctx, globals(), NOMINAL)
 
 
+# (as one step of a film in steps: the sheet rises through the solid and leaves the hologram, then comes down and leaves the solid again)
+STARTS, ENDS = "whole", "whole"
+
+
+def key_step(ctx, molecule):
+    kit.step(ctx, globals(), NOMINAL, molecule)
+
+
 def keyed():
     HOLO = CFG.get("holo", (0.05, 0.55, 1.0, 1))
     zs = [a["p"].z for a in ATOMS]
@@ -23,6 +31,8 @@ def keyed():
     T = CFG["seconds"]
 
     def hz(t):
+        if STAGED:
+            return ZBOT + (ZTOP - ZBOT) * (in_out(lin(t, 0.7, 2.7), 2.2) - in_out(lin(t, 3.3, 5.8), 2.2))
         if not LOOP:
             return ZTOP + (ZBOT - ZTOP) * in_out(lin(t, 1.7, 4.7), 2.2)
         u = (t / T) % 1.0
@@ -31,7 +41,7 @@ def keyed():
 
     def comes_up(t):
         """The hologram's brightness: played once, it comes up out of the dark evenly, before the sheet is seen."""
-        return 1.0 if LOOP else smooth(lin(t, 0.1, 1.2))
+        return 1.0 if LOOP or STAGED else smooth(lin(t, 0.1, 1.2))
 
     # the plane's height and the hologram's brightness as keyed values the shaders read
     ctrl = bpy.data.objects.new("scan", None); sc.collection.objects.link(ctrl)
@@ -106,11 +116,12 @@ def keyed():
             camera_at(f, 0, 7, D, fstop=4.5)
             ROOT.rotation_euler = (0, 0, 2 * math.pi * (f - 1) / N); ROOT.keyframe_insert("rotation_euler", frame=f)
         else:
-            on = smooth(lin(t, 1.4, 1.9)) * (1 - smooth(lin(t, 4.5, 5.0)))
+            on = smooth(lin(t, 0.4, 0.8)) * (1 - smooth(lin(t, 5.6, 6.2))) if STAGED else smooth(lin(t, 1.4, 1.9)) * (1 - smooth(lin(t, 4.5, 5.0)))
             c = in_out(lin(t, 0.0, T - 0.8), 3)
             camera_at(f, -12 + 22 * c, 4 + 5 * c, D * (1.1 - 0.1 * c), fstop=4.5)
+        if STAGED: sheet.hide_render = on <= 0; sheet.keyframe_insert("hide_render", frame=f)          # (a step's ends: the molecule alone)
         ctrl.location = (0, 0, hz(t)); ctrl.keyframe_insert("location", frame=f)
-        rf = 1.0 if LOOP else 1 - smoother(lin(t, 4.6, 6.0))
+        rf = 1.0 if LOOP else on if STAGED else 1 - smoother(lin(t, 4.6, 6.0))
         vals.location = (comes_up(t), 0.7 * on, rf); vals.keyframe_insert("location", frame=f)
     linear_keys()
     finish(bloom=0.6, threshold=2.0, glow_size=0.6)

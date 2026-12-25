@@ -22,6 +22,14 @@ def key(ctx):
     kit.run(ctx, globals(), CYCLE if ctx.request.get("cycle") else NOMINAL)
 
 
+# (as one step of a film in steps: the first one alone, out of the dark or, on white, of the bare form)
+STARTS, ENDS = "dark", "whole"
+
+
+def key_step(ctx, molecule):
+    kit.step(ctx, globals(), NOMINAL, molecule)
+
+
 def keyed():
     def develop(nt, sh, col, pr):
         """On white: the molecule starts as white matte (only its form and shadow), its colour developing behind a front that sweeps left to right."""
@@ -59,6 +67,11 @@ def keyed():
 
     for k in ('rimR', 'rimL'): lights[k].visible_volume_scatter = False
     near = min(ATOMS, key=lambda a: a["p"].y)["p"]
+    # (where the cool rim settles and the warm one stands: in a film in steps, where the stage has them)
+    def stand(name, ang, h, r):
+        at = lights[name].location
+        return (math.degrees(math.atan2(at.x, at.y)), at.z, Vector((at.x, at.y)).length) if STAGED else (ang, h, r)
+    (R_ANG, R_H, R_R), (L_ANG, L_H, L_R) = stand("rimR", 56, 0.5, 1.7), stand("rimL", -48, 0.2, 1.7)
     T = CFG["seconds"]
     for f in range(1, N + 1):
         t = tsec(f)
@@ -71,11 +84,11 @@ def keyed():
         if not LOOP:
             # the cool rim travels behind the subject, left to right, and settles
             u = in_out(lin(t, 0.5, 2.8), 3)
-            put_light(lights["rimR"], -72 + 128 * u, 0.30 + 0.2 * u, 1.7, f)
+            put_light(lights["rimR"], -72 + (R_ANG + 72) * u, 0.30 + (R_H - 0.30) * u, 1.7 + (R_R - 1.7) * u, f)
             power("rimR", smooth(lin(t, 0.4, 0.9)) * (1.0 + 1.0 * bump(t, 0.5, 3.0)), f)
             if pool is not None:
                 pool.default_value = 0.15 + 0.85 * smoother(lin(t, 2.8, 5.4)); pool.keyframe_insert("default_value", frame=f)
-            put_light(lights["rimL"], -48, 0.2, 1.7, f)
+            put_light(lights["rimL"], L_ANG, L_H, L_R, f)
             power("rimL", smoother(lin(t, 2.0, 3.4)), f)
             k = smoother(lin(t, 3.0, 5.2))
             power("key", k, f); power("top", smoother(lin(t, 3.4, 5.4)), f); power("fill", smoother(lin(t, 3.8, 5.6)), f)

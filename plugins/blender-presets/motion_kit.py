@@ -18,10 +18,20 @@ def settings(ctx, nominal, **more):
 def change(ctx, motion, nominal, a, b):
     """A change's piece - molecule `a` becoming `b` - keyed with the kit and the change module: each molecule on the same
     floor, the piece's place in the whole film (`t_offset`, `t_total`) and whether the film comes back to its first."""
+    run(ctx, motion, nominal, shared=("stage.py", "change.py"), molecule=a["index"], next=b["index"], **part(ctx))
+
+
+def step(ctx, motion, nominal, molecule):
+    """A motion of one molecule as one step of a film in steps, on the stage every step shares (stage.py): the molecule on the
+    floor, the camera, the light and the finish the film's."""
+    run(ctx, motion, nominal, shared=("stage.py",), molecule=molecule["index"], staged=True, previous=ctx.request.get("previous"), **part(ctx))
+
+
+def part(ctx):
+    """Where a part of a film stands in the whole: when it starts, the film's length, whether the film comes back to its start -
+    every molecule on the same floor."""
     r = ctx.request
-    run(ctx, motion, nominal, shared=("change.py",), molecule=a["index"], next=b["index"], stand=True,
-        t_offset=r.get("start", 0.0), t_total=r.get("whole", r["seconds"]), loop=r.get("loop", False),
-        piece=r.get("piece", 1), pieces=r.get("pieces", 1))
+    return {"stand": True, "t_offset": r.get("start", 0.0), "t_total": r.get("whole", r["seconds"]), "loop": r.get("loop", False)}
 
 
 #: Where a motion's module keeps the names the kit handed it, so that keying it again hands them anew.

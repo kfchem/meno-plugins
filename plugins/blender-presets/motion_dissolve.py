@@ -18,6 +18,14 @@ def key(ctx):
     kit.run(ctx, globals(), CYCLE if ctx.request.get("cycle") else NOMINAL)
 
 
+# (as one step of a film in steps: from the molecule to nothing)
+STARTS, ENDS = "whole", "empty"
+
+
+def key_step(ctx, molecule):
+    kit.step(ctx, globals(), NOMINAL, molecule)
+
+
 def keyed():
     T = CFG["seconds"]
     T1, T2 = 1.2, 5.0                       # the front's start and end
@@ -130,6 +138,9 @@ def keyed():
         alive = M("MULTIPLY", M("GREATER_THAN", age, 0.0), M("LESS_THAN", an, 1.0))
         rad = M("MULTIPLY", M("MULTIPLY", alive, M("POWER", M("SUBTRACT", 1.0, M("MINIMUM", an, 1.0)), 0.6)), CFG.get("grain", 0.0011 if WHITE else 0.0007) * (0.6 + 0.0))
         rad = M("MULTIPLY", rad, M("MULTIPLY_ADD", rndo, 0.9, 0.6))
+        if STAGED:
+            # (the last grains gone before the step ends)
+            rad = M("MULTIPLY", rad, M("SUBTRACT", 1.0, M("MINIMUM", M("MAXIMUM", M("DIVIDE", M("SUBTRACT", tm, T - 1.2), 1.0), 0.0), 1.0)))
         sr = N_("GeometryNodeSetPointRadius"); l.new(sp.outputs[0], sr.inputs["Points"]); l.new(rad, sr.inputs["Radius"])
         sa = N_("GeometryNodeStoreNamedAttribute", data_type="FLOAT", domain="POINT"); sa.inputs["Name"].default_value = "an"
         l.new(sr.outputs[0], sa.inputs["Geometry"]); l.new(an, sa.inputs["Value"])

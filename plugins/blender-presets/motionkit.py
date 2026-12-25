@@ -25,7 +25,8 @@ staged here at 4 cm an ångström - the size of a product on a table - its middl
 with it: the canvas's up is the stage's up, and what faces the canvas's viewer faces the camera at its start.
 
 CFG: seconds (the film's), nominal (the motion's own length: its moments are timed in it, and played over the film's
-length), frames, fps, mode ("once" or "loop"), bg ("dark" or "white"), and a change's piece's own keys.
+length), frames, fps, mode ("once" or "loop"), bg ("dark" or "white"), staged (a motion that is one step of a film in steps:
+the film's stage has the camera, the light and the finish, stage.py), and a change's piece's own keys.
 """
 import math
 import os
@@ -43,6 +44,9 @@ LOOP = CFG.get("mode", "once") == "loop"
 # motion plays it faster or slower, all of it - a loop is timed in the film's own length)
 SCALE = (CFG["nominal"] / CFG["seconds"]) if CFG.get("nominal") and not LOOP else 1.0
 CFG["seconds"] = CFG["seconds"] * SCALE
+# (one step of a film in steps: it begins and ends as the next to it does - the molecule whole, or none of it - and what it asks
+# of the stage, less light, say, it asks for between its ends alone)
+STAGED = bool(CFG.get("staged"))
 CTX = CFG["ctx"]
 sc = CTX.scene
 
@@ -86,6 +90,11 @@ def bump(x, a, b):
 def tsec(f):
     """A frame's moment in the motion's own time, in seconds."""
     return (f - 1) / FPS * SCALE
+
+def within(f, ease=0.6):
+    """How far frame f of a step is from the step's ends: 0 at either, 1 from `ease` seconds of the film on. 1 in any other film."""
+    x = (f - 1) / FPS; ease = min(ease, N / FPS / 3)
+    return smooth(lin(x, 0.0, ease)) * (1 - smooth(lin(x, N / FPS - ease, N / FPS))) if STAGED else 1.0
 
 # --- Meno's molecule, staged -------------------------------------------------------
 
@@ -201,31 +210,34 @@ if CFG.get("stand"):
     zlow_ = min(a["p"].z - a["r"] for a in ATOMS) - CFG.get("float", 0.004)
     for ob in ATOM_OBJ + [b[0] for b in BOND_OBJ]: ob.location.z -= zlow_
     for a in ATOMS: a["p"] = a["p"] - Vector((0, 0, zlow_))
-NEXT_ATOMS, NEXT_BONDS = [], []
-if CFG.get("next") is not None:
-    nx_ = next(m for m in CTX.molecules if m["index"] == CFG["next"])
+def stood(index):
+    """Another of Meno's molecules as it would stand here in this one's place, on the same floor: its atoms and its bonds, each ball
+    and stick as Meno drew it."""
+    other = next(m for m in CTX.molecules if m["index"] == index)
     bpy.context.view_layer.update()
-    pts_ = [(a, a["object"].matrix_world.translation.copy(), a["object"].matrix_world.to_scale().x) for a in nx_["atoms"]]
-    hv_ = [p for a, p, _ in pts_ if a["element"] != "H"] or [p for _, p, _ in pts_]
-    c_ = sum(hv_, Vector()) / len(hv_)
-    at2_ = {}
-    for a, p, r in pts_:
-        at2_[a["index"]] = len(NEXT_ATOMS)
-        NEXT_ATOMS.append({"el": a["element"], "p": p - c_, "r": r, "col": tuple(a["colour"]), "mesh": a["object"].data})
-    # (stood on the same floor as the stage's molecule)
-    low_ = min(a["p"].z - a["r"] for a in NEXT_ATOMS) - CFG.get("float", 0.004)
-    for a in NEXT_ATOMS: a["p"] = a["p"] - Vector((0, 0, low_))
-    for b_ in nx_["bonds"]:
-        bond = bond_of(b_, at2_)
+    seen = [(a, a["object"].matrix_world.translation.copy(), a["object"].matrix_world.to_scale().x) for a in other["atoms"]]
+    heavy = [p for a, p, _ in seen if a["element"] != "H"] or [p for _, p, _ in seen]
+    mid = sum(heavy, Vector()) / len(heavy)
+    atoms, bonds, here = [], [], {}
+    for a, p, r in seen:
+        here[a["index"]] = len(atoms)
+        atoms.append({"el": a["element"], "p": p - mid, "r": r, "col": tuple(a["colour"]), "mesh": a["object"].data})
+    low = Vector((0, 0, min(a["p"].z - a["r"] for a in atoms) - CFG.get("float", 0.004)))
+    for a in atoms: a["p"] = a["p"] - low
+    for b in other["bonds"]:
+        bond = bond_of(b, here)
         if bond is None:
             continue
         # (its sticks as Meno drew them, stood with its atoms: how many, how thick, how far beside the bond, in what colour)
         sticks = []
-        for ob in b_["objects"]:
+        for ob in b["objects"]:
             at, turn, size = ob.matrix_world.decompose()
-            t0, t1, off, h = lies(ob, at - c_ - Vector((0, 0, low_)), turn, size, *ends_of(bond, lambda i: NEXT_ATOMS[i]["p"]))
+            t0, t1, off, h = lies(ob, at - mid - low, turn, size, *ends_of(bond, lambda i: atoms[i]["p"]))
             sticks.append({"mesh": ob.data, "col": CTX.colour_of(ob), "rad": size.x, "half": h, "t0": t0, "t1": t1, "off": off})
-        NEXT_BONDS.append({**bond, "sticks": sticks})
+        bonds.append({**bond, "sticks": sticks})
+    return atoms, bonds
+
+NEXT_ATOMS, NEXT_BONDS = stood(CFG["next"]) if CFG.get("next") is not None else ([], [])
 NB = [[] for _ in ATOMS]
 for b in BONDS:
     for j in b["far"]:
@@ -395,7 +407,14 @@ sc.render.film_transparent = BACKDROP is None
 
 def studio(dark=True, key=1.0, rim=1.0):
     """The motion's lights - a key, a fill, a top light and two rims - and the backdrop, where a studio was chosen: (lights,
-    backdrop or None)."""
+    backdrop or None). In a film in steps the one rig lights every step, brought to `key` and `rim` within the step."""
+    if STAGED and (key, rim) != (1.0, 1.0):
+        lights, bd = studio(dark)
+        for name, ob in lights.items():
+            full, part = ob.data.energy, 1.0 if name == "sky" else rim if name.startswith("rim") else key
+            for f in range(0, N + 2):
+                ob.data.energy = full * (1 + (part - 1) * within(f)); ob.data.keyframe_insert("energy", frame=f)
+        return lights, bd
     for o in [o for o in sc.objects if o.type == "LIGHT"]:
         bpy.data.objects.remove(o)
     w = bpy.data.worlds.new("w"); sc.world = w
@@ -460,7 +479,11 @@ def fit_distance(margin=1.0):
     w = max(abs(a["p"].x) + a["r"] for a in ATOMS); h = max(abs(a["p"].z) + a["r"] for a in ATOMS)
     return max(w / (hw * margin), h / (hh * margin))
 
-def camera_at(f, yaw, pitch, dist, look=Vector(), roll=0.0, lens=None, fstop=None, focus=None):
+def camera_at(f, *where, **more):
+    """A motion's own camera on frame f (`place_camera`). In a film in steps the camera is the stage's: nothing."""
+    if not STAGED: place_camera(f, *where, **more)
+
+def place_camera(f, yaw, pitch, dist, look=Vector(), roll=0.0, lens=None, fstop=None, focus=None):
     """Orbit camera: yaw about the vertical, pitch up, at a distance, looking at `look` (keyed on frame f)."""
     pitch = pitch + CFG.get("pitch_add", 18.0 if WHITE else 0.0)
     y, p = math.radians(yaw), math.radians(pitch)
@@ -497,6 +520,9 @@ def all_fcurves(action):
 # --- compositing -----------------------------------------------------------------------
 
 def finish(bloom=0.12, streaks=0.0, dispersion=0.012, vignette=0.35, grain=0.012, threshold=5.0, glow_size=0.5):
+    if STAGED:
+        # (one finish for every step of a film: the changes')
+        bloom, threshold, glow_size = 0.5, 2.5, 0.55
     if WHITE:
         # high key: no bloom to speak of (glow washes out on white), no lens tint, a faint vignette
         bloom, streaks, dispersion, vignette, grain, threshold = CFG.get("white_bloom", 0.05), 0.0, 0.0, 0.07, 0.004, 9.0

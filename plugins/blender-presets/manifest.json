@@ -474,6 +474,7 @@
     "files": [
       "motionkit.py",
       "motion_kit.py",
+      "stage.py",
       "change.py",
       "looks_shared.py",
       "studio_common.py"

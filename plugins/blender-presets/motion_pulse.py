@@ -16,9 +16,17 @@ def key(ctx):
     kit.run(ctx, globals(), NOMINAL)
 
 
+# (as one step of a film in steps: the molecule at rest, and at rest again once the last of the light has gone)
+STARTS, ENDS = "whole", "whole"
+
+
+def key_step(ctx, molecule):
+    kit.step(ctx, globals(), NOMINAL, molecule)
+
+
 def keyed():
     # (from the nitrogens; a molecule with none, from the heavy atom nearest its middle)
-    SRC = [i for i, a in enumerate(ATOMS) if a["el"] == "N"] or [min((i for i, a in enumerate(ATOMS) if a["el"] != "H"), key=lambda i: ATOMS[i]["p"].length, default=0)]
+    SRC = [i for i, a in enumerate(ATOMS) if a["el"] == "N"] or [min((i for i, a in enumerate(ATOMS) if a["el"] != "H"), key=lambda i: (ATOMS[i]["p"] - MID).length, default=0)]
     DIST = graph_dist(SRC)
     for ob in ATOM_OBJ: ob["d"] = float(DIST[ob["idx"]])
     for ob, bi, off in BOND_OBJ:
@@ -26,6 +34,9 @@ def keyed():
     V = CFG.get("speed", 9.0)          # bonds a second (faster: the maintainer, 2026-10-16)
     T0 = 0.0 if LOOP else 1.5          # release
     EVERY = CFG["seconds"] / CFG.get("pulses", 3) if LOOP else 1e6
+    # (a step ends with the molecule at rest: the pulse fast enough to have passed the farthest atom, its light gone by GONE)
+    GONE = CFG["seconds"] - 0.5 if STAGED else 1e6
+    if STAGED: V = max(V, max((d for d in DIST if d < 1e8), default=0) / max(GONE - 0.6 - T0 - 0.55, 0.5))
     # (in a loop each point sees the pulses come one after the other, however far it is from the sources: its own time runs from
     # LEAD before one reaches it to LEAD before the next does, and is set back there, where nothing of either is seen on it)
     LEAD = 0.5
@@ -72,10 +83,14 @@ def keyed():
                        math_(nt, "MULTIPLY", heada, 16.0))
         s_atom = math_(nt, "ADD", s_atom, math_(nt, "MULTIPLY", math_(nt, "ADD", rimf, 0.3), math_(nt, "MULTIPLY", pre, 14.0)))
         strength = math_(nt, "ADD", math_(nt, "MULTIPLY", s_stick, stick), math_(nt, "MULTIPLY", s_atom, atom))
+        if STAGED:
+            there = math_(nt, "DIVIDE", math_(nt, "SUBTRACT", GONE, T), 0.6, clamp_=True)
+            strength = math_(nt, "MULTIPLY", strength, there)
         if WHITE:
             # on white: the wave is colour - the surface turns a saturated blue where it passes - with only a faint glow
             tint = math_(nt, "MINIMUM", math_(nt, "ADD", math_(nt, "MULTIPLY", heada, math_(nt, "SUBTRACT", 1.0, stick)), math_(nt, "ADD", math_(nt, "MULTIPLY", head, stick), math_(nt, "MULTIPLY", tail, 0.75))), 1.0)
             tint = math_(nt, "ADD", tint, math_(nt, "MULTIPLY", pre, math_(nt, "SUBTRACT", 1.0, stick)))
+            if STAGED: tint = math_(nt, "MULTIPLY", tint, there)
             blue = nnew(nt, "ShaderNodeBsdfPrincipled", Roughness=0.3, **{"Coat Weight": 1.0, "Coat Roughness": 0.04})
             # (the head a clear electric cyan, the tail settling to ultramarine)
             hue = nnew(nt, "ShaderNodeMix", data_type="RGBA"); nt.links.new(math_(nt, "MINIMUM", math_(nt, "ADD", math_(nt, "MULTIPLY", heada, math_(nt, "SUBTRACT", 1.0, stick)), math_(nt, "MULTIPLY", head, stick)), 1.0), hue.inputs[0])
@@ -117,7 +132,7 @@ def keyed():
     for f in range(0, N + 2):
         t = tsec(f)
         for ob in ATOM_OBJ:
-            r = ob["r"] * (1 + 0.10 * head_at(t - 0.04, ob["d"]))
+            r = ob["r"] * (1 + 0.10 * head_at(t - 0.04, ob["d"]) * lin(GONE - t, 0.0, 0.6))
             ob.scale = (r, r, r); ob.keyframe_insert("scale", frame=f)
         if LOOP:
             ROOT.rotation_euler = (0, 0, 2 * math.pi * (f - 1) / N); ROOT.keyframe_insert("rotation_euler", frame=f)

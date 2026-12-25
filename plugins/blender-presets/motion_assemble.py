@@ -18,10 +18,18 @@ def key(ctx):
     kit.run(ctx, globals(), CYCLE if ctx.request.get("cycle") else NOMINAL)
 
 
+# (as one step of a film in steps: from nothing to the molecule)
+STARTS, ENDS = "empty", "whole"
+
+
+def key_step(ctx, molecule):
+    kit.step(ctx, globals(), NOMINAL, molecule)
+
+
 def keyed():
     FLASH = CFG.get("flash", (0.25, 0.65, 1.0, 1))
     heavy = [i for i, a in enumerate(ATOMS) if a["el"] != "H"] or list(range(len(ATOMS)))
-    core = min(heavy, key=lambda i: ATOMS[i]["p"].length)
+    core = min(heavy, key=lambda i: (ATOMS[i]["p"] - MID).length)
     DIST = graph_dist([core])
     maxd = max(1, max(DIST[i] for i in heavy if DIST[i] < 1e8))
     T_START, T_SPAN = 0.4, 2.9
@@ -36,7 +44,7 @@ def keyed():
     up = Vector((0, 0, 1))
     paths = []
     for i, a in enumerate(ATOMS):
-        P = a["p"]; d = P.normalized() if P.length > 1e-6 else Vector((1, 0, 0))
+        P = a["p"]; d = (P - MID).normalized() if (P - MID).length > 1e-6 else Vector((1, 0, 0))
         d = (d + Vector((random.uniform(-.5, .5), random.uniform(-.6, .2), random.uniform(-.5, .5)))).normalized()
         S0 = P + d * RADIUS * random.uniform(2.6, 3.6)
         tan = d.cross(up).normalized() if d.cross(up).length > 1e-3 else Vector((1, 0, 0))

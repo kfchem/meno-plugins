@@ -106,12 +106,13 @@ slime suit the Dark cyclorama.
   still moving.
 
 Film looks and motions keys each of its motions with a kit the motions
-share (`motionkit.py`, and `change.py` for a change; `motion_kit.py` hands
-them over): the kit's names are handed to the motion's module before it
-is keyed, again at each keying. A name the motion binds itself is never
-replaced by the kit's: a motion that binds one of the kit's names to
-something else (the same module imported by both is not that) is refused
-before anything is keyed, the motion's file and the names said.
+share (`motionkit.py`, with `stage.py` for a film in parts and
+`change.py` for a change; `motion_kit.py` hands them over): the kit's
+names are handed to the motion's module before it is keyed, again at
+each keying. A name the motion binds itself is never replaced by the
+kit's: a motion that binds one of the kit's names to something else (the
+same module imported by both is not that) is refused before anything is
+keyed, the motion's file and the names said.
 
 The renderer renders the frames and makes the film.
 
@@ -149,7 +150,9 @@ stands in the film: `start` (seconds from the film's beginning), `whole`
 where this step begins with another.
 
 The camera, the light and the finish are the film's, not the step's: the
-same through every join.
+same through every join. In Film looks and motions `stage.py` has the one
+camera move, every molecule stands on the same floor, and a motion that
+asks for less light (Pulse) has it between its ends alone.
 
 A motion without these is offered for a whole film alone, as before.
 
