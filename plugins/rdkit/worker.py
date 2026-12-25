@@ -880,6 +880,7 @@ def embed(mol, count, seed, threads, free, held, holds):
         shaped.GetAtomWithIdx(i).SetHybridization(Chem.HybridizationType.SP3)
     kinds = [(n, let_go, embed_params(shaped, seed, threads, let_go, held, holds, bool(flat))) for n, let_go in ((count - loose, False), (loose, True)) if n]
     mol.RemoveAllConformers()
+    stood.RemoveAllConformers()
     # (a crowded cage embeds from random coordinates where it does not otherwise)
     for randomly in (False, True):
         for n, let_go, params in kinds:
