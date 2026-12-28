@@ -48,15 +48,21 @@ Programs start the command in one of two ways, and both work:
 
 ## Join a session to a conversation
 
-1. On the conversation, press *Join a session*. Meno shows a code, such
-   as `K7Q2-M9XD`, and says what it gives: the conversation's frame, or
-   the whole page.
+1. Double-click the conversation's card on the page: the conversation
+   opens in the column at the right. Press *Join a session* there. Meno
+   shows a code, such as `K7Q2-M9XD`, and says what it gives: the
+   conversation's frame, or the whole page.
 2. Press *Copy*, and paste it into the session you choose.
 3. The session joins with the code. Meno answers it with what it
    joined - a conversation in a frame, or one over the whole page - and
    a key to put on each of its calls from then on.
 
 A code is good once, for 5 minutes. Give it to that one session alone.
+
+A session joined can read what the conversation reaches. To let it draw
+and change things too, turn on *May propose changes there* in the same
+column: it is off at first. What the session changes then waits for you
+to *Keep* or *Discard*.
 
 ## Two sessions, or two chats of one program
 
