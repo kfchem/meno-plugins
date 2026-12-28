@@ -22,7 +22,7 @@ class Layout(unittest.TestCase):
                 m = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
                 self.assertEqual(m["id"], folder.name)
                 self.assertRegex(m["version"], r"^\d{1,6}\.\d{1,6}\.\d{1,6}$")
-                self.assertIn(m.get("contract", 1), (1,))
+                self.assertIn(m.get("contract", 1), (1, 2))
                 for p in folder.rglob("*"):
                     self.assertFalse(p.is_symlink(), p)
                     self.assertNotIn("__pycache__", p.parts, p)

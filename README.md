@@ -33,6 +33,9 @@ A released Meno cannot be changed, so nothing it cannot read may reach it:
   `tools/released.txt`, from its own tag.
 - A change to a manifest that a released Meno would not read takes a new contract number in that manifest. That Meno
   then shows the plugin as for a newer Meno, and never offers it as an update it cannot read.
+- There are two contracts. Contract 2 is contract 1 and what a reader that gives a drawing needs (Meno's
+  `docs/PLUGINS.md`, *A reader that gives a drawing*); a plugin names it only where it needs that. A Meno that
+  speaks only contract 1 shows such a plugin as for a newer Meno.
 - `tools/readers.json` is the oldest released Meno's vocabulary. When that Meno leaves `tools/released.txt`, the next
   oldest one's vocabulary replaces it. A tag leaves `tools/released.txt` only when no Meno that old is supported.
 - A plugin whose newest release names a role, a system or a kind the oldest Meno does not know is in
