@@ -96,8 +96,8 @@ hydrogens shown as a dot or a dash, a stated number of hydrogens over 20, atom
 numbers and query limits. Things the specification does not list are passed over
 and named, but for an `annotation`, words kept with a drawing that show nothing.
 Properties it does not list are settings: they are said together, as one, for how
-many kinds of them there are, and those of the document, a page and the tables of
-colours and typefaces are not said. What is left out or damaged is said first, then
+many kinds of them there are, beside something else that is said and never alone,
+and those of the document, a page and the tables of colours and typefaces not at all. What is left out or damaged is said first, then
 what is there in another look, and the settings last.
 
 Brackets are round all the atoms of their group or are given with none: where the

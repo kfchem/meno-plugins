@@ -265,9 +265,10 @@ class _Walk:
             put("values that do not read", self.file.damaged, "damaged")
         if self.file.broken:
             put(f"rest of the file, from {self.file.broken}", 1, "damaged")
-        # (what is lost comes before what is there in another look; and last, as one, the kinds of settings not known)
+        # (what is lost comes before what is there in another look; and last, as one, the kinds of settings not known: beside
+        # something else alone, for by themselves they tell a reader of the page nothing)
         out.sort(key=lambda n: n["how"] == "nearly")
-        settings = len(self.file.unknown_props)
+        settings = len(self.file.unknown_props) if out else 0
         most = SAID_MOST - bool(settings)
         if len(out) > most:
             rest = out[most - 1:]

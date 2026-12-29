@@ -1660,6 +1660,8 @@ class LeftOut(Reading):
     def test_what_the_specification_does_not_list_is_passed_over_and_named(self):
         _, notes = self.read(self.WORDS + '<madeup><page/><n id="7" p="1 1"/></madeup><group Unheard="1"/>')
         self.assertEqual(notes, [{"what": "thing named madeup", "count": 1, "how": "left-out"}, {"what": "setting this reader does not know", "count": 1, "how": "left-out"}])
+        # (a setting by itself is not worth a notice)
+        self.assertEqual(self.read(self.WORDS + '<group Unheard="1"/>')[1], [])
         # (words a program keeps with a drawing show nothing)
         self.assertEqual(self.read(self.WORDS + '<annotation Keyword="a"><s>b</s></annotation>')[1], [])
 
