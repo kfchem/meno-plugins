@@ -134,6 +134,13 @@ class Protocol(Reading):
         self.assertFalse(yes("CDXML"))
         self.assertFalse(yes(""))
 
+    def test_a_name_is_told_whatever_the_case_of_its_letters(self):
+        small = [name.lower() for name in tables.PROPERTIES]
+        self.assertEqual(len(small), len(set(small)))
+        self.assertEqual([tables.attribute(n, "n") for n in ("nodetype", "NodeType", "ELEMENT", "Unheard")], ["NodeType", "NodeType", "Element", None])
+        # (a typeface's name is its own, not the name any object may have)
+        self.assertEqual([tables.attribute("Name", kind) for kind in ("font", "n")], ["name", "Name"])
+
     def test_the_tables_hold_every_object_and_property_listed(self):
         # (38 objects, three of them with no tag; 263 properties, four of which the XML form does not have)
         self.assertEqual((len(tables.OBJECTS), sum(len(r.tags) for r in tables.OBJECTS.values())), (38, 35))
@@ -1120,6 +1127,33 @@ class NewerArrows(Reading):
         self.assertEqual(self.arrows(f'<arrow NoGo="2" {self.ENDS}/>'), ([self.PLAIN], [crossed]))
         self.assertEqual(self.arrows(f'<arrow NoGo="2" Dipole="yes" {self.ENDS}/>'), ([{**self.PLAIN, "kind": "dipole"}], [crossed]))
         self.assertEqual(self.arrows(f'<arrow NoGo="0" Dipole="no" {self.ENDS}/>'), ([self.PLAIN], [self.NOT_TOLD]))
+
+    def test_its_heads_are_as_the_file_gives_them(self):
+        back = {**self.PLAIN, "angle": math.pi}
+        half = {"what": "half-headed arrow", "count": 1, "how": "nearly", "as": "a plain arrow", "on": {"arrows": [1]}}
+        for head, tail, made, notes in (
+            ("Full", None, self.PLAIN, []), ("2", "None", self.PLAIN, []), (None, "Full", back, []), ("Unspecified", "2", back, []), ("Full", "Full", {**self.PLAIN, "heads": 2}, []),
+            ("HalfLeft", None, self.PLAIN, [half]), ("none", "HalfRight", back, [half]), ("7", None, self.PLAIN, [self.NOT_TOLD]), ("0", "7", self.PLAIN, [self.NOT_TOLD]),
+        ):
+            # (the names are told whatever the case of their letters)
+            for names in (("ArrowheadHead", "ArrowheadTail"), ("ArrowHeadHead", "ArrowHeadTail"), ("arrowheadhead", "ARROWHEADTAIL")):
+                with self.subTest((head, tail, names)):
+                    more = " ".join(f'{name}="{v}"' for name, v in zip(names, (head, tail)) if v)
+                    self.assertEqual(self.arrows(f"<arrow {more} {self.ENDS}/>"), ([made], notes))
+                    if notes != [self.NOT_TOLD]:
+                        # (a line of the older form that says no head of it, as of one with a head at its tail alone)
+                        for box in ("36 0 0 0", "0 0 36 0"):
+                            self.assertEqual(self.arrows(f'<graphic id="1" GraphicType="Line" BoundingBox="{box}" SupersededBy="2"/><arrow id="2" {more} {self.ENDS}/>'), ([made], notes))
+        # (and with neither end given, by its first point alone)
+        self.assertEqual(self.arrows('<graphic id="1" GraphicType="Line" BoundingBox="36 0 0 0" SupersededBy="2"/><arrow id="2" ArrowheadTail="Full"/>'), ([back], []))
+        # (a shaft of two lines is another kind of arrow)
+        self.assertEqual(self.arrows(f'<arrow ArrowheadHead="Full" ArrowShaftSpacing="300" {self.ENDS}/>'), ([self.PLAIN], [self.NOT_TOLD]))
+
+    def test_one_given_no_head_is_a_line(self):
+        for none in ('ArrowheadHead="None" ArrowheadTail="None"', 'ArrowheadHead="Unspecified"', 'ArrowheadTail="0" ArrowheadHead="1"'):
+            for inside in ("<arrow {} {}/>", '<graphic id="1" GraphicType="Line" BoundingBox="0 0 36 0" SupersededBy="2"/><arrow id="2" {} {}/>'):
+                d, notes = self.read(inside.format(none, 'Head3D="0 0 0" Tail3D="36 0 0"'), 'BondLength="18"')
+                self.assertEqual((d.get("arrows"), [(s["kind"], abs(s["x0"]), abs(s["x1"])) for s in d["shapes"]], notes), (None, [("line", 1.8, 1.8)], []))
 
     def test_one_that_cannot_be_drawn_is_said(self):
         for more, what, how in (

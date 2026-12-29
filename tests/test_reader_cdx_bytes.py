@@ -349,7 +349,7 @@ def newer():
     points = struct.pack("<h", 3) + coord(0, 0, 9, 9, 0, 18)
     return together(
         arrow(1, *ends(0, 0, 5)), arrow(2, *ends(40, 0), (0x0A3A, i8(1), "Dipole", "yes"), (0x0A01, i16(1), "LineType", "Dashed")),
-        arrow(3, *ends(80, 0), (0x0A3B, i8(2), "NoGo", "2"), (0x0A35, i16(2), "ArrowHeadHead", "2")),
+        arrow(3, *ends(80, 0), (0x0A3B, i8(2), "NoGo", "2"), (0x0A35, i16(2), "ArrowheadHead", "Full")),
         graphic(4, (0, 40, 30, 40), line, equilibrium, (0x0012, u32(5), "SupersededBy", 5)), arrow(5, *ends(0, 40)),
         arrow(6, *ends(40, 40), (0x0A21, i16(900), "AngularSize", 90)), arrow(7, ends(80, 40)[0]),
         *(thing(0x8008, "curve", i, [(0x0A08, i16(kind), "CurveType", kind), (0x0A23, points, "CurvePoints", "0 0 9 9 18 0")]) for i, kind in ((8, 9), (9, 2))),
@@ -371,7 +371,7 @@ def curves():
     return together(
         thing(FRAGMENT, "fragment", 1, [], atom(2, -100, -100), atom(3, 100, 100)), curve(4, 0, arch, (0x0301, u16(4), "color", 4)), curve(5, 6, arch + [(60, 9), (30, 9.25), (0, 0)]),
         curve(6, 1, arch), curve(7, 8, arch, (0x0301, u16(5), "color", 5)), curve(8, 64, arch), curve(9, 26, arch), curve(10, 12, arch + arch[2::-1]),
-        curve(11, 128, arch), curve(12, 9, arch), curve(13, 0, arch[:3]), curve(14, 0, arch, (0x0A37, i16(2), "FillType", 2), (0x0A35, i16(0), "ArrowHeadHead", 0)), curve(15, 72, arch),
+        curve(11, 128, arch), curve(12, 9, arch), curve(13, 0, arch[:3]), curve(14, 0, arch, (0x0A37, i16(2), "FillType", 2), (0x0A35, i16(1), "ArrowheadHead", "None")), curve(15, 72, arch),
         arc(16, *ends, (0x0A21, i16(900), "AngularSize", 90)), arc(17),
     )
 

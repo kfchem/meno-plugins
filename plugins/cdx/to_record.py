@@ -64,10 +64,8 @@ LETTERS = {"Dagger": "\u2020", "DoubleDagger": "\u2021", "Plus": "+", "Minus": "
 NO_SIDES = ("Above", "Below", "Auto", "Best")
 # what gives a curve a head, whole or half: at its start, and at its end
 CURVE_HEADS = (frozenset(("HeadAtStart", "HalfHeadAtStart")), frozenset(("HeadAtEnd", "HalfHeadAtEnd")))
-# what a curve is besides that a pen's stroke is not, nor a curved arrow; and the properties that may say it has a head or
-# a fill, whose values the published text does not give
+# what a curve is besides that a pen's stroke is not, nor a curved arrow
 NO_STROKES = frozenset(("Filled", "Shaded", "Doubled"))
-UNTOLD_OF_CURVES = ("ArrowHeadHead", "ArrowHeadTail", "FillType")
 # the furthest a stroke along a curve is from the curve, in a drawing's units: a 360th of a usual bond, far less than its
 # line is wide
 STROKE_WITHIN = 0.005
@@ -82,6 +80,9 @@ STEREO_MOST = 9999
 # how deep in one another the structures behind labels are read, and the most atoms, bonds and ways out behind one
 BEHIND_DEEP = 8
 BEHIND_ATOMS, BEHIND_BONDS, BEHIND_WAYS = 500, 1000, 24
+# what the words and the numbers of an arrow's newer properties say there is at an end of it: of half a head there are
+# several words, each with "half" in it, and of any other word or number it is not told
+HEADS_GIVEN = {**dict.fromkeys(("", "none", "unspecified", "0", "1"), "none"), **dict.fromkeys(("full", "2"), "whole")}
 # how far from the middle a drawing goes
 FAR = 5000
 # the shortest an arrow is, and the least width of words
@@ -1249,15 +1250,14 @@ class _Walk:
         self.say("daggers, plus and minus signs", how="nearly", as_="letters of the usual size", captions=i)
 
     def line(self, graphic, p1, p2):
-        types, lines = graphic.get("ArrowType", frozenset()), graphic.get("LineType", frozenset())
+        types = graphic.get("ArrowType", frozenset())
         if not types:
-            i = len(self.shapes) + 1
-            (x0, y0), (x1, y1) = self.at(p1), self.at(p2)
-            if (x0, y0) == (x1, y1):
-                self.say("lines of no length", how="damaged")
-                return
-            self.shape({"kind": "line", "x0": x0, "y0": y0, "x1": x1, "y1": y1, **self.look(graphic)})
-            self.near_lines(lines, "Bold" in lines, shapes=i)
+            # (it says no head of an arrow with one at its tail alone, too: the newer form of it does)
+            heads = self.heads_given(self.on.later.get(id(graphic), graphic))
+            if "whole" in heads or "half" in heads:
+                self.with_heads(graphic, *self.headed(graphic, p1, p2), heads)
+            elif (i := self.plain_line(graphic, p1, p2)) and "untold" in heads:
+                self.say("arrows whose kind is not told", how="nearly", as_="plain lines", shapes=i)
             return
         made = self.pointing(graphic, *self.headed(graphic, p1, p2))
         if made is None:
@@ -1273,6 +1273,39 @@ class _Walk:
                 self.say(what, how="nearly", as_="plain arrows", arrows=i)
         if "NoGo" in types and types & {"Resonance", "Equilibrium", "RetroSynthetic", "Dipole"}:
             self.say("crossed-out arrows of another kind", how="nearly", as_="plain crossed-out arrows", arrows=i)
+
+    def plain_line(self, thing, p1, p2):
+        """A line with no head; its id, none where it has no length."""
+        i, lines = len(self.shapes) + 1, thing.get("LineType", frozenset())
+        (x0, y0), (x1, y1) = self.at(p1), self.at(p2)
+        if (x0, y0) == (x1, y1):
+            self.say("lines of no length", how="damaged")
+            return None
+        self.shape({"kind": "line", "x0": x0, "y0": y0, "x1": x1, "y1": y1, **self.look(thing)})
+        self.near_lines(lines, "Bold" in lines, shapes=i)
+        return i
+
+    def heads_given(self, arrow):
+        """What the newer properties say there is at an arrow's head end and at its tail end: "none", "whole", "half" or
+        "untold"; None, where they say nothing."""
+
+        def head(word):
+            return "half" if "half" in word else HEADS_GIVEN.get(word, "untold")
+
+        given = [arrow.get(name) for name in ("ArrowHeadHead", "ArrowHeadTail")]
+        return [None if word is None else head(word.strip().lower()) for word in given]
+
+    def with_heads(self, thing, tail, head, heads):
+        """An arrow with the heads `heads` says: one at its tail alone is an arrow to there."""
+        there = [h in ("whole", "half") for h in heads]
+        made = self.pointing(thing, *((head, tail) if there == [False, True] else (tail, head)))
+        if made is None:
+            return None
+        if all(there):
+            made["heads"] = 2
+        if "half" in heads:
+            self.say("half-headed arrows", how="nearly", as_="plain arrows", arrows=made["id"])
+        return made
 
     def look(self, thing):
         return {**({"dash": True} if "Dashed" in thing.get("LineType", ()) else {}), **self.own_colour(thing.get("color"))}
@@ -1297,8 +1330,9 @@ class _Walk:
         return made
 
     def arrow(self, arrow):
-        """An arrow of the newer kind: from its tail to its head. That it is a dipole's is told; the values that give it any
-        other kind are not in the published text, so it is a plain one, and said."""
+        """An arrow of the newer kind: from its tail to its head, with the heads it is given; one that is given none is a
+        line. That it is a dipole's is told; the values that give it any other kind are not in the published text, so
+        where its heads are not told, or its shaft is two lines, it is a plain one, and said."""
         self.say_properties(arrow)
         self.gather_tags(arrow)
         if arrow.get("AngularSize"):
@@ -1308,14 +1342,21 @@ class _Walk:
         if ends is None:
             self.say("arrows whose ends the file does not give")
             return
-        made = self.pointing(arrow, *ends)
+        heads, dipole = self.heads_given(arrow), arrow.get("Dipole")
+        told = "untold" not in heads and any(heads)
+        if told and not dipole and set(heads) <= {None, "none"}:
+            if (i := self.plain_line(arrow, *ends)) and arrow.get("NoGo") not in NOTHING:
+                self.say("arrows that may be crossed out", how="nearly", as_="arrows with no cross", shapes=i)
+            return
+        made = self.with_heads(arrow, *ends, heads)
         if made is None:
             return
-        if arrow.get("Dipole"):
+        if dipole:
+            made.pop("heads", None)
             made["kind"] = "dipole"
         if arrow.get("NoGo") not in NOTHING:
             self.say("arrows that may be crossed out", how="nearly", as_="arrows with no cross", arrows=made["id"])
-        elif not arrow.get("Dipole"):
+        elif not dipole and (not told or arrow.get("ArrowShaftSpacing") not in NOTHING):
             self.say("arrows whose kind is not told", how="nearly", as_="plain arrows", arrows=made["id"])
 
     def near_lines(self, lines, bold, **on):
@@ -1483,7 +1524,7 @@ class _Walk:
             "id": i, "pen": "pen", "strokes": [{"points": [n for x, y in places for n in (x, y, PRESSED)]}],
             **({"width": 1} if "Bold" in types else {}), **self.own_colour(curve.get("color")),
         })
-        kind = "untold" if any(curve.get(name) not in NOTHING for name in UNTOLD_OF_CURVES) else "dashed" if dashed else "plain"
+        kind = "untold" if not set(self.heads_given(curve)) <= {None, "none"} or curve.get("FillType") not in NOTHING else "dashed" if dashed else "plain"
         self.say(
             {"untold": "curves that may have a head or a fill", "dashed": "dashed curves", "plain": "curves"}[kind],
             how="nearly", as_={True: "handwriting with no dashes", False: "handwriting"}[dashed], inks=i,

@@ -60,7 +60,7 @@ Of a CDX file:
 | A bond to several atoms | a bond to all of them, or to any one of them |
 | Words | set to the left: beginning where the file begins them, at the left end of their first line's baseline. Set another way, or turned: at the middle of their box. With bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
 | A line; a line with a head | a line; an arrow of its kind, with its head at the first of the line's two points, or as the head and tail say that the file gives besides |
-| An arrow of the newer kind, an object of its own | a plain arrow from its tail to its head, dashed or heavy as its line is, or a dipole's; what else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells |
+| An arrow of the newer kind, an object of its own | by the heads it is given: an arrow from its tail to its head, one the other way where the head is at its tail alone, one with two heads, or a line where it has none; dashed or heavy as its line is, or a dipole's. Half a head is a whole one, and said. What else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells; where the line tells no head, with the heads of the newer form |
 | A curve with no head (*Curves*, below) | a stroke of a pen, Meno's handwriting, along it |
 | A curve with a head; an arc with one, where the file gives both its ends | a curved arrow, given to Meno as a line with its heads: Meno ties its ends to the atoms and bonds under them, or leaves it out and says so |
 | Rectangles, circles, pairs of brackets | the same shapes |
@@ -256,8 +256,8 @@ What is left out takes no room on the page, but for a picture of no size.
 | Which of the two numbers of a curve's point comes first in a CDX file: a point's page gives how far down first, and the example of a curve's points has the numbers in one order in both forms, and not to scale | takes how far down first, as of every other point |
 | Which of a curve's points its start and its end are | takes the first and the last |
 | How a closed curve goes back to its start | by a straight line, where its last point is not its first |
-| What the newer properties of a curve's head, tail and fill say: no page gives their values | goes by the curve's type; where that has no head, says that the curve may have a head or a fill |
-| What kind an arrow of the newer kind is, but for a dipole's: its heads, its shaft and its cross have properties, and no page gives their values | draws a plain arrow, and says so; one whose cross is given a value is said as an arrow that may be crossed out |
+| What the newer properties of a head, a tail and a fill say: no page gives their values | takes the words None and Unspecified, and in a CDX file 0 and 1, for no head, the word Full and 2 for a whole one, a word with "half" in it for half a one; says any other. Of a curve it goes by the curve's type; where that has no head, says that the curve may have a head or a fill |
+| What kind an arrow of the newer kind is, but for its heads and for a dipole's: its shaft and its cross have properties, and no page gives their values | draws a plain arrow, and says so where its shaft is given as two lines apart or its heads are not told; one whose cross is given a value is said as an arrow that may be crossed out |
 | How values that go together are written (a bond of either of two orders, a crossed-out arrow of another kind) | takes names apart by spaces, or the number |
 | How wide an oval is: its two points are its middle and the end of its longer axis | draws a circle, which needs no more, and leaves out any other oval, and says so |
 | What a pair of brackets' two points are: they are called the two ends of the bracket | takes them as opposite corners of the box the pair stands around |

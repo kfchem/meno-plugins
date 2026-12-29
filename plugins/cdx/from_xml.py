@@ -63,7 +63,11 @@ class _Reader:
 
     def properties(self, made, attributes):
         own = tables.ENTRIES.get(made.kind, {})
-        for name, text in attributes.items():
+        for given, text in attributes.items():
+            name = tables.attribute(given, made.kind) or given
+            # (of one written twice, in letters of another case, the one written as the table has it is meant)
+            if name != given and name in attributes:
+                continue
             row = tables.PROPERTIES.get(name)
             kind = own.get(name) or (row and row.type)
             if kind is None:

@@ -275,7 +275,7 @@ PROPERTIES = _rows(
 0A30 HeadCenterSize string quiet
 0A31 HeadWidth string quiet
 0A32 ShadowSize string quiet
-0A33 ArrowShaftSpacing string quiet
+0A33 ArrowShaftSpacing string read
 0A34 ArrowEquilibriumRatio string quiet
 0A35 ArrowHeadHead string read
 0A36 ArrowHeadTail string read
@@ -368,6 +368,20 @@ ENTRIES = {
     "s": {"font": "integer", "size": "number", "face": "integer", "color": "integer"},
 }
 
+_SMALL = {}
+for _name in PROPERTIES:
+    _SMALL.setdefault(_name.lower(), []).append(_name)
+
+
+def attribute(name, kind):
+    """The name in these tables of an attribute of an object of this kind, whatever the case of its letters is in the
+    file; none where it is not listed, or where two names of the table differ by that alone and it is neither."""
+    own = ENTRIES.get(kind, {})
+    if name in own or name.lower() not in own and name in PROPERTIES:
+        return name
+    met = [name.lower()] if name.lower() in own else _SMALL.get(name.lower(), ())
+    return met[0] if len(met) == 1 else None
+
 
 def _named(text, first=0):
     return {name: n for n, name in enumerate(text.split(), first)}
@@ -447,7 +461,7 @@ IN_BYTES = {
     **dict.fromkeys(("color", "LabelFont", "CaptionFont", "LabelFace", "CaptionFace", "NumHydrogens"), "unsigned"),
     **dict.fromkeys(("FreeSites", "SubstituentsUpTo", "SubstituentsExactly"), "unsigned-text"),
     **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "NoGo"), "integer-text"),
-    **dict.fromkeys(("ArrowHeadHead", "ArrowHeadTail", "FillType"), "integer-text"),
+    **dict.fromkeys(("ArrowHeadHead", "ArrowHeadTail", "ArrowShaftSpacing", "FillType"), "integer-text"),
     **dict.fromkeys(("ImplicitHydrogens", "HDot", "HDash", "RxnChange"), "present"),
     "WordWrapWidth": "integer",
     # (in tenths of a degree here and in degrees in XML)
