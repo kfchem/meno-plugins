@@ -155,7 +155,7 @@ PROPERTIES = _rows(
 0430 Geometry string quiet
 0431 BondOrdering ids read
 0432 Attachments ids read
-0433 GenericNickname string quiet
+0433 GenericNickname string read
 0434 AltGroupID string quiet
 0435 SubstituentsUpTo string limits on substituents
 0436 SubstituentsExactly string limits on substituents
@@ -456,7 +456,7 @@ PICTURES = {"PNG": "image/png", "JPEG": "image/jpeg"}
 OTHER_FORMS = ("MacPICT", "WindowsMetafile", "OLEObject", "EnhancedMetafile", "GIF", "TIFF", "BMP")
 # the types (decode.py) of those that are held otherwise than as an attribute of the type in the table above
 IN_BYTES = {
-    **dict.fromkeys(("Comment", "Header", "Footer", "AtomNumber"), "words"),
+    **dict.fromkeys(("Comment", "Header", "Footer", "AtomNumber", "GenericNickname"), "words"),
     **dict.fromkeys(("LabelSize", "CaptionSize"), "twentieths"),
     **dict.fromkeys(("color", "LabelFont", "CaptionFont", "LabelFace", "CaptionFace", "NumHydrogens"), "unsigned"),
     **dict.fromkeys(("FreeSites", "SubstituentsUpTo", "SubstituentsExactly"), "unsigned-text"),

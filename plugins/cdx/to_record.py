@@ -762,8 +762,10 @@ class _Walk:
         words = self.label(label[0], node, i) if label else None
         several = kind in ("MultiAttachment", "VariableAttachment")
         if words:
-            # (the name of a group of alternatives, as the file says this one is, may be a number of Meno's R atom)
-            if kind == "NamedAlternativeGroup" and (number := re.fullmatch("R([1-9][0-9]{0,2})", words["el"])):
+            # (the name of a group of alternatives, or of the generic group R, as the file says this one is, may be a number of
+            # Meno's R atom)
+            generic = kind == "GenericNickname" and (node.get("GenericNickname") or "").strip() == "R"
+            if (generic or kind == "NamedAlternativeGroup") and (number := re.fullmatch("R([1-9][0-9]{0,2})", words["el"])):
                 words.update(el="R#", rgroups=[int(number[1])])
             # (the words win over the properties: what those say besides is said, not added)
             shown = words["el"]

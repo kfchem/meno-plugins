@@ -158,6 +158,7 @@ name.
 | In the file | What becomes of it |
 | --- | --- |
 | an atom the file says stands for a named group | R and a number from 1 to 999, and nothing else: Meno's R atom of that number. Any other name (R', Ra, G, R01): a label |
+| an atom the file says is the generic group R | the same: with a number from 1 to 999 after it, Meno's R atom of that number |
 | an atom of another type whose label is R1 | a label: what a label means is not worked out here |
 | the name of a box | words, where the file has them; those with no place of their own in the middle of the frame the file gives for the name; with no such frame half a usual bond above the topmost of the structures, and said as words at about their place |
 | each structure of a box, those in groups in it too | a structure, where the file has it |

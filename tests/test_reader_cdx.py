@@ -999,6 +999,14 @@ class Alternatives(Reading):
         self.assertEqual(self.named("<s>R1</s>", kind="Unspecified"), ({"el": "R1"}, []))
         self.assertEqual(self.named("<s>R1</s>", 'Charge="1"')[1], [{"what": "charge the label does not show", "count": 1, "how": "left-out", "on": {"atoms": [2]}}])
 
+    def test_the_generic_group_r_with_a_number_is_an_r_atom(self):
+        for name, label, atom in (("R", "R1", {"el": "R#", "rgroups": [1]}), ("R", "R999", {"el": "R#", "rgroups": [999]}), ("R", "R", {"el": "R"}), ("R", "R1000", {"el": "R1000"}), ("R", "R'", {"el": "R'"}), ("Ar", "R1", {"el": "R1"}), ("", "R1", {"el": "R1"})):
+            with self.subTest((name, label)):
+                d, notes = self.read(
+                    f'<fragment><n id="1" p="0 0" NodeType="GenericNickname" GenericNickname="{name}"><t><s face="96">{label}</s></t></n><n id="2" p="20 0"/><b B="1" E="2"/></fragment>'
+                )
+                self.assertEqual(({k: v for k, v in d["atoms"][0].items() if k not in ("id", "x", "y")}, notes), (atom, []))
+
     def test_an_r_atom_behind_a_label(self):
         inner = Structures.INNER.replace('<n id="12" p="140 100"/>', '<n id="12" p="140 100" NodeType="NamedAlternativeGroup"><t><s>R3</s></t></n>')
         d, notes = self.read(f'<fragment id="1"><n id="2" p="100 100"/><n id="3" p="120 100" NodeType="Fragment"><t><s>OXx</s></t><fragment id="10">{inner}</fragment></n><b id="4" B="2" E="3"/></fragment>', 'BondLength="20"')
