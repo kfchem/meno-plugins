@@ -57,7 +57,8 @@ Of a CDX file:
 | Rectangles, circles, pairs of brackets | the same shapes |
 | Pairs of atoms a reaction step says are one | one atom-map number for each such atom, the same from step to step |
 | A group in brackets | its brackets, a pair or two single ones that make one, round the atoms the group holds |
-| "+" that a reaction step names | a plus sign |
+| "+" that a reaction step names | a plus sign; where the file gives words no box, at about its place, and said |
+| A symbol that is a letter: a dagger, a double dagger, a plus or a minus sign (*Symbols*, below) | words of that one letter, their middle at the symbol's |
 | A picture held as PNG or JPEG (*Pictures*, below) | that picture, its middle and its size those of its box |
 
 **Said as read nearly:** ionic and three-centre bonds and orders Meno does not
@@ -65,13 +66,15 @@ have (single bonds), wedges and wavy lines on aromatic bonds (plain bonds),
 hollow and wavy wedges, dotted lines, half and hollow arrow heads, arrows of the
 newer kind (plain arrows), curly brackets, groups in brackets that are there a number of times, polymer units and
 mixtures (plain brackets: the count, the label and the use are not kept),
-turned, underlined and outlined words, words of several sizes, and in a CDX file
+turned, underlined and outlined words, words of several sizes, words set above,
+below, automatically or as is best (set to the left), words and plus signs whose
+place is estimated for want of a box, symbols that are a letter, and in a CDX file
 words that hold a letter beyond the basic Latin ones in a character set the
 specification gives no number for.
 
 **Said as left out:** curves, arcs, curved arrows (a curve or an arc with a head,
 and an arrow of the newer kind that is an arc: nothing of one is drawn), orbitals,
-ovals that are no circles, symbols, single brackets of no group, arrows whose ends
+ovals that are no circles, symbols that are no letter, single brackets of no group, arrows whose ends
 the file does not give, pictures that are not PNG or JPEG, spectra, tables,
 TLC plates, groups in brackets whose brackets are not drawn, alternative groups
 and links to them (Meno has a place for a group's numbers, and none for the
@@ -128,6 +131,22 @@ out at all, several without both orders, another number of them than of bonds,
 a way out drawn as a wedge or with an order that is not the bond's, a dative
 bond, a bond to several atoms at once, an atom with no place, several
 structures behind one label, or more than 500 atoms.
+
+## Symbols
+
+| The symbol | What becomes of it |
+| --- | --- |
+| dagger, double dagger, plus, minus | words of one letter (U+2020, U+2021, "+", U+2212) in the symbol's colour, and said as nearly |
+| plus or minus in a circle | left out, and said: the typefaces that come with Meno do not have these letters (U+2295, U+2296) |
+| electron, lone pair (as two dots or as a bar, and a symbol of no type given), radical cation, radical anion | left out, and said: the file does not say here which atom it belongs to, and the nearest one would be a guess |
+| racemic, absolute, relative | left out, and said: a drawing in Meno has no such mark |
+| any that the file says stands for a property of another thing | left out, and said: an atom's charge is read from the atom, and its sign would be there twice |
+| a plus that a reaction step names | a plus sign |
+
+The letter has the size of words that are given none. The file tells a symbol's
+size by a second point, and not how a letter's size follows from it, so that size
+is not kept. A plus or a minus that is an atom's charge, but that the file does
+not mark as one, is put down as a letter beside the atom's own charge.
 
 ## Pictures
 

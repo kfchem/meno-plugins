@@ -186,7 +186,8 @@ def shapes():
         (0x0A06, 0, 'GraphicType="Bracket" BracketType="RoundPair"', 6),
         (0x0A06, 2, 'GraphicType="Bracket" BracketType="CurlyPair"', 6),
         (0x0A06, 5, 'GraphicType="Bracket" BracketType="Round"', 6),
-        (0x0A07, 4, 'GraphicType="Symbol" SymbolType="Electron"', 7),
+        (0x0A07, 1, 'GraphicType="Symbol" SymbolType="Electron"', 7),
+        (0x0A07, 7, 'GraphicType="Symbol" SymbolType="DoubleDagger" color="4"', 7),
     ]
     held, xml = [], ""
     for n, (tag, value, text, kind) in enumerate(rows):
@@ -718,6 +719,77 @@ class Pictures(Bytes):
                 continue
             d, _ = self.holds(a)
             self.assertEqual({p["id"]: p["bytes"] for p in d.get("pictures", [])}, {i: len(b) for i, b in self.joined(lines).items()})
+
+
+class Symbols(Bytes):
+    """Symbols in both forms, each 20 points right of the middle of a line that is 100 by 100, a point 0.09."""
+
+    LETTER = {"what": "dagger, plus or minus sign", "count": 1, "how": "nearly", "as": "a letter of the usual size", "on": {"captions": [1]}}
+    LEFT = {"what": "symbol (a charge, an electron or the like)", "count": 1, "how": "left-out"}
+    # every value there is, its name, and its letter where it is one
+    VALUES = (
+        (0, "LonePair", None), (1, "Electron", None), (2, "RadicalCation", None), (3, "RadicalAnion", None), (4, "CirclePlus", None),
+        (5, "CircleMinus", None), (6, "Dagger", "\u2020"), (7, "DoubleDagger", "\u2021"), (8, "Plus", "+"), (9, "Minus", "\u2212"),
+        (10, "Racemic", None), (11, "Absolute", None), (12, "Relative", None), (13, "LonePair", None),
+    )
+
+    def both(self, *given, at=(70, 50, 74, 56), beside=(b"", "")):
+        """The captions and what is said, which both forms must give alike."""
+        def graphic(i, box, *more):
+            left, top, right, bottom = box
+            return thing(GRAPHIC, "graphic", i, [(0x0204, coord(top, left, bottom, right), "BoundingBox", " ".join(map(str, box))), *more])
+
+        kind = (0x0A00, i16(7), "GraphicType", "Symbol")
+        symbol = graphic(2, at, kind, *given) if at else thing(GRAPHIC, "graphic", 2, [kind, *given])
+        held, xml = together(graphic(1, (0, 0, 100, 100), (0x0A00, i16(1), "GraphicType", "Line")), symbol, beside)
+        d, notes = self.taken(file(held, document=TABLES))
+        self.assertEqual(self.taken(paper(xml, XML_SETTINGS, XML_TABLES)), (d, notes))
+        return d.get("captions"), notes
+
+    def test_each_value_as_two_bytes_as_one_and_as_a_name(self):
+        for value, name, letter in self.VALUES:
+            for held in (i16(value), i8(value)):
+                with self.subTest(name, value=value, length=len(held)):
+                    made = ([{"id": 1, "x": 1.8, "y": 0, "text": letter}], [self.LETTER]) if letter else (None, [self.LEFT])
+                    self.assertEqual(self.both((0x0A07, held, "SymbolType", name)), made)
+
+    def test_one_with_no_type_is_a_lone_pair(self):
+        self.assertEqual(self.both(), (None, [self.LEFT]))
+
+    def test_a_value_there_is_none_of_is_no_letter(self):
+        self.assertEqual(self.both((0x0A07, i16(14), "SymbolType", "14")), (None, [self.LEFT, {"what": "value that does not read", "count": 1, "how": "damaged"}]))
+
+    def test_its_colour_and_its_size(self):
+        dagger = (0x0A07, i16(6), "SymbolType", "Dagger")
+        made = {"id": 1, "x": 1.8, "y": 0, "text": "\u2020"}
+        self.assertEqual(self.both(dagger, (0x0301, u16(4), "color", 4)), ([{**made, "marks": [{"from": 0, "to": 1, "color": "#ff0000"}]}], [self.LETTER]))
+        # (the second point is how large it is, in a measure that is not told: the letter is the same)
+        self.assertEqual(self.both(dagger, at=(70, 50, 90, 80)), ([made], [self.LETTER]))
+
+    def test_one_with_no_place_is_said(self):
+        self.assertEqual(self.both((0x0A07, i16(6), "SymbolType", "Dagger"), at=None), (None, [{"what": "line or shape with no place", "count": 1, "how": "damaged"}]))
+
+    def test_one_that_stands_for_another_thing_s_property_is_not_put_down_beside_it(self):
+        plus = obj(GRAPHIC, 2, box(70, 50, 74, 56), prop(0x0A00, i16(7)), prop(0x0A07, i16(8)), prop(0x000E, b"made up"))
+        xml = '<graphic id="2" BoundingBox="70 50 74 56" GraphicType="Symbol" SymbolType="Plus"><represent/></graphic>'
+        for data in (file(XX, plus, document=TABLES), paper('<t id="1" p="0 0" BoundingBox="0 0 9 9"><s>Xx</s></t>' + xml, XML_SETTINGS, XML_TABLES)):
+            d, notes = self.taken(data)
+            self.assertEqual([c["text"] for c in d["captions"]], ["Xx"])
+            self.assertEqual(notes, [self.LEFT])
+
+    def test_what_was_not_said_is_said_alike_in_both_forms(self):
+        plus = thing(TEXT, "t", 3, [(0x0200, coord(50, 20), "p", "20 50")], (plain(b"+"), "<s>+</s>"))
+        step = thing(STEP, "step", 4, [id_list(0x0C03, "ReactionStepPlusses", 3)])
+        for value, name in ((3, "Above"), (4, "Below"), (5, "Auto"), (6, "Best")):
+            words = thing(TEXT, "t", 5, [(0x0204, coord(20, 20, 40, 60), "BoundingBox", "20 20 60 40"), (0x080C, i8(value), "CaptionJustification", name)], (plain(b"Xx"), "<s>Xx</s>"))
+            made, notes = self.both((0x0A07, i16(9), "SymbolType", "Minus"), beside=together(plus, step, words))
+            # (the box's middle is 10 points left of the drawing's and 20 above it)
+            self.assertEqual(made, [{"id": 1, "x": 1.8, "y": 0, "text": "\u2212"}, {"id": 2, "x": -0.9, "y": 1.8, "text": "Xx", "align": "left", "size": 12}])
+            self.assertEqual(notes, [
+                self.LETTER,
+                {"what": "plus sign whose box the file does not give", "count": 1, "how": "nearly", "as": "a plus sign at about its place"},
+                {"what": "piece of text set above, below, automatically or as is best", "count": 1, "how": "nearly", "as": "words set to the left", "on": {"captions": [2]}},
+            ])
 
 
 class Framing(Bytes):

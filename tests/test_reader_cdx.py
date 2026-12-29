@@ -665,7 +665,7 @@ class Words(Reading):
 
     def test_words_that_do_not_say_where_they_begin_stand_at_the_middle_of_their_box(self):
         box = 'BoundingBox="0 -6 20 10"'
-        for more in ('p="0 3" Justification="Right"', 'p="0 3" Justification="Center"', 'p="0 3" Justification="Full"', 'p="0 3" Justification="Auto"', ""):
+        for more in ('p="0 3" Justification="Right"', 'p="0 3" Justification="Center"', 'p="0 3" Justification="Full"', ""):
             for letters in ("Xxxx", "Xxxx\nx"):
                 with self.subTest(more=more, letters=letters):
                     d, notes = self.read(self.ROUND.format(f"{more} {box}", letters), 'BondLength="18"')
@@ -699,6 +699,19 @@ class Words(Reading):
                 self.assertEqual(d["captions"][0].get("align"), side)
         d, _ = self.read('<t id="1" p="0 0" BoundingBox="0 0 18 9" WordWrapWidth="50"><s>a</s></t>', 'BondLength="18" CaptionJustification="Right"')
         self.assertEqual((d["captions"][0]["align"], d["captions"][0]["width"]), ("right", 1.8))
+
+    def test_words_set_to_a_side_a_drawing_does_not_have_are_set_to_the_left_and_it_is_said(self):
+        many, one = "words set above, below, automatically or as is best", "piece of text set above, below, automatically or as is best"
+        for side in ("Above", "Below", "Auto", "Best", "3", "4", "5", "6"):
+            with self.subTest(side):
+                d, notes = self.read(self.ROUND.format(f'p="0 3" Justification="{side}" BoundingBox="0 -6 20 10"', "Xxxx"), 'BondLength="18"')
+                self.assertEqual((d["captions"][0]["x"], d["captions"][0]["y"], d["captions"][0]["align"]), (1, -0.2, "left"))
+                self.assertEqual(notes, [{"what": one, "count": 1, "how": "nearly", "as": "words set to the left", "on": {"captions": [1]}}])
+        # (the page's setting, for two; and of one with no box both things are said)
+        words = '<t p="0 0" BoundingBox="0 0 9 9"><s>a</s></t>'
+        self.assertEqual(self.read(words + words, 'CaptionJustification="Best"')[1], [{"what": many, "count": 2, "how": "nearly", "as": "words set to the left", "on": {"captions": [1, 2]}}])
+        _, notes = self.read('<t p="0 0" Justification="Auto"><s>a</s></t>')
+        self.assertEqual([n["what"] for n in notes], ["piece of text whose box the file does not give", one])
 
     def test_a_box_of_next_to_no_width_is_as_narrow_as_a_drawing_has(self):
         d, _ = self.read('<t WordWrapWidth="9" BoundingBox="0 0 0.001 9"><s>Xx</s></t>')
@@ -885,6 +898,16 @@ class Lines(Reading):
     def test_a_plus_drawn_as_a_symbol_stands_at_its_first_point(self):
         d, _ = self.read('<graphic id="3" GraphicType="Symbol" SymbolType="Plus" BoundingBox="18 0 27 9"/><graphic GraphicType="Line" BoundingBox="0 -9 36 9"/><step ReactionStepPlusses="3"/>', 'BondLength="18"')
         self.assertEqual(d["pluses"], [{"id": 1, "x": 0, "y": 0}])
+
+    def test_a_plus_with_no_box_is_put_at_about_its_place_and_it_is_said(self):
+        # (a letter of 10 points taken as 5 wide and 12 high, its foot 9 below its top; a line of 40 by 40 sets the middle)
+        plus = '<t id="3" p="0 3" {}><s size="10">+</s></t><graphic GraphicType="Line" BoundingBox="-20 -20 20 20"/><step ReactionStepPlusses="3"/>'
+        d, notes = self.read(plus.format(""), 'BondLength="18"')
+        self.assertEqual((d["pluses"], d.get("captions")), ([{"id": 1, "x": 0.25, "y": 0}], None))
+        self.assertEqual(notes, [{"what": "plus sign whose box the file does not give", "count": 1, "how": "nearly", "as": "a plus sign at about its place"}])
+        # (it is a sign, and has no side)
+        d, notes = self.read(plus.format('BoundingBox="0 -5 10 5" Justification="Auto"'), 'BondLength="18"')
+        self.assertEqual((d["pluses"], notes), ([{"id": 1, "x": 0.5, "y": 0}], []))
 
     def test_a_plus_a_step_names_is_a_plus_and_another_stays_words(self):
         plus = '<t id="3" p="0 0" BoundingBox="0 0 9 9"><s>+</s></t>'

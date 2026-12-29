@@ -58,6 +58,10 @@ BRACKET_USES = {
     **dict.fromkeys(("Component", "MixtureUnordered", "MixtureOrdered"), "mixtures and their parts in brackets"),
 }
 POLYMER = "polymer units in brackets"
+# the symbols that are a letter
+LETTERS = {"Dagger": "\u2020", "DoubleDagger": "\u2021", "Plus": "+", "Minus": "\u2212"}
+# the sides words are set to that a drawing does not have
+NO_SIDES = ("Above", "Below", "Auto", "Best")
 # the bits of a curve's type that give it a head: whole or half, at its end or its start
 CURVE_HEADS = 8 | 16 | 32 | 64
 STEREO_KINDS = {"Absolute": "abs", "Or": "or", "And": "and"}
@@ -912,6 +916,9 @@ class _Walk:
             return
         if text.id in self.on.pluses_named and whole.strip() == "+":
             self.plus(at)
+            if not box:
+                # (a plus sign has no name to put the mark on)
+                self.say("plus signs whose box the file does not give", how="nearly", as_="plus signs at about their place")
             return
         start = self.begins(text)
         x, y = self.at(start or at)
@@ -920,6 +927,8 @@ class _Walk:
             self.say("words whose box the file does not give", how="nearly", as_="words at about their place", captions=i)
         if align != "Center":
             made["align"] = {"Right": "right", "Full": "justify"}.get(align, "left")
+        if align in NO_SIDES:
+            self.say("words set above, below, automatically or as is best", how="nearly", as_="words set to the left", captions=i)
         if box and (text.get("WordWrapWidth") or 0) > 0 and box[0] != box[2]:
             made["width"] = max(round(abs(box[2] - box[0]) * self.scale, 6), SHORT)
         if size and 0.4 <= size <= 2880 and size != self.label_size:
@@ -1100,12 +1109,14 @@ class _Walk:
             self.plus(box[:2])
         elif kind == "Arc" and graphic.get("ArrowType"):
             self.say("curved arrows")
-        elif kind in ("Arc", "Orbital", "Symbol"):
+        elif kind in ("Arc", "Orbital") or kind == "Symbol" and not self.letter_of(graphic):
             self.say({"Arc": "arcs", "Orbital": "orbitals", "Symbol": "symbols (charges, electrons and the like)"}[kind])
         elif kind == "Undefined":
             self.say("graphics of no kind given")
         elif not box:
             self.say("lines and shapes with no place", how="damaged")
+        elif kind == "Symbol":
+            self.letter(graphic, box[:2])
         elif kind == "Line":
             self.line(graphic, box[:2], box[2:])
         elif kind == "Oval":
@@ -1114,6 +1125,21 @@ class _Walk:
             self.brackets(graphic, box)
         else:
             self.box(graphic, kind, box)
+
+    def letter_of(self, symbol):
+        """The letter a symbol is, where it is one. One that the file says stands for a property of another thing, an
+        atom's charge, is none: it would be there twice."""
+        if symbol.get("RepresentsProperty") or symbol.of("represent"):
+            return None
+        return LETTERS.get(symbol.get("SymbolType", "LonePair"))
+
+    def letter(self, symbol, middle):
+        """A symbol that is a letter, as words of that letter about its middle. Its second point tells how large it is, but
+        not by which measure, so the letter has the size of words that are given none."""
+        i, (x, y) = len(self.captions) + 1, self.at(middle)
+        ink = self.own_colour(symbol.get("color"))
+        self.captions.append({"id": i, "x": x, "y": y, "text": self.letter_of(symbol), **({"marks": [{"from": 0, "to": 1, **ink}]} if ink else {})})
+        self.say("daggers, plus and minus signs", how="nearly", as_="letters of the usual size", captions=i)
 
     def line(self, graphic, p1, p2):
         types, lines = graphic.get("ArrowType", frozenset()), graphic.get("LineType", frozenset())

@@ -109,7 +109,7 @@ PROPERTIES = _rows(
 000A Z integer read
 000B RegistryNumber string quiet
 000C RegistryAuthority string quiet
-000E RepresentsProperty string quiet
+000E RepresentsProperty held read
 000F IgnoreWarnings string quiet
 0010 Warning string quiet
 0011 Visible yes-no read
@@ -254,7 +254,7 @@ PROPERTIES = _rows(
 0A04 OvalType some:OvalType read
 0A05 OrbitalType string quiet
 0A06 BracketType one:BracketType read
-0A07 SymbolType string read
+0A07 SymbolType one:SymbolType read
 0A08 CurveType integer read
 0A20 HeadSize string quiet
 0A21 AngularSize number read
@@ -389,6 +389,7 @@ ONE_OF = {
     "Justification": _named("Right Left Center Full Above Below Auto Best", -1),
     "LabelAlignment": _named("Auto Left Center Right Above Below Best"),
     "GraphicType": _named("Undefined Line Arc Rectangle Oval Orbital Bracket Symbol"),
+    "SymbolType": _named("LonePair Electron RadicalCation RadicalAnion CirclePlus CircleMinus Dagger DoubleDagger Plus Minus Racemic Absolute Relative"),
     "BracketType": _named(_BRACKETS),
     "BracketUsage": _named(
         "Unspecified Unused1 Unused2 SRU Monomer Mer Copolymer CopolymerAlternating CopolymerRandom CopolymerBlock Crosslink "
@@ -396,9 +397,10 @@ ONE_OF = {
     ),
     "EnhancedStereoType": _named("Unspecified None Absolute Or And"),
 }
-# the name each number stands for (a second line put on its side by hand has 256 more)
+# the name each number stands for (a second line put on its side by hand has 256 more; a lone pair drawn as a bar is 13)
 NAMED = {what: {n: name for name, n in names.items()} for what, names in ONE_OF.items()}
 NAMED["DoublePosition"].update({n + 256: name for n, name in list(NAMED["DoublePosition"].items())})
+NAMED["SymbolType"][13] = "LonePair"
 SOME_OF = {
     "LineType": {"Solid": 0, "Dashed": 1, "Bold": 2, "Wavy": 4},
     "ArrowType": {
@@ -432,7 +434,7 @@ IN_BYTES = {
     **dict.fromkeys(("LabelSize", "CaptionSize"), "twentieths"),
     **dict.fromkeys(("color", "LabelFont", "CaptionFont", "LabelFace", "CaptionFace", "NumHydrogens"), "unsigned"),
     **dict.fromkeys(("FreeSites", "SubstituentsUpTo", "SubstituentsExactly"), "unsigned-text"),
-    **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "SymbolType", "NoGo"), "integer-text"),
+    **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "NoGo"), "integer-text"),
     **dict.fromkeys(("ImplicitHydrogens", "HDot", "HDash", "RxnChange"), "present"),
     "WordWrapWidth": "integer",
     # (in tenths of a degree here and in degrees in XML: whether there is any is all that is asked)
@@ -534,6 +536,7 @@ ONE = {
     "underlined, outlined or shadowed words": "underlined, outlined or shadowed piece of text",
     "words in letters of a set that is not known": "piece of text in letters of a set that is not known",
     "words in several sizes": "piece of text in several sizes",
+    "words set above, below, automatically or as is best": "piece of text set above, below, automatically or as is best",
     "words longer than 200000 letters": "piece of text longer than 200000 letters",
     "words whose box the file does not give": "piece of text whose box the file does not give",
     "words with no place": "piece of text with no place",
@@ -548,6 +551,7 @@ ONE = {
     "crossed-out arrows of another kind": "crossed-out arrow of another kind",
     "curly brackets": "pair of curly brackets",
     "curved arrows": "curved arrow",
+    "daggers, plus and minus signs": "dagger, plus or minus sign",
     "graphics of no kind given": "graphic of no kind given",
     "groups in brackets, as a repeat unit": "group in brackets, as a repeat unit",
     "groups in brackets there a number of times": "group in brackets there a number of times",
@@ -559,6 +563,7 @@ ONE = {
     "lines of no length": "line of no length",
     "orbitals": "orbital",
     "ovals whose shorter axis the file does not give": "oval whose shorter axis the file does not give",
+    "plus signs whose box the file does not give": "plus sign whose box the file does not give",
     "polymer units in brackets": "polymer unit in brackets",
     "rounded corners": "shape with rounded corners",
     "shades and shadows of shapes": "shade or shadow of a shape",
@@ -591,6 +596,7 @@ ONE = {
     "dashed bonds": "a dashed bond",
     "labels in one": "a label in one",
     "Latin letters": "Latin letters",
+    "letters of the usual size": "a letter of the usual size",
     "lines of the usual width": "a line of the usual width",
     "plain arrows": "a plain arrow",
     "plain bonds": "a plain bond",
@@ -599,6 +605,7 @@ ONE = {
     "plain lines": "a plain line",
     "plain shapes": "a plain shape",
     "plain words": "plain words",
+    "plus signs at about their place": "a plus sign at about its place",
     "question marks": "a question mark",
     "single bonds": "a single bond",
     "square brackets": "a pair of square brackets",
@@ -609,4 +616,5 @@ ONE = {
     "wedges": "a wedge",
     "words at about their place": "words at about their place",
     "words in one size": "words in one size",
+    "words set to the left": "words set to the left",
 }
