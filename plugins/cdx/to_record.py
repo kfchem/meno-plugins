@@ -1335,11 +1335,11 @@ class _Walk:
                 above[held.number] = {groups[j].number for j in met} - {None}
         out, deep = {}, {}
         for n, over in sorted(above.items(), key=lambda row: len(row[1])):
-            # (the innermost lies in all the others; one that lies in itself is in none)
-            first = [] if n in over else [o for o in over if o not in above[o] and len(above[o]) == len(over) - 1]
+            # (the innermost lies in all the others: there is one at most, and none for a group that lies in itself)
+            first = next((o for o in over if o not in above[o] and len(above[o]) == len(over) - 1), None)
             deep[n] = 1
-            if len(first) == 1 and deep[first[0]] < GROUPS_DEEP:
-                out[n], deep[n] = first[0], deep[first[0]] + 1
+            if first and deep[first] < GROUPS_DEEP:
+                out[n], deep[n] = first, deep[first] + 1
             elif over:
                 self.say("how groups in brackets lie in one another", atoms=self.groups[n - 1]["atoms"][0])
         return out

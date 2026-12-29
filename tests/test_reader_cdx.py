@@ -1118,10 +1118,17 @@ class Groups(Reading):
         self.assertEqual(self.one(more, brackets='<graphic id="9" GraphicType="Line" BoundingBox="50 -10 50 10"/>', shapes=None), (group, []))
         self.assertEqual(self.one(more, brackets=hidden, shapes=None), (group, [("hidden pair of brackets", 1, "a pair of brackets that is seen")]))
         self.assertEqual(self.one(more, brackets=far, shapes=None), (group, [("piece of text, line or shape placed too far out", 1, None)]))
+        # (what a thing that is no graphic says is not said of brackets)
+        self.assertEqual(self.one(more, brackets='<bracketedgroup id="9" BracketUsage="Monomer"/>', shapes=None), (group, [("polymer unit in brackets", 1, None), ("group in brackets that names no atom", 1, None)]))
         # (with nothing said of what it is, there is nothing to hand over)
         self.assertEqual(self.groups(brackets="<t/>"), (None, [("group whose brackets are not drawn", 1, None)]))
         # (and a hidden group is not read, as nothing hidden is)
         self.assertEqual(self.groups(more='BracketUsage="SRU" Visible="no"'), (None, []))
+
+    def test_one_bracket_of_a_group_that_is_not_handed_over(self):
+        one = '<graphic id="9" GraphicType="Bracket" BracketType="Square" BoundingBox="50 -10 55 10"/>'
+        self.assertEqual(self.groups(brackets=one), (None, [("single bracket", 1, None), ("group whose brackets are not drawn", 1, None)]))
+        self.assertEqual(self.groups("3 77", 'BracketUsage="SRU"', brackets=one), (None, [("single bracket", 1, None), ("polymer unit in brackets", 1, None), ("atom in brackets that is not in the drawing", 1, None)]))
 
     def test_more_pairs_than_a_group_names(self):
         pairs = "".join(f'<graphic id="{i}" GraphicType="Bracket" BracketType="SquarePair" BoundingBox="50 -10 90 {i}"/>' for i in range(50, 59))
@@ -1134,7 +1141,7 @@ class Groups(Reading):
 
     def test_a_label_is_held_with_all_that_stands_behind_it(self):
         label = self.LABEL.format(Structures.INNER.replace("11", "61").replace("12", "62"))
-        for held in ("3 40", "3 61 62", "3 41"):
+        for held in ("3 40", "3 61 62", "3 41", "3 40 62"):
             with self.subTest(held):
                 groups, notes = self.groups(held, 'BracketUsage="Generic"', beside=label)
                 self.assertEqual((groups[0]["atoms"], notes), ([2, 5], []))
@@ -1213,7 +1220,8 @@ class Groups(Reading):
         d, notes = self.taken(whole[: whole.index('<bracketattachment id="12"')])
         self.assertNotIn("groups", d)
         self.assertNotIn("around", d["shapes"][0])
-        self.assertEqual([n["what"] for n in notes][:1], ["polymer unit in brackets"])
+        self.assertEqual([(n["what"], n["how"]) for n in notes[:-1]], [("polymer unit in brackets", "nearly")])
+        self.assertEqual((notes[-1]["what"][:16], notes[-1]["how"]), ("rest of the file", "damaged"))
         # (and in a structure that a group before it is of)
         whole = paper(self.inner(20, "1") + Lines.ROW)
         d, notes = self.taken(whole[: whole.index('<n id="5"')])
