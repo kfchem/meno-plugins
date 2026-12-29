@@ -84,7 +84,7 @@ OBJECTS = _rows(
 8024 tlclane quiet
 8025 tlcspot quiet
 8026 chemicalproperty computed properties
-8027 arrow arrows of the newer kind
+8027 arrow read
 0100 fonttable read
 0300 colortable read
 000E represent quiet
@@ -255,9 +255,9 @@ PROPERTIES = _rows(
 0A05 OrbitalType string quiet
 0A06 BracketType one:BracketType read
 0A07 SymbolType string read
-0A08 CurveType string quiet
+0A08 CurveType integer read
 0A20 HeadSize string quiet
-0A21 AngularSize string quiet
+0A21 AngularSize number read
 0A22 LipSize string quiet
 0A23 CurvePoints string quiet
 0A24 BracketUsage one:BracketUsage read
@@ -282,8 +282,8 @@ PROPERTIES = _rows(
 0A37 FillType string quiet
 0A38 CurveSpacing string quiet
 0A38 Closed string quiet
-0A3A Dipole string quiet
-0A3B NoGo string quiet
+0A3A Dipole yes-no read
+0A3B NoGo string read
 0A3C CornerRadius string quiet
 0A3D FrameType string quiet
 0A60 Edition string quiet
@@ -428,9 +428,11 @@ IN_BYTES = {
     **dict.fromkeys(("LabelSize", "CaptionSize"), "twentieths"),
     **dict.fromkeys(("color", "LabelFont", "CaptionFont", "LabelFace", "CaptionFace", "NumHydrogens"), "unsigned"),
     **dict.fromkeys(("FreeSites", "SubstituentsUpTo", "SubstituentsExactly"), "unsigned-text"),
-    **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "SymbolType"), "integer-text"),
+    **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "SymbolType", "NoGo"), "integer-text"),
     **dict.fromkeys(("ImplicitHydrogens", "HDot", "HDash", "RxnChange"), "present"),
     "WordWrapWidth": "integer",
+    # (in tenths of a degree here and in degrees in XML: whether there is any is all that is asked)
+    "AngularSize": "integer",
     "BondLength": "coordinate",
     "RotationAngle": "coordinate",
     "Attachments": "counted-ids",
@@ -449,7 +451,6 @@ BOLD, ITALIC, UNDERLINE, OUTLINE, SHADOW, LOW, HIGH = 1, 2, 4, 8, 16, 32, 64
 # end, when the counts of the file are added up.
 ONE = {
     # objects and properties of the tables above
-    "arrows of the newer kind": "arrow of the newer kind",
     "atom numbers": "atom number",
     "borders": "border",
     "comments": "comment",
@@ -533,11 +534,15 @@ ONE = {
     "words with no place": "piece of text with no place",
     # lines, arrows, shapes
     "arcs": "arc",
+    "arrows that may be crossed out": "arrow that may be crossed out",
+    "arrows whose ends the file does not give": "arrow whose ends the file does not give",
+    "arrows whose kind is not told": "arrow whose kind is not told",
     "atoms in brackets that are not in the drawing": "atom in brackets that is not in the drawing",
     "bold lines": "bold line",
     "circles of no size": "circle of no size",
     "crossed-out arrows of another kind": "crossed-out arrow of another kind",
     "curly brackets": "pair of curly brackets",
+    "curved arrows": "curved arrow",
     "graphics of no kind given": "graphic of no kind given",
     "groups in brackets, as a repeat unit": "group in brackets, as a repeat unit",
     "groups in brackets there a number of times": "group in brackets there a number of times",
@@ -564,6 +569,7 @@ ONE = {
     "things": "thing",
     "values that do not read": "value that does not read",
     # what a thing is drawn as (`as`)
+    "arrows with no cross": "an arrow with no cross",
     "bonds to a point": "a bond to a point",
     "dashed bonds": "a dashed bond",
     "labels in one": "a label in one",

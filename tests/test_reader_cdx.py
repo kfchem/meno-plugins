@@ -853,6 +853,92 @@ class Lines(Reading):
         self.assertEqual(self.read(plus)[0]["captions"][0]["text"], "+")
 
 
+class NewerArrows(Reading):
+    ENDS = 'Head3D="36 0 0" Tail3D="0 0 0"'
+    PLAIN = {"id": 1, "x": 0, "y": 0, "angle": 0, "length": 3.6}
+    NOT_TOLD = {"what": "arrow whose kind is not told", "count": 1, "how": "nearly", "as": "a plain arrow", "on": {"arrows": [1]}}
+
+    def arrows(self, inside):
+        d, notes = self.read(inside, 'BondLength="18"')
+        return d.get("arrows"), notes
+
+    def test_it_is_a_plain_arrow_from_its_tail_to_its_head(self):
+        self.assertEqual(self.arrows(f"<arrow {self.ENDS}/>"), ([self.PLAIN], [self.NOT_TOLD]))
+        # (from the right to the left; and straight up the page)
+        self.assertAlmostEqual(abs(self.arrows('<arrow Head3D="0 0 0" Tail3D="36 0 0"/>')[0][0]["angle"]), math.pi)
+        self.assertAlmostEqual(self.arrows('<arrow Head3D="0 0 0" Tail3D="0 36 0"/>')[0][0]["angle"], math.pi / 2)
+
+    def test_its_line_is_as_the_file_says(self):
+        self.assertEqual(self.arrows(f'<arrow LineType="Dashed Bold" {self.ENDS}/>')[0], [{**self.PLAIN, "dash": True, "weight": "thick"}])
+        self.assertEqual([n["what"] for n in self.arrows(f'<arrow LineType="Wavy" {self.ENDS}/>')[1]], ["wavy line", "arrow whose kind is not told"])
+
+    def test_a_dipole_s_is_told_and_a_crossed_out_one_is_said(self):
+        crossed = {"what": "arrow that may be crossed out", "count": 1, "how": "nearly", "as": "an arrow with no cross", "on": {"arrows": [1]}}
+        self.assertEqual(self.arrows(f'<arrow Dipole="yes" {self.ENDS}/>'), ([{**self.PLAIN, "kind": "dipole"}], []))
+        self.assertEqual(self.arrows(f'<arrow NoGo="2" {self.ENDS}/>'), ([self.PLAIN], [crossed]))
+        self.assertEqual(self.arrows(f'<arrow NoGo="2" Dipole="yes" {self.ENDS}/>'), ([{**self.PLAIN, "kind": "dipole"}], [crossed]))
+        self.assertEqual(self.arrows(f'<arrow NoGo="0" Dipole="no" {self.ENDS}/>'), ([self.PLAIN], [self.NOT_TOLD]))
+
+    def test_one_that_cannot_be_drawn_is_said(self):
+        for more, what, how in (
+            ('Head3D="9 0 0"', "arrow whose ends the file does not give", "left-out"),
+            ('Head3D="9 0 0" Tail3D="9 0 0"', "line of no length", "damaged"),
+            (f'AngularSize="120" {self.ENDS}', "curved arrow", "left-out"),
+        ):
+            with self.subTest(what):
+                self.assertEqual(self.arrows(f"{LeftOut.WORDS}<arrow {more}/>"), (None, [{"what": what, "count": 1, "how": how}]))
+        self.assertEqual(self.arrows(f'{LeftOut.WORDS}<arrow Visible="no" {self.ENDS}/>'), (None, []))
+
+    def test_one_a_file_gives_in_both_forms_is_drawn_once(self):
+        line = '<graphic id="1" GraphicType="Line" ArrowType="{}" BoundingBox="0 0 36 0" SupersededBy="2"/>'
+        # (the older form tells the kind, and the newer one which end is the head)
+        for inside in (line.format("Resonance") + "{}", "{}" + line.format("Resonance")):
+            self.assertEqual(self.arrows(inside.format('<arrow id="2"/>')), ([{**self.PLAIN, "heads": 2}], []))
+        arrows, notes = self.arrows(line.format("FullHead") + '<arrow id="2" Head3D="0 0 0" Tail3D="36 0 0"/>')
+        self.assertEqual((len(arrows), abs(arrows[0]["angle"]), notes), (1, math.pi, []))
+        # (one of no place, or of two points that are one, has it from the newer form)
+        for box in ("", 'BoundingBox="5 5 5 5"'):
+            self.assertEqual(self.arrows(f'<graphic id="1" GraphicType="Line" ArrowType="FullHead" {box} SupersededBy="2"/><arrow id="2" {self.ENDS}/>'), ([self.PLAIN], [self.NOT_TOLD]))
+        # (and one that the newer form says is curved is not drawn straight)
+        self.assertEqual(self.arrows(LeftOut.WORDS + line.format("FullHead") + f'<arrow id="2" AngularSize="90" {self.ENDS}/>'), (None, [{"what": "curved arrow", "count": 1, "how": "left-out"}]))
+
+
+class CurvesAndPictures(Reading):
+    """Each is left out whole, counted once and said in its own words."""
+
+    def left(self, inside):
+        d, notes = self.read(LeftOut.WORDS + inside)
+        self.assertEqual([k for k in ("arrows", "shapes", "pluses") if k in d] + d["atoms"], [])
+        self.assertEqual({n["how"] for n in notes}, {"left-out"})
+        return {n["what"]: n["count"] for n in notes}
+
+    def test_a_curve_with_a_head_at_either_end_is_a_curved_arrow(self):
+        points = 'CurvePoints="0 0 0 0 9 9 20 9 30 0 30 0"'
+        # (8 and 16 are heads at its end and its start, 32 and 64 half ones, 2 and 4 dashes and bold)
+        for kind, what in (("0", "curve"), ("6", "curve"), ("903", "curve"), ("8", "curved arrow"), ("18", "curved arrow"), ("32", "curved arrow"), ("68", "curved arrow")):
+            with self.subTest(kind):
+                self.assertEqual(self.left(f'<curve id="2" CurveType="{kind}" {points}/>'), {what: 1})
+        self.assertEqual(self.left(f"<curve {points}/><group><curve CurveType='8'/></group><fragment><curve CurveType='16'/></fragment>"), {"curve": 1, "curved arrows": 2})
+
+    def test_an_arc_with_a_head_is_a_curved_arrow(self):
+        arc = '<graphic id="1" GraphicType="Arc" AngularSize="90" BoundingBox="0 0 9 9" {}/>'
+        self.assertEqual(self.left(arc.format("") + arc.format('ArrowType="HalfHead"')), {"arc": 1, "curved arrow": 1})
+        # (in both forms: once)
+        for newer in ('<arrow id="2" AngularSize="90" Head3D="9 9 0" Tail3D="0 0 0"/>', '<arrow id="2" Head3D="9 9 0" Tail3D="0 0 0"/>', '<curve id="2" CurveType="8"/>'):
+            with self.subTest(newer):
+                self.assertEqual(self.left(arc.format('ArrowType="FullHead" SupersededBy="2"') + newer), {"curved arrow": 1})
+
+    def test_a_picture_is_said_once_whatever_it_is_held_as(self):
+        self.assertEqual(self.left('<embeddedobject BoundingBox="0 0 9 9" PNG="00" MacPICT="00"/>'), {"picture or other embedded object": 1})
+        self.assertEqual(self.left('<embeddedobject GIF="00"/><embeddedobject/>'), {"pictures and other embedded objects": 2})
+
+    def test_those_behind_a_label_are_said_and_the_structure_kept(self):
+        beside = '<curve CurveType="8"/><graphic id="70" GraphicType="Line" SupersededBy="71"/><arrow id="71"/><arrow/><curve Visible="no"/>'
+        d, notes = self.read(f'<fragment><n id="2" p="100 100"/><n id="3" p="120 100" NodeType="Nickname"><t><s>Xy</s></t><fragment>{Structures.INNER}{beside}</fragment></n><b B="2" E="3"/></fragment>')
+        self.assertIn("abbrev", d["atoms"][1])
+        self.assertEqual({n["what"]: n["count"] for n in notes}, {"curved arrow": 1, "lines and shapes behind labels": 2})
+
+
 class Pages(Reading):
     def pages(self, *insides, document='BondLength="20"'):
         return self.taken(f"{HEAD}<CDXML {document}>" + "".join(f"<page>{i}</page>" for i in insides) + "</CDXML>")
@@ -905,13 +991,9 @@ class LeftOut(Reading):
     WORDS = '<t id="1" p="0 0" BoundingBox="0 0 9 9"><s>Xx</s></t>'
 
     def test_things_of_kinds_not_read_are_counted_in_words(self):
-        _, notes = self.read(self.WORDS + "<spectrum/><spectrum/><embeddedobject/><curve/><arrow/><tlcplate><tlclane/></tlcplate><graphic GraphicType='Orbital' BoundingBox='0 0 1 1'/>")
-        self.assertEqual({n["what"]: n["count"] for n in notes}, {"spectra": 2, "picture or other embedded object": 1, "curve": 1, "arrow of the newer kind": 1, "TLC plate": 1, "orbital": 1})
+        _, notes = self.read(self.WORDS + "<spectrum/><spectrum/><embeddedobject/><curve/><arrow Head3D='9 0 0'/><tlcplate><tlclane/></tlcplate><graphic GraphicType='Orbital' BoundingBox='0 0 1 1'/>")
+        self.assertEqual({n["what"]: n["count"] for n in notes}, {"spectra": 2, "picture or other embedded object": 1, "curve": 1, "arrow whose ends the file does not give": 1, "TLC plate": 1, "orbital": 1})
         self.assertEqual({n["how"] for n in notes}, {"left-out"})
-
-    def test_an_arrow_that_is_a_graphic_again_is_not_counted(self):
-        _, notes = self.read('<graphic id="1" GraphicType="Line" ArrowType="Resonance" BoundingBox="0 0 9 0" SupersededBy="2"/><arrow id="2"/>')
-        self.assertEqual(notes, [])
 
     def test_what_the_specification_does_not_list_is_passed_over_and_named(self):
         _, notes = self.read(self.WORDS + '<madeup><page/><n id="7" p="1 1"/></madeup><group Unheard="1"/>')

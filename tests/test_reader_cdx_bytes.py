@@ -315,7 +315,34 @@ def pages():
     return together((a, a_xml), step, between, above, (a, a_xml), step)
 
 
-DRAWINGS = {"a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
+def newer():
+    """Arrows of the newer kind: one alone, a dashed one of a dipole, one that may be crossed out, one given in both forms,
+    a curved one and one with no tail; curves with a head and with none; a picture; and an arc given as a curve too."""
+    def ends(x, y, z=0):
+        return (0x0207, coord(z, y, x + 30), "Head3D", f"{x + 30} {y} {z}"), (0x0208, coord(z, y, x), "Tail3D", f"{x} {y} {z}")
+
+    def arrow(i, *given):
+        return thing(0x8027, "arrow", i, given)
+
+    def graphic(i, box, *given):
+        left, top, right, bottom = box
+        return thing(GRAPHIC, "graphic", i, [(0x0204, coord(top, left, bottom, right), "BoundingBox", " ".join(map(str, box))), *given])
+
+    line, arc = ((0x0A00, i16(n), "GraphicType", name) for n, name in ((1, "Line"), (2, "Arc")))
+    equilibrium, whole = ((0x0A02, i16(n), "ArrowType", name) for n, name in ((8, "Equilibrium"), (2, "FullHead")))
+    points = struct.pack("<h", 3) + coord(0, 0, 9, 9, 0, 18)
+    return together(
+        arrow(1, *ends(0, 0, 5)), arrow(2, *ends(40, 0), (0x0A3A, i8(1), "Dipole", "yes"), (0x0A01, i16(1), "LineType", "Dashed")),
+        arrow(3, *ends(80, 0), (0x0A3B, i8(2), "NoGo", "2"), (0x0A35, i16(2), "ArrowHeadHead", "2")),
+        graphic(4, (0, 40, 30, 40), line, equilibrium, (0x0012, u32(5), "SupersededBy", 5)), arrow(5, *ends(0, 40)),
+        arrow(6, *ends(40, 40), (0x0A21, i16(900), "AngularSize", 90)), arrow(7, ends(80, 40)[0]),
+        *(thing(0x8008, "curve", i, [(0x0A08, i16(kind), "CurveType", kind), (0x0A23, points, "CurvePoints", "0 0 9 9 18 0")]) for i, kind in ((8, 9), (9, 2))),
+        thing(0x8009, "embeddedobject", 10, [(0x0204, coord(0, 0, 9, 9), "BoundingBox", "0 0 9 9"), (0x0A70, b"made up", "PNG", "6d616465207570")]),
+        graphic(11, (0, 60, 30, 60), arc, whole, (0x0012, u32(12), "SupersededBy", 12)), thing(0x8008, "curve", 12, [(0x0A08, i16(8), "CurveType", 8)]),
+    )
+
+
+DRAWINGS = {"newer arrows": newer, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
 
 
 def raw(data, kind="cdx"):
@@ -409,6 +436,15 @@ class BothForms(Bytes):
     def test_the_pages_as_worked_out_by_hand(self):
         d, notes = self.taken(file(pages()[0], document=TABLES))
         self.assertEqual(([(a["x"], a["y"], a["map"]) for a in d["atoms"]], notes), ([(-0.9, 3.6, 1), (0.9, 3.6, 1), (-0.9, -3.6, 2), (0.9, -3.6, 2)], []))
+
+    def test_the_newer_arrows_as_worked_out_by_hand(self):
+        d, notes = self.taken(file(newer()[0], document=TABLES))
+        self.assertEqual(([a["length"] for a in d["arrows"]], len(d.get("shapes", []))), ([2.7] * 4, 0))
+        self.assertEqual([(a.get("kind"), a.get("dash")) for a in d["arrows"]], [("equilibrium", None), (None, None), ("dipole", True), (None, None)])
+        self.assertEqual({n["what"]: (n["count"], n.get("on")) for n in notes}, {
+            "arrow whose kind is not told": (1, {"arrows": [2]}), "arrow that may be crossed out": (1, {"arrows": [4]}),
+            "curved arrows": (3, None), "arrow whose ends the file does not give": (1, None), "curve": (1, None), "picture or other embedded object": (1, None),
+        })
 
     def test_an_alternative_group_keeps_its_label_and_the_rest_is_said(self):
         d, notes = self.taken(file(alternatives()[0], document=TABLES))

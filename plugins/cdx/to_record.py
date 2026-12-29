@@ -58,6 +58,8 @@ BRACKET_USES = {
     **dict.fromkeys(("Component", "MixtureUnordered", "MixtureOrdered"), "mixtures and their parts in brackets"),
 }
 POLYMER = "polymer units in brackets"
+# the bits of a curve's type that give it a head: whole or half, at its end or its start
+CURVE_HEADS = 8 | 16 | 32 | 64
 STEREO_KINDS = {"Absolute": "abs", "Or": "or", "And": "and"}
 STEREO_MOST = 9999
 # how deep in one another the structures behind labels are read, and the most atoms, bonds and ways out behind one
@@ -65,6 +67,8 @@ BEHIND_DEEP = 8
 BEHIND_ATOMS, BEHIND_BONDS, BEHIND_WAYS = 500, 1000, 24
 # how far from the middle a drawing goes
 FAR = 5000
+# the shortest an arrow is, and the least width of words
+SHORT = 0.001
 # how many usual bonds a page stands below what is on the one before it
 PAGES_APART = 3
 # how many pairs of bonds are looked at for which of two is in front
@@ -95,6 +99,12 @@ def _around(boxes):
     return (min(sides[0]), min(sides[1]), max(sides[2]), max(sides[3])) if sides else None
 
 
+def _ends(arrow):
+    """An arrow's tail and head, where it gives both; else none."""
+    head, tail = arrow.get("Head3D"), arrow.get("Tail3D")
+    return (tail[:2], head[:2]) if head and tail else None
+
+
 def _cross(p, q, r, s):
     """Whether the lines from p to q and from r to s cross, each between the ends of the other."""
 
@@ -112,6 +122,8 @@ class _Page:
         self.fragments, self.texts, self.graphics, self.steps, self.newer = [], [], [], [], []
         self.nested, self.bracketed = [], []
         self.by_id = {}
+        # by each graphic read in place of its newer form, that form; and those of both forms that are not read
+        self.later, self.twice = {}, set()
         # by each thing behind a label, the node that has the label
         self.label_of = {}
         # those of its structures whose atoms all have a place
@@ -155,11 +167,17 @@ class _Walk:
                 on.label_of[id(thing)] = node
                 if thing.id is not None:
                     on.by_id.setdefault(thing.id, thing)
-        replaced = {g.get("SupersededBy") for g in on.graphics} - {None}
-        for thing in on.newer:
-            # (an object a graphic names as its newer form is that graphic again)
-            if thing.id not in replaced:
-                self.say(tables.OBJECTS[thing.kind].said)
+        # (an object a graphic names as its newer form is that graphic again: one of the two is read)
+        newer = {thing.id: thing for thing in on.newer if thing.id is not None}
+        for graphic in on.graphics:
+            if later := newer.get(graphic.get("SupersededBy")):
+                if self.older_tells(graphic, later):
+                    on.later[id(graphic)] = later
+                    on.twice.add(id(later))
+                else:
+                    on.twice.add(id(graphic))
+        on.graphics = [g for g in on.graphics if id(g) not in on.twice]
+        on.newer = [thing for thing in on.newer if id(thing) not in on.twice]
         on.pluses_named = {i for s in on.steps for i in s.get("ReactionStepPlusses", ())}
 
     # what is not carried
@@ -229,6 +247,14 @@ class _Walk:
             elif thing.kind in ("t", "b"):
                 self.gather_tags(thing)
 
+    def older_tells(self, graphic, later):
+        """Whether a graphic is read, and not the newer form of it that the file gives too: of an arrow the older form
+        tells the kind, where the published text leaves the newer one's open; but not that it is curved."""
+        if later.kind == "curve" or later.get("AngularSize"):
+            return False
+        box = graphic.get("BoundingBox")
+        return graphic.get("GraphicType") == "Arc" or bool(box) and box[:2] != box[2:] or not _ends(later)
+
     def gather_tags(self, thing):
         for tag in thing.of("objecttag"):
             if tag.get("Visible") is not False:
@@ -281,6 +307,8 @@ class _Walk:
         self.pair_brackets()
         for graphic in self.on.graphics:
             self.graphic(graphic)
+        for thing in self.on.newer:
+            self.curve(thing) if thing.kind == "curve" else self.arrow(thing)
         for text in self.on.texts:
             self.caption(text)
         for step in self.on.steps:
@@ -326,7 +354,7 @@ class _Walk:
         self.label_size = self.setting("LabelSize")
         whole = None
         for self.on in self.pages:
-            box = _around(filter(None, map(self.reach, (*self.on.placed, *self.on.graphics, *self.on.texts))))
+            box = _around(filter(None, map(self.reach, (*self.on.placed, *self.on.graphics, *self.on.newer, *self.on.texts))))
             # (a page with nothing on it takes no room)
             if box is None:
                 continue
@@ -341,6 +369,9 @@ class _Walk:
         """The box a thing takes on its page, left, top, right and bottom; none for one with no place."""
         if thing.kind == "fragment":
             return _around([(*n.get("p"), *n.get("p")) for n in thing.of("n")])
+        if thing.kind in ("arrow", "curve"):
+            ends = thing.kind == "arrow" and not thing.get("AngularSize") and _ends(thing)
+            return _around([(*p, *p) for p in ends]) if ends else None
         box, place = thing.get("BoundingBox"), thing.get("p")
         if box and thing.get("GraphicType") == "Oval":
             size = math.dist(box[:2], box[2:])
@@ -546,9 +577,14 @@ class _Walk:
     def beside(self, fragment):
         """What a structure behind a label holds besides its atoms and bonds."""
         self.say_properties(fragment)
+        replaced = {g.get("SupersededBy") for g in fragment.of("graphic")} - {None}
         for thing in fragment.children:
-            if thing.kind == "graphic":
+            if thing.get("Visible") is False or thing.kind in ("arrow", "curve") and thing.id in replaced:
+                continue
+            if thing.kind in ("graphic", "arrow"):
                 self.say("lines and shapes behind labels")
+            elif thing.kind == "curve":
+                self.curve(thing)
             elif thing.kind == "n":
                 self.gather_tags(thing)
             elif tables.OBJECTS[thing.kind].said:
@@ -829,7 +865,7 @@ class _Walk:
         if align != "Center":
             made["align"] = {"Right": "right", "Full": "justify"}.get(align, "left")
         if box and (text.get("WordWrapWidth") or 0) > 0 and box[0] != box[2]:
-            made["width"] = round(abs(box[2] - box[0]) * self.scale, 6)
+            made["width"] = max(round(abs(box[2] - box[0]) * self.scale, 6), SHORT)
         if size and 0.4 <= size <= 2880 and size != self.label_size:
             made["size"] = size
         if font not in (self.setting("LabelFont"), self.setting("CaptionFont")):
@@ -986,7 +1022,7 @@ class _Walk:
                     left += thing.children
                 elif thing.kind == "bracketedgroup":
                     left += [self.on.by_id.get(i) for i in thing.get("BracketedObjectIDs", ())]
-                elif thing.kind != "b" and (thing.id is None or thing.id not in own):
+                elif thing.kind != "b" and id(thing) not in self.on.twice and (thing.id is None or thing.id not in own):
                     others += 1
         return atoms, missing, others
 
@@ -998,6 +1034,8 @@ class _Walk:
         if kind == "Symbol" and box and graphic.id in self.on.pluses_named:
             # (a symbol's first point is its middle, its second only how large it is)
             self.plus(box[:2])
+        elif kind == "Arc" and graphic.get("ArrowType"):
+            self.say("curved arrows")
         elif kind in ("Arc", "Orbital", "Symbol"):
             self.say({"Arc": "arcs", "Orbital": "orbitals", "Symbol": "symbols (charges, electrons and the like)"}[kind])
         elif kind == "Undefined":
@@ -1015,37 +1053,75 @@ class _Walk:
 
     def line(self, graphic, p1, p2):
         types, lines = graphic.get("ArrowType", frozenset()), graphic.get("LineType", frozenset())
-        if self.at(p1) == self.at(p2):
-            self.say("lines of no length", how="damaged")
-            return
-        look = {**({"dash": True} if "Dashed" in lines else {}), **self.own_colour(graphic.get("color"))}
         if not types:
             i = len(self.shapes) + 1
             (x0, y0), (x1, y1) = self.at(p1), self.at(p2)
-            self.shape({"kind": "line", "x0": x0, "y0": y0, "x1": x1, "y1": y1, **look})
+            if (x0, y0) == (x1, y1):
+                self.say("lines of no length", how="damaged")
+                return
+            self.shape({"kind": "line", "x0": x0, "y0": y0, "x1": x1, "y1": y1, **self.look(graphic)})
             self.near_lines(lines, "Bold" in lines, shapes=i)
             return
-        i = len(self.arrows) + 1
-        tail, head = self.headed(graphic, p1, p2)
-        (x0, y0), (x1, y1) = self.at(tail), self.at(head)
-        made = {
-            "id": i, "x": (x0 + x1) / 2, "y": (y0 + y1) / 2,
-            "angle": math.atan2(y1 - y0, x1 - x0), "length": math.hypot(x1 - x0, y1 - y0), **look,
-        }
+        made = self.pointing(graphic, *self.headed(graphic, p1, p2))
+        if made is None:
+            return
+        i = made["id"]
         kind = next((ARROW_KINDS[t] for t in ("NoGo", "Equilibrium", "RetroSynthetic", "Dipole") if t in types), None)
         if kind:
             made["kind"] = kind
         elif "Resonance" in types:
             made["heads"] = 2
-        if "Bold" in lines:
-            made["weight"] = "thick"
         for name, what in (("HalfHead", "half-headed arrows"), ("Hollow", "hollow arrows")):
             if name in types:
                 self.say(what, how="nearly", as_="plain arrows", arrows=i)
         if "NoGo" in types and types & {"Resonance", "Equilibrium", "RetroSynthetic", "Dipole"}:
             self.say("crossed-out arrows of another kind", how="nearly", as_="plain crossed-out arrows", arrows=i)
+
+    def look(self, thing):
+        return {**({"dash": True} if "Dashed" in thing.get("LineType", ()) else {}), **self.own_colour(thing.get("color"))}
+
+    def pointing(self, thing, tail, head):
+        """A plain arrow from tail to head, put into the drawing, as `thing` says its line is; none where it has no length."""
+        (x0, y0), (x1, y1) = self.at(tail), self.at(head)
+        length = math.hypot(x1 - x0, y1 - y0)
+        if length < SHORT:
+            self.say("lines of no length", how="damaged")
+            return None
+        i, lines = len(self.arrows) + 1, thing.get("LineType", frozenset())
+        made = {"id": i, "x": (x0 + x1) / 2, "y": (y0 + y1) / 2, "angle": math.atan2(y1 - y0, x1 - x0), "length": length, **self.look(thing)}
+        if "Bold" in lines:
+            made["weight"] = "thick"
         self.near_lines(lines, False, arrows=i)
         self.arrows.append(made)
+        return made
+
+    def arrow(self, arrow):
+        """An arrow of the newer kind: from its tail to its head. That it is a dipole's is told; the values that give it any
+        other kind are not in the published text, so it is a plain one, and said."""
+        self.say_properties(arrow)
+        self.gather_tags(arrow)
+        if arrow.get("AngularSize"):
+            self.say("curved arrows")
+            return
+        ends = _ends(arrow)
+        if ends is None:
+            self.say("arrows whose ends the file does not give")
+            return
+        made = self.pointing(arrow, *ends)
+        if made is None:
+            return
+        if arrow.get("Dipole"):
+            made["kind"] = "dipole"
+        if arrow.get("NoGo") not in NOTHING:
+            self.say("arrows that may be crossed out", how="nearly", as_="arrows with no cross", arrows=made["id"])
+        elif not arrow.get("Dipole"):
+            self.say("arrows whose kind is not told", how="nearly", as_="plain arrows", arrows=made["id"])
+
+    def curve(self, curve):
+        """A curve is left out whole; one with a head, at either end, is an arrow."""
+        self.say_properties(curve)
+        self.gather_tags(curve)
+        self.say({True: "curved arrows", False: "curves"}[bool(curve.get("CurveType", 0) & CURVE_HEADS)])
 
     def near_lines(self, lines, bold, **on):
         if "Wavy" in lines:
@@ -1055,9 +1131,10 @@ class _Walk:
 
     def headed(self, graphic, p1, p2):
         """An arrow's two ends, its tail first. A line's two points are its start and its end, and its head is taken to
-        be at its end; where the file gives a head and a tail besides that run the other way, those say."""
-        head, tail = graphic.get("Head3D"), graphic.get("Tail3D")
-        if head and tail and (head[0] - tail[0]) * (p2[0] - p1[0]) + (head[1] - tail[1]) * (p2[1] - p1[1]) < 0:
+        be at its end; where the file gives a head and a tail besides that run the other way, on it or on its newer form,
+        those say."""
+        tail, head = _ends(graphic) or _ends(self.on.later.get(id(graphic), graphic)) or (None, None)
+        if head and (head[0] - tail[0]) * (p2[0] - p1[0]) + (head[1] - tail[1]) * (p2[1] - p1[1]) < 0:
             return p2, p1
         return p1, p2
 
