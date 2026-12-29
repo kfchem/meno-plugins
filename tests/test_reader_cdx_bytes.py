@@ -342,7 +342,15 @@ def newer():
     )
 
 
-DRAWINGS = {"newer arrows": newer, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
+def far_out():
+    """A chain of bonds 2 points long, and a structure, a line and words 30000 points from it, one way or another."""
+    chain = thing(FRAGMENT, "fragment", 1, [], *(atom(n, 2 * n, 0) for n in (2, 3, 4, 5)), *(link(n + 10, n, n + 1) for n in (2, 3, 4)))
+    line = (0x0204, coord(0, 0, -30000, 0), "BoundingBox", "0 0 0 -30000"), (0x0A00, i16(1), "GraphicType", "Line")
+    words = obj(TEXT, 40, box(0, 30000, 9, 30009), plain(b"Xx")), '<t id="40" BoundingBox="0 30000 9 30009"><s>Xx</s></t>'
+    return together(chain, thing(FRAGMENT, "fragment", 20, [], atom(21, 30000, 0)), thing(GRAPHIC, "graphic", 30, line), words)
+
+
+DRAWINGS = {"newer arrows": newer, "far out": far_out, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
 
 
 def raw(data, kind="cdx"):
@@ -436,6 +444,11 @@ class BothForms(Bytes):
     def test_the_pages_as_worked_out_by_hand(self):
         d, notes = self.taken(file(pages()[0], document=TABLES))
         self.assertEqual(([(a["x"], a["y"], a["map"]) for a in d["atoms"]], notes), ([(-0.9, 3.6, 1), (0.9, 3.6, 1), (-0.9, -3.6, 2), (0.9, -3.6, 2)], []))
+
+    def test_what_is_far_out_as_worked_out_by_hand(self):
+        d, notes = self.taken(file(far_out()[0], document=TABLES))
+        self.assertEqual(([a["x"] for a in d["atoms"]], "shapes" in d, "captions" in d), ([-2.7, -0.9, 0.9, 2.7], False, False))
+        self.assertEqual([(n["what"], n["count"], n["how"]) for n in notes], [("structure placed too far out for a drawing", 1, "left-out"), ("words, lines and shapes placed too far out for a drawing", 2, "left-out")])
 
     def test_the_newer_arrows_as_worked_out_by_hand(self):
         d, notes = self.taken(file(newer()[0], document=TABLES))
@@ -665,6 +678,7 @@ class Damage(Bytes):
                 if not a["ok"]:
                     self.assertRegex(a["error"], r"^The file ", name)
                     continue
+                self.holds(a)
                 atoms = a["result"]["drawing"]["atoms"]
                 for held in (atom["abbrev"] for atom in atoms if "abbrev" in atom):
                     places = [*held["attach"], *(b[end] for b in held["bonds"] for end in ("a1", "a2"))]
@@ -696,7 +710,9 @@ class Damage(Bytes):
                 for _ in range(chance.randint(1, 6)):
                     data[chance.randrange(28, len(data))] = chance.choice((0, 1, 0x80, 0xFF, chance.randrange(256)))
                 a = raw(bytes(data))
-                if not a["ok"]:
+                if a["ok"]:
+                    self.holds(a)
+                else:
                     self.assertRegex(a["error"], r"^The file ", (name, turn))
 
     def test_depth_and_number_have_limits(self):

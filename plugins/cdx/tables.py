@@ -505,6 +505,7 @@ ONE = {
     "radicals spread over several atoms": "radical spread over several atoms",
     "radicals the labels do not show": "radical the label does not show",
     "repeat counts of link atoms": "repeat count of a link atom",
+    "structures placed too far out for a drawing": "structure placed too far out for a drawing",
     "structures behind abbreviations": "structure behind an abbreviation",
     "structures with atoms that have no place": "structure with an atom that has no place",
     # bonds
@@ -561,10 +562,12 @@ ONE = {
     "single brackets": "single bracket",
     "symbols (charges, electrons and the like)": "symbol (a charge, an electron or the like)",
     "wavy lines": "wavy line",
+    "words, lines and shapes placed too far out for a drawing": "piece of text, line or shape placed too far out",
     "words and shapes that brackets hold": "word or shape that brackets hold",
     # the whole file
     "background colours": "background colour",
     "colours the file does not list": "colour the file does not list",
+    "pages past the last that a drawing has room for": "page past the last that a drawing has room for",
     "properties": "property",
     "things": "thing",
     "values that do not read": "value that does not read",

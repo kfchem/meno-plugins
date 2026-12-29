@@ -253,7 +253,7 @@ class _Walk:
         if later.kind == "curve" or later.get("AngularSize"):
             return False
         box = graphic.get("BoundingBox")
-        return graphic.get("GraphicType") == "Arc" or bool(box) and box[:2] != box[2:] or not _ends(later)
+        return graphic.get("GraphicType") == "Arc" or bool(box) and box[:2] != box[2:]
 
     def gather_tags(self, thing):
         for tag in thing.of("objecttag"):
@@ -271,11 +271,11 @@ class _Walk:
 
     def answer(self):
         self.say_properties(self.file.document)
-        self.ground(self.file.document)
+        if any(on.page.get("bgcolor") is None for on in self.pages):
+            self.ground(self.file.document)
         self.measure()
         for self.on in self.pages:
             self.draw()
-        self.on = self.pages[0]
         lists = {"captions": self.captions, "arrows": self.arrows, "pluses": self.pluses, "shapes": self.shapes}
         if not self.atoms and not any(lists.values()):
             raise NotRead(self.nothing())
@@ -352,18 +352,51 @@ class _Walk:
         self.scale = BOND / self.bond_points
         self.on = self.pages[0]
         self.label_size = self.setting("LabelSize")
-        whole = None
+        whole, pages = None, []
         for self.on in self.pages:
-            box = _around(filter(None, map(self.reach, (*self.on.placed, *self.on.graphics, *self.on.newer, *self.on.texts))))
+            box = self.within()
             # (a page with nothing on it takes no room)
-            if box is None:
-                continue
-            if whole:
-                self.on.down = whole[3] + PAGES_APART * self.bond_points - box[1]
-            box = box[0], box[1] + self.on.down, box[2], box[3] + self.on.down
-            whole = _around([whole, box]) if whole else box
+            if box:
+                if whole:
+                    self.on.down = whole[3] + PAGES_APART * self.bond_points - box[1]
+                    box = _around([whole, (box[0], box[1] + self.on.down, box[2], box[3] + self.on.down)])
+                    if not self.fits(box):
+                        self.say("pages past the last that a drawing has room for")
+                        continue
+                whole = box
+            pages.append(self.on)
+        self.pages = pages
         left, top, right, bottom = whole or (0, 0, 0, 0)
-        self.middle = ((left + right) / 2, (top + bottom) / 2)
+        # (halved before they are added: the sum of two places may be past the largest number)
+        self.middle = left / 2 + right / 2, top / 2 + bottom / 2
+
+    def fits(self, box):
+        """Whether a box is no wider and no higher than a drawing goes."""
+        return all(self.scale * (box[n + 2] - box[n]) <= 2 * FAR for n in (0, 1))
+
+    def within(self):
+        """The box round all that is on the page; none where that is nothing. Where it is more than a drawing holds, what
+        is too far from the thing in the midst of the others is left out, a structure whole, and said."""
+        on = self.on
+        boxes = [(thing, box) for thing in (*on.placed, *on.graphics, *on.newer, *on.texts) if (box := self.reach(thing))]
+        whole = _around(box for _, box in boxes)
+        if whole is None or self.fits(whole):
+            return whole
+        middles = [(box[0] / 2 + box[2] / 2, box[1] / 2 + box[3] / 2) for _, box in boxes if self.fits(box)]
+        kept = []
+        if middles:
+            usual = [statistics.median(sides) for sides in zip(*middles)]
+            x, y = min(middles, key=lambda at: math.dist(at, usual))
+            kept = [(thing, box) for thing, box in boxes if all(self.scale * abs(side) <= FAR for side in (box[0] - x, box[1] - y, box[2] - x, box[3] - y))]
+        near = {id(thing) for thing, _ in kept}
+        far = {id(thing) for thing, _ in boxes} - near
+        for thing, _ in boxes:
+            if id(thing) in far and thing.kind == "fragment":
+                self.say("structures placed too far out for a drawing")
+            elif id(thing) in far:
+                self.say("words, lines and shapes placed too far out for a drawing")
+        on.placed, on.graphics, on.newer, on.texts = ([t for t in things if id(t) not in far] for things in (on.placed, on.graphics, on.newer, on.texts))
+        return _around(box for _, box in kept)
 
     def reach(self, thing):
         """The box a thing takes on its page, left, top, right and bottom; none for one with no place."""
@@ -446,6 +479,7 @@ class _Walk:
         there; `met`: the bonds drawn to the label, each with the atom at its other end."""
         i = self.atom_ids[id(node)]
         label = self.atoms[i - 1]
+        self.behind_at = label["x"], label["y"]
         held = self.behind(node, [bond for bond, _ in met], 1, atoms=i)
         if held is None:
             return
@@ -535,7 +569,7 @@ class _Walk:
             leaves[id(n)] = (place[id(other), id(bond)], bond.get("Order", frozenset("1")))
         if len(atoms) > BEHIND_ATOMS or len(held) > BEHIND_BONDS or len(ways) > BEHIND_WAYS:
             return None
-        if any(max(map(abs, self.at(n.get("p")))) > FAR / 2 for n in (node, *own)):
+        if any(abs(side - from_) > FAR for n in own for side, from_ in zip(self.at(n.get("p")), self.behind_at)):
             return None
         out = self.ways_out(node, bonds, fragment, ways, leaves, depth)
         return None if out is None else (atoms, held, out)
@@ -1086,6 +1120,10 @@ class _Walk:
         length = math.hypot(x1 - x0, y1 - y0)
         if length < SHORT:
             self.say("lines of no length", how="damaged")
+            return None
+        if length > 2 * FAR:
+            # (from corner to corner it may be longer than a drawing is wide)
+            self.say("words, lines and shapes placed too far out for a drawing")
             return None
         i, lines = len(self.arrows) + 1, thing.get("LineType", frozenset())
         made = {"id": i, "x": (x0 + x1) / 2, "y": (y0 + y1) / 2, "angle": math.atan2(y1 - y0, x1 - x0), "length": length, **self.look(thing)}

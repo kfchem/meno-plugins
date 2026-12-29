@@ -76,7 +76,10 @@ class Reading(unittest.TestCase):
         return self.taken(paper(inside, document, before))
 
     def taken(self, text):
-        a = answer(text)
+        return self.holds(answer(text))
+
+    def holds(self, a):
+        """The drawing of an answer and what it does not carry, each held to Meno's table."""
         self.assertTrue(a["ok"], a)
         d = a["result"]["drawing"]
         self.assertEqual((d["format"], d["version"]), (CONTRACT["format"], CONTRACT["form"]))
@@ -664,6 +667,10 @@ class Words(Reading):
         d, _ = self.read('<t id="1" p="0 0" BoundingBox="0 0 18 9" WordWrapWidth="50"><s>a</s></t>', 'BondLength="18" CaptionJustification="Right"')
         self.assertEqual((d["captions"][0]["align"], d["captions"][0]["width"]), ("right", 1.8))
 
+    def test_a_box_of_next_to_no_width_is_as_narrow_as_a_drawing_has(self):
+        d, _ = self.read('<t WordWrapWidth="9" BoundingBox="0 0 0.001 9"><s>Xx</s></t>')
+        self.assertEqual(d["captions"][0]["width"], CONTRACT["fields"]["captions"]["may"]["width"]["least"])
+
     def test_words_of_no_place_are_said(self):
         _, notes = self.read(LeftOut.WORDS + "<t><s>lost</s></t>")
         self.assertEqual(notes, [{"what": "piece of text with no place", "count": 1, "how": "damaged"}])
@@ -901,6 +908,20 @@ class NewerArrows(Reading):
             self.assertEqual(self.arrows(f'<graphic id="1" GraphicType="Line" ArrowType="FullHead" {box} SupersededBy="2"/><arrow id="2" {self.ENDS}/>'), ([self.PLAIN], [self.NOT_TOLD]))
         # (and one that the newer form says is curved is not drawn straight)
         self.assertEqual(self.arrows(LeftOut.WORDS + line.format("FullHead") + f'<arrow id="2" AngularSize="90" {self.ENDS}/>'), (None, [{"what": "curved arrow", "count": 1, "how": "left-out"}]))
+        self.assertEqual(self.arrows(LeftOut.WORDS + line.format("FullHead") + '<curve id="2" CurveType="8"/>'), (None, [{"what": "curved arrow", "count": 1, "how": "left-out"}]))
+        self.assertEqual(self.arrows(LeftOut.WORDS + f'<graphic id="1" GraphicType="Arc" ArrowType="FullHead" SupersededBy="2"/><arrow id="2" {self.ENDS}/>'), (None, [{"what": "curved arrow", "count": 1, "how": "left-out"}]))
+
+    def test_one_in_both_forms_is_one_thing_in_brackets_too(self):
+        _, notes = self.read(
+            '<fragment><n id="5" p="10 0"/></fragment><graphic id="1" GraphicType="Line" ArrowType="FullHead" BoundingBox="0 9 36 9" SupersededBy="2"/><arrow id="2"/>'
+            '<graphic id="3" GraphicType="Bracket" BracketType="SquarePair" BoundingBox="-5 -5 40 15"/><bracketedgroup BracketedObjectIDs="5 1 2"><bracketattachment GraphicID="3"/></bracketedgroup>'
+        )
+        self.assertEqual([(n["what"], n["count"]) for n in notes], [("word or shape that brackets hold", 1)])
+
+    def test_one_too_short_for_a_drawing_has_no_length(self):
+        # (0.0045 of a unit, and 0.0009)
+        self.assertEqual(len(self.arrows('<arrow Head3D="0.045 0 0" Tail3D="0 0 0"/>')[0]), 1)
+        self.assertEqual(self.arrows(LeftOut.WORDS + '<arrow Head3D="0.009 0 0" Tail3D="0 0 0"/>'), (None, [{"what": "line of no length", "count": 1, "how": "damaged"}]))
 
 
 class CurvesAndPictures(Reading):
@@ -982,9 +1003,73 @@ class Pages(Reading):
 
     def test_a_ground_is_said_for_each_page_that_has_one_and_once_for_the_file(self):
         table = '<colortable><color r="1" g="1" b="1"/><color r="0" g="0" b="0"/><color r="0" g="0" b="1"/></colortable>'
-        for document, page, count in (('bgcolor="4"', "", 1), ("", 'bgcolor="4"', 2)):
+        for document, page, count in (('bgcolor="4"', "", [1]), ("", 'bgcolor="4"', [2]), ('bgcolor="4"', 'bgcolor="1"', [])):
             _, notes = self.taken(f"{HEAD}<CDXML {document}>{table}<page {page}>{self.WORDS}</page><page {page}>{self.WORDS}</page></CDXML>")
-            self.assertEqual([n["count"] for n in notes], [count])
+            self.assertEqual([n["count"] for n in notes], count)
+        # (the first colour of the table is the ground where none is named)
+        _, notes = self.taken(f'{HEAD}<CDXML>{table.replace("1", "0", 1)}<page>{self.WORDS}</page><page>{self.WORDS}</page></CDXML>')
+        self.assertEqual([n["count"] for n in notes], [1])
+
+
+class FarOut(Reading):
+    """No place in a drawing is further than 5000 from its middle: at a usual bond of 1.8 points, 5000 points."""
+    PAIR = '<fragment><n id="{0}1" p="{1} 0"/><n id="{0}2" p="{1} 1.8"/><b B="{0}1" E="{0}2"/></fragment>'
+    FAR = CONTRACT["fields"]["atoms"]["must"]["x"]["most"]
+
+    def spread(self, inside, pages=()):
+        d, notes = self.taken(paper(inside, 'BondLength="1.8"').replace("</page>", "</page>" + "".join(f"<page>{p}</page>" for p in pages)))
+        return d, {n["what"]: n["count"] for n in notes}
+
+    def test_what_a_drawing_just_holds_is_all_there(self):
+        self.assertEqual(self.FAR, to_record.FAR)
+        d, said = self.spread(self.PAIR.format(1, 0) + self.PAIR.format(2, 10000))
+        self.assertEqual(([a["x"] for a in d["atoms"]], said), ([-5000, -5000, 5000, 5000], {}))
+
+    def test_what_is_far_from_the_rest_is_left_out_and_the_rest_kept(self):
+        near = self.PAIR.format(1, 0) + self.PAIR.format(2, 30)
+        far = "structure placed too far out for a drawing"
+        for x in (10031, -99999, 1e9, 1e308, -1e308):
+            with self.subTest(x):
+                d, said = self.spread(near + self.PAIR.format(3, x))
+                self.assertEqual(([a["x"] for a in d["atoms"]], said), ([-15, -15, 15, 15], {far: 1}))
+        other = "piece of text, line or shape placed too far out"
+        for thing in (
+            '<t BoundingBox="0 90000 9 90009"><s>Xx</s></t>', '<t p="90000 0"><s>Xx</s></t>', '<t p="0 0"><s size="1e308">Xxxxxxxxxxxxx</s></t>',
+            '<graphic GraphicType="Line" BoundingBox="0 0 90000 0"/>', '<graphic GraphicType="Oval" OvalType="Circle" BoundingBox="0 0 6000 0"/>', '<arrow Head3D="0 1e308 0" Tail3D="0 -1e308 0"/>',
+        ):
+            with self.subTest(thing):
+                d, said = self.spread(near + thing)
+                self.assertEqual((len(d["atoms"]), said), (4, {other: 1}))
+                self.assertEqual([k for k in ("captions", "arrows", "shapes") if k in d], [])
+
+    def test_a_structure_too_large_is_left_out_whole_and_where_nothing_is_left_the_file_is_refused(self):
+        long = '<fragment><n id="1" p="0 0"/><n id="2" p="10001 0"/><b B="1" E="2"/></fragment>'
+        d, said = self.spread(LeftOut.WORDS + long)
+        self.assertEqual((d["atoms"], len(d["captions"]), said), ([], 1, {"structure placed too far out for a drawing": 1}))
+        self.assertEqual(answer(paper(long, 'BondLength="1.8"'))["error"], "The file holds no drawing that is read here. Left out: 1 structure placed too far out for a drawing.")
+
+    def test_places_near_the_largest_number_are_places(self):
+        # (their sum is past it)
+        for inside, said in ((self.PAIR.format(1, 1e308), {}), (LeftOut.WORDS + self.PAIR.format(1, 1e308) + self.PAIR.format(2, 1e308), {"piece of text, line or shape placed too far out": 1})):
+            d, notes = self.spread(inside)
+            self.assertEqual(([a["y"] for a in d["atoms"]][:2], {a["x"] for a in d["atoms"]}, notes), ([0.9, -0.9], {0}, said))
+
+    def test_an_arrow_from_corner_to_corner_may_be_too_long(self):
+        d, said = self.spread(LeftOut.WORDS + '<arrow Head3D="0 0 0" Tail3D="9000 9000 0"/>')
+        self.assertEqual((d.get("arrows"), said), (None, {"piece of text, line or shape placed too far out": 1}))
+
+    def test_pages_there_is_no_room_for_are_said(self):
+        # (each is 1.8 high and 5.4 below the one before: 1389 of them are 9995.4 high, and one more is past 10000)
+        d, said = self.spread(self.PAIR.format(1, 0), [self.PAIR.format(1, 0)] * 1390)
+        self.assertEqual((len(d["atoms"]), said), (2 * 1389, {"pages past the last that a drawing has room for": 2}))
+
+    def test_a_structure_behind_a_label_is_measured_from_the_label(self):
+        inner = '<n id="12" p="{0} 0" Element="8"/><n id="14" p="4000 5" NodeType="ExternalConnectionPoint"/><b B="12" E="14"/>'
+        whole = '<fragment><n id="1" p="0 0"/></fragment><fragment><n id="3" p="4000 0" NodeType="Fragment"><t><s>Xy</s></t><fragment>' + inner + "</fragment></n></fragment>"
+        for x, there, notes in ((4100, True, {}), (9000, True, {}), (9001, False, {"structure behind an abbreviation": 1}), (-1e308, False, {"structure behind an abbreviation": 1})):
+            with self.subTest(x):
+                d, said = self.spread(whole.format(x))
+                self.assertEqual(("abbrev" in d["atoms"][1], said), (there, notes))
 
 
 class LeftOut(Reading):

@@ -98,6 +98,12 @@ refused: a drawing in Meno holds no more.
 A structure with an atom that has no place is left out whole: without that atom
 it would be another compound.
 
+A drawing in Meno goes 5000 units from its middle and no further, some 2800 usual
+bonds. Where a page is larger, what is too far from the thing in the midst of the
+others is left out, a structure whole, and said; the rest is kept. A page that
+would end lower than a drawing goes is left out and said too. Where nothing is
+left, the file is refused in words.
+
 ## Labels that stand for a structure
 
 A label may hold the structure it stands for: atoms, bonds, and points that say
