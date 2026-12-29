@@ -658,13 +658,14 @@ class _Walk:
                 held.append(made)
         leaves = {}
         for n in ways:
-            # (a way out with several bonds, or one drawn as a wedge, says more than which atom it leaves from)
-            if len(met[id(n)]) != 1 or (bond := met[id(n)][0]).get("Display", "Solid") != "Solid":
+            # (a way out with several bonds says more than which atom it leaves from)
+            if len(met[id(n)]) != 1:
                 return None
+            bond = met[id(n)][0]
             other = next(e for e in (near[bond.get("B")], near[bond.get("E")]) if e is not n)
             if id(other) in outer:
                 return None
-            leaves[id(n)] = (place[id(other), id(bond)], bond.get("Order", frozenset("1")))
+            leaves[id(n)] = (place[id(other), id(bond)], bond.get("Order", frozenset("1")), self.drawn_from(bond, n))
         if len(atoms) > BEHIND_ATOMS or len(held) > BEHIND_BONDS or len(ways) > BEHIND_WAYS:
             return None
         if any(abs(side - from_) > FAR for n in own for side, from_ in zip(self.at(n.get("p")), self.behind_at)):
@@ -678,7 +679,7 @@ class _Walk:
         if not ways or len(bonds) != len(ways) and (bonds or depth > 1):
             return None
         if not bonds:
-            return [leaves[id(n)][0] for n in ways]
+            return None if any(drawn != ("Solid", None) for *_, drawn in leaves.values()) else [leaves[id(n)][0] for n in ways]
         order = [leaves[id(n)] for n in ways]
         if len(set(order)) > 1:
             outer, inner = node.get("BondOrdering", ()), fragment.get("ConnectionOrder", ())
@@ -688,9 +689,18 @@ class _Walk:
             to = dict(zip(outer, (by_id[i] for i in inner)))
             order = [to[b.id] for b in bonds]
         # (a way out is drawn single as a rule, whatever the bond to the label is; another order must be that bond's)
-        if any(says not in (frozenset("1"), b.get("Order", frozenset("1"))) for b, (_, says) in zip(bonds, order)):
+        if any(says not in (frozenset("1"), b.get("Order", frozenset("1"))) for b, (_, says, _) in zip(bonds, order)):
             return None
-        return [place for place, _ in order]
+        # (so it is drawn plain; one drawn as the bond to the label is, that bond again, says nothing more either)
+        far = [next((n for n in (b.get("B"), b.get("E")) if n != node.id), None) for b in bonds]
+        if any(drawn not in (("Solid", None), self.drawn_from(b, end)) for b, (*_, drawn), end in zip(bonds, order, far)):
+            return None
+        return [place for place, *_ in order]
+
+    def drawn_from(self, bond, end):
+        """How a bond is drawn, and of a wedge whether it is narrow at `end`, one of its two ends: an atom, or its id."""
+        kind, narrow = re.fullmatch("(.*?)(Begin|End)?", bond.get("Display", "Solid")).groups()
+        return kind, narrow and bond.get(narrow[0]) == getattr(end, "id", end)
 
     def inner_bond(self, bond, a, b):
         """A bond of a structure behind a label; none for a dative one, whose direction has no place there."""

@@ -141,7 +141,9 @@ place from the label, and for each bond to the label the atom it goes to.
 The label is kept alone, and its structure said as left out, where the file does
 not tell the structure whole or a drawing in Meno has no place for it: no way
 out at all, several without both orders, another number of them than of bonds,
-a way out drawn as a wedge or with an order that is not the bond's, a dative
+a way out drawn otherwise than plain and than the bond to the label (bold with
+bold and a wedge with a wedge narrow at the same end say nothing more), or with an
+order that is not the bond's, a dative
 bond, a bond to several atoms at once, an atom with no place, several
 structures behind one label, or more than 500 atoms.
 

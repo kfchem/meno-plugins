@@ -386,6 +386,26 @@ class Structures(Reading):
         d, notes = self.behind(label="")
         self.assertEqual((d["atoms"][1]["el"], len(notes)), ("?", 2))
 
+    def test_a_way_out_drawn_as_the_bond_to_the_label_is(self):
+        def one(outer, way, turned=False):
+            # (the label is the bond's second atom; the way out runs from the point outside to the atom inside, or back)
+            ends = 'B="13" E="12"' if turned else 'B="12" E="13"'
+            inner = f'<n id="12" p="0 0" NodeType="ExternalConnectionPoint"/><n id="13" p="20 0" Element="8"/><n id="14" p="40 0"/><b {ends} {way}/><b B="13" E="14"/>'
+            d, notes = self.read(f'<fragment><n id="1" p="0 0"/><n id="2" p="20 0" NodeType="Fragment"><t><s>OMe</s></t><fragment>{inner}</fragment></n><b B="1" E="2" {outer}/></fragment>')
+            return "abbrev" in d["atoms"][1], [n["what"] for n in notes]
+
+        kept, left = (True, []), (False, ["structure behind an abbreviation"])
+        for look in ("Bold", "Hash", "WedgeBegin", "WedgeEnd", "WedgedHashBegin", "WedgedHashEnd", "Wavy", "Dash"):
+            other = look.replace("Begin", "X").replace("End", "Begin").replace("X", "End")
+            with self.subTest(look):
+                self.assertEqual(one(f'Display="{look}"', f'Display="{look}"'), kept)
+                self.assertEqual(one(f'Display="{look}"', f'Display="{other}"', turned=True), kept)
+                self.assertEqual(one("", f'Display="{look}"'), left)
+                self.assertEqual(one(f'Display="{look}"', ""), kept)
+                if other != look:
+                    self.assertEqual(one(f'Display="{look}"', f'Display="{other}"'), left)
+        self.assertEqual((one('Display="Bold"', 'Display="Hash"'), one('Display="WedgeBegin"', 'Display="WedgedHashBegin"')), (left, left))
+
     def test_a_way_out_of_the_order_of_the_bond_to_the_label(self):
         inner = self.INNER.replace('B="13" E="11"', 'B="13" E="11" Order="2"')
         text = f'<fragment><n id="2" p="100 100"/><n id="3" p="120 100" NodeType="Nickname"><t><s>Xy</s></t><fragment>{inner}</fragment></n><b id="4" B="2" E="3" Order="2"/></fragment>'
