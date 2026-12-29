@@ -545,6 +545,21 @@ class Structures(Reading):
         d, notes = self.pair(first='NodeType="LinkNode" Element="8" LinkCountLow="1" LinkCountHigh="5"')
         self.assertEqual((d["atoms"][0]["el"], notes), ("O", [{"what": "repeat count of a link atom", "count": 1, "how": "left-out", "on": {"atoms": [1]}}]))
 
+    def test_what_only_an_atom_of_an_element_has_is_said_of_a_point_with_none(self):
+        given = 'Charge="1" Isotope="13" Radical="Doublet"'
+        three = [{"what": f"{what} on a point with no element", "count": 1, "how": "left-out", "on": {"atoms": [1]}} for what in ("charge", "isotope", "radical")]
+        for kind, els in (('NodeType="Unspecified"', "?"), ('NodeType="Nickname"', "?"), ('NodeType="ExternalConnectionPoint"', "?"), ('Element="200"', "?")):
+            with self.subTest(kind):
+                d, notes = self.pair(first=f"{kind} {given}")
+                self.assertEqual((d["atoms"][0], notes[1:]), ({"id": 1, "x": d["atoms"][0]["x"], "y": d["atoms"][0]["y"], "el": els}, three))
+                self.assertEqual(len(self.pair(first=f'{kind} Charge="0" Isotope="0" Radical="None"')[1]), 1)
+        # (where a structure of a group of alternatives is joined to the rest)
+        d, notes = self.read(f'<altgroup><t p="0 -9"><s>R1</s></t><fragment><n id="2" p="0 0" NodeType="ExternalConnectionPoint" {given}/><n id="3" p="20 0"/><b B="2" E="3"/></fragment></altgroup>')
+        self.assertEqual((d["atoms"][0]["el"], [n for n in notes if "point" in n["what"]]), ("*", three))
+        # (a charge and a radical of a point that stands for several atoms are said as that)
+        d, notes = self.pair(first=f'NodeType="MultiAttachment" Attachments="3" {given}')
+        self.assertEqual(sorted(n["what"] for n in notes), ["bond to several atoms", "charge spread over several atoms", "isotope on a point with no element", "radical spread over several atoms"])
+
     def test_a_charge_spread_over_several_atoms_is_said(self):
         _, notes = self.pair(first='NodeType="MultiAttachment" Attachments="3" Charge="-1" Radical="Doublet"')
         self.assertEqual({n["what"] for n in notes}, {"charge spread over several atoms", "radical spread over several atoms", "bond to several atoms"})
@@ -1128,8 +1143,8 @@ class NewerArrows(Reading):
             self.assertEqual(self.arrows(f'<graphic id="1" GraphicType="Line" ArrowType="FullHead" {box} SupersededBy="2"/><arrow id="2" {self.ENDS}/>'), ([self.PLAIN], [self.NOT_TOLD]))
         # (and one that the newer form says is curved is not drawn straight)
         self.assertEqual(self.arrows(LeftOut.WORDS + line.format("FullHead") + f'<arrow id="2" AngularSize="90" {self.ENDS}/>'), (None, [{"what": "curved arrow", "count": 1, "how": "left-out"}]))
-        self.assertEqual(self.arrows(LeftOut.WORDS + line.format("FullHead") + '<curve id="2" CurveType="8"/>'), (None, [{"what": "curved arrow", "count": 1, "how": "left-out"}]))
-        self.assertEqual(self.arrows(LeftOut.WORDS + f'<graphic id="1" GraphicType="Arc" ArrowType="FullHead" SupersededBy="2"/><arrow id="2" {self.ENDS}/>'), (None, [{"what": "curved arrow", "count": 1, "how": "left-out"}]))
+        self.assertEqual(self.arrows(LeftOut.WORDS + line.format("FullHead") + '<curve id="2" CurveType="8"/>'), (None, [{"what": "line or shape with no place", "count": 1, "how": "damaged"}]))
+        self.assertEqual(self.arrows(LeftOut.WORDS + f'<graphic id="1" GraphicType="Arc" ArrowType="FullHead" SupersededBy="2"/><arrow id="2" {self.ENDS}/>'), (None, []))
 
     def test_one_in_both_forms_is_one_thing_in_brackets_too(self):
         _, notes = self.read(
@@ -1144,7 +1159,230 @@ class NewerArrows(Reading):
         self.assertEqual(self.arrows(LeftOut.WORDS + '<arrow Head3D="0.009 0 0" Tail3D="0 0 0"/>'), (None, [{"what": "line of no length", "count": 1, "how": "damaged"}]))
 
 
-class CurvesAndPictures(Reading):
+class Curves(Reading):
+    """Curves, and arcs with a head, on a page whose middle is the drawing's, a point of the file a tenth of a unit."""
+
+    FRAME = '<fragment><n id="901" p="-100 -100"/><n id="902" p="100 100"/></fragment>'
+    # up from the left, over and down on the right: 3/4 of the 40 points high in the middle
+    ARCH = "0 0 0 -40 60 -40 60 0"
+    NEAR = {"what": "curve", "count": 1, "how": "nearly", "as": "handwriting", "on": {"inks": [1]}}
+
+    def drawn(self, inside, before=""):
+        d, notes = self.read(self.FRAME + inside, 'BondLength="18"', before)
+        self.assertEqual(len(d["atoms"]), 2)
+        return d.get("inks", []), d.get("curvedArrows", []), notes
+
+    def curve(self, kind, points=ARCH, more=""):
+        return self.drawn(f'<curve id="2" CurveType="{kind}" CurvePoints="{points}" {more}/>')
+
+    def left_out(self, given, what, how="left-out"):
+        self.assertEqual(given, ([], [], [{"what": what, "count": 1, "how": how}]))
+
+    @staticmethod
+    def on_arch(t, by=1):
+        """Where the arch is at `t`, in the drawing, worked out from its four points."""
+        return by * 6 * (3 * t * t - 2 * t ** 3), by * 12 * t * (1 - t)
+
+    @staticmethod
+    def away(p, a, b):
+        """How far p is from the line between a and b."""
+        (x, y), (u, v) = (p[0] - a[0], p[1] - a[1]), (b[0] - a[0], b[1] - a[1])
+        t = min(1, max(0, (x * u + y * v) / (u * u + v * v)))
+        return math.hypot(x - t * u, y - t * v)
+
+    def test_a_straight_one_is_its_two_ends(self):
+        inks, arrows, notes = self.curve("0", "-15 5 -5 5 5 5 15 5")
+        self.assertEqual((inks, arrows, notes), ([{"id": 1, "pen": "pen", "strokes": [{"points": [-1.5, -0.5, 0.5, 1.5, -0.5, 0.5]}]}], [], [self.NEAR]))
+        # (one of no type given is a plain one)
+        self.assertEqual(self.drawn('<curve CurvePoints="-15 5 -5 5 5 5 15 5"/>'), (inks, arrows, notes))
+
+    def test_a_stroke_is_no_further_from_the_curve_than_a_360th_of_a_bond(self):
+        # (its bend is the root of 60 and 40 squared, 7.2111 units: the root of 3/4 of it by 0.005 is 32.9, and 33 steps)
+        for by, count in ((1, 34), (0.01, 5), (1.5, 42)):
+            with self.subTest(by):
+                held = self.curve("0", " ".join(str(by * float(n)) for n in self.ARCH.split()))[0][0]["strokes"][0]["points"]
+                places = list(zip(held[::3], held[1::3]))
+                self.assertEqual((len(places), set(held[2::3]), places[0], places[-1]), (count, {0.5}, (0, 0), (6 * by, 0)))
+                furthest = max(min(self.away(self.on_arch(k / 2000, by), a, b) for a, b in zip(places, places[1:])) for k in range(2001))
+                self.assertLessEqual(furthest, to_record.STROKE_WITHIN + 1e-6)
+                # (and with half as many it would be further)
+                rough = places[:-1][::2] + places[-1:]
+                self.assertGreater(max(min(self.away(self.on_arch(k / 2000, by), a, b) for a, b in zip(rough, rough[1:])) for k in range(2001)), to_record.STROKE_WITHIN)
+        self.assertEqual(to_record.STROKE_WITHIN, to_record.BOND / 360)
+
+    def test_pieces_follow_one_another(self):
+        # (7 points and 10: each piece is straight, from one knot to the next)
+        for points, places in (("0 0 10 0 20 0 30 0 30 10 30 20 30 30", [0, 0, 3, 0, 3, -3]), ("0 0 10 0 20 0 30 0 30 10 30 20 30 30 20 30 10 30 0 30", [0, 0, 3, 0, 3, -3, 0, -3])):
+            held = self.curve("0", points)[0][0]["strokes"][0]["points"]
+            self.assertEqual([n for i, n in enumerate(held) if i % 3 < 2], places)
+
+    def test_any_other_number_of_points_is_left_out_and_said(self):
+        for n in (1, 2, 3, 5, 6, 8, 9, 11):
+            points = " ".join(f"{k} {k * k}" for k in range(n))
+            for kind in ("0", "8"):
+                with self.subTest((n, kind)):
+                    self.left_out(self.curve(kind, points), "curve whose points do not make whole pieces")
+
+    def test_one_with_no_points_or_with_all_in_one_place(self):
+        for more in ("", 'CurvePoints=""', 'CurvePoints3D="0 0 0 9 9 0 20 9 0 30 0 0"'):
+            with self.subTest(more):
+                self.left_out(self.drawn(f"<curve {more}/>"), "line or shape with no place", "damaged")
+        for points in ("5 5 5 5 5 5 5 5", "5 5 5.001 5 5.002 5 5.003 5"):
+            self.left_out(self.curve("0", points), "line of no length", "damaged")
+        self.left_out(self.curve("8", "5 5 5 5 5 5 5 5"), "line of no length", "damaged")
+        self.assertEqual(self.curve("0", "0 0 1 1 2")[2], [{"what": "line or shape with no place", "count": 1, "how": "damaged"}, {"what": "value that does not read", "count": 1, "how": "damaged"}])
+
+    def test_what_a_stroke_keeps_of_its_type(self):
+        line = "0 0 10 0 20 0 30 0"
+        plain = self.curve("0", line)[0][0]
+        self.assertEqual(self.curve("4", line)[::2], ([{**plain, "width": 1}], [self.NEAR]))
+        dashed = {**self.NEAR, "what": "dashed curve", "as": "handwriting with no dashes"}
+        self.assertEqual(self.curve("2", line)[::2], ([plain], [dashed]))
+        self.assertEqual(self.curve("6", line)[::2], ([{**plain, "width": 1}], [dashed]))
+        # (a closed one goes back to its first point; one that ends there does already)
+        back = [{**plain, "strokes": [{"points": [0, 0, 0.5, 3, 0, 0.5, 0, 0, 0.5]}]}]
+        self.assertEqual(self.curve("1", line)[::2], (back, [self.NEAR]))
+        self.assertEqual(self.curve("0", line, 'Closed="yes"')[::2], (back, [self.NEAR]))
+        self.assertEqual(self.curve("0", line, 'Closed="no"')[::2], ([plain], [self.NEAR]))
+        self.assertEqual(self.curve("1", line + " 20 0 10 0 0 0")[::2], (back, [self.NEAR]))
+
+    def test_one_that_is_filled_shaded_or_doubled_is_left_out(self):
+        for kind in ("128", "256", "512", "129", "899", "130"):
+            with self.subTest(kind):
+                self.left_out(self.curve(kind), "filled, shaded or doubled curve")
+
+    def test_one_whose_head_or_fill_is_not_told_is_said(self):
+        for more, untold in (('ArrowHeadHead="2"', True), ('ArrowHeadTail="Made up"', True), ('FillType="3"', True), ('ArrowHeadHead="0" ArrowHeadTail="None" FillType="Unspecified"', False)):
+            with self.subTest(more):
+                inks, arrows, notes = self.curve("0", more=more)
+                self.assertEqual((len(inks), arrows, notes), (1, [], [{**self.NEAR, **({"what": "curve that may have a head or a fill"} if untold else {})}]))
+        self.assertEqual(self.curve("2", more='FillType="3"')[2], [{**self.NEAR, "what": "curve that may have a head or a fill", "as": "handwriting with no dashes"}])
+
+    def test_one_with_a_head_is_a_line_with_its_ends_and_heads(self):
+        start, end, top = {"x": 0, "y": 0}, {"x": 6, "y": 0}, {"x": 3, "y": 3}
+        there, back = {"id": 1, "from": start, "to": end, "through": top}, {"id": 1, "from": end, "to": start, "through": top}
+        for kind, arrow in (
+            ("8", there), ("16", back), ("24", {**there, "heads": [True, True]}), ("32", {**there, "half": True}), ("64", {**back, "half": True}),
+            ("96", {**there, "heads": [True, True], "half": True}), ("10", {**there, "dash": True}), ("18", {**back, "dash": True}),
+        ):
+            with self.subTest(kind):
+                self.assertEqual(self.curve(kind), ([], [arrow], []))
+        self.assertEqual(self.curve("12"), ([], [there], [{"what": "bold curved arrow", "count": 1, "how": "nearly", "as": "a curved arrow of the usual width"}]))
+
+    def test_halfway_is_the_middle_of_the_middle_piece_or_the_knot_in_the_middle(self):
+        # (of three pieces the second one's, from 30 0 by 30 40 and 90 40 to 90 0: 60 and 30; of two, where they meet)
+        for points, through in (("0 0 10 0 20 0 30 0 30 40 90 40 90 0 93 0 96 0 99 0", {"x": 6, "y": -3}), ("0 0 0 9 9 20 30 20 50 20 60 9 60 0", {"x": 3, "y": -2})):
+            self.assertEqual(self.curve("8", points)[1][0]["through"], through)
+
+    def test_types_that_exclude_each_other_are_left_out_and_not_mended(self):
+        for head in (8, 16, 32, 64):
+            for more in (1, 128, 256, 512):
+                with self.subTest((head, more)):
+                    self.left_out(self.curve(head + more), "curved arrow that is closed, filled, shaded or doubled")
+            self.left_out(self.curve(head, more='Closed="yes"'), "curved arrow that is closed, filled, shaded or doubled")
+        for kind in (8 + 32, 16 + 64, 8 + 32 + 16):
+            self.left_out(self.curve(kind), "curved arrow with two heads at one end")
+        # (these the format allows, and a drawing has no place for)
+        for kind in (8 + 64, 16 + 32):
+            self.left_out(self.curve(kind), "curved arrow with a whole head and a half one")
+
+    def test_a_type_there_is_none_of_does_not_read(self):
+        inks, arrows, notes = self.curve("1024")
+        self.assertEqual((len(inks), arrows, notes), (1, [], [self.NEAR, {"what": "value that does not read", "count": 1, "how": "damaged"}]))
+
+    def test_colours_are_the_file_s(self):
+        table = '<colortable><color r="1" g="1" b="1"/><color r="0" g="0" b="0"/><color r="1" g="0" b="0"/></colortable>'
+        both = '<curve CurvePoints="{0}" color="{1}"/><curve CurveType="8" CurvePoints="{0}" color="{1}"/>'
+        for n, colour, said in ((4, "#ff0000", 0), (3, None, 0), (9, None, 2)):
+            with self.subTest(n):
+                inks, arrows, notes = self.drawn(both.format(self.ARCH, n), table)
+                self.assertEqual([thing.get("color") for thing in (*inks, *arrows)], [colour] * 2)
+                self.assertEqual(sum(note["count"] for note in notes if note["what"] == "colours the file does not list"), said)
+
+    def test_those_in_groups_and_structures_are_read_and_hidden_ones_are_not(self):
+        one = f'<curve CurvePoints="{self.ARCH}" {{}}/>'
+        inks, arrows, notes = self.drawn("<group><group>" + one.format("") + one.format('CurveType="8"') + "</group></group><fragment>" + one.format("") + one.format('CurveType="16"') + "</fragment>" + one.format('Visible="no"') + '<group Visible="no">' + one.format("") + "</group>")
+        self.assertEqual(([k["id"] for k in inks], [a["id"] for a in arrows]), ([1, 2], [1, 2]))
+        self.assertEqual(notes, [{**self.NEAR, "what": "curves", "count": 2, "on": {"inks": [1, 2]}}])
+
+    def test_the_page_s_edge_and_what_a_curve_is_turned_by_change_nothing(self):
+        d, notes = self.taken(f'{HEAD}<CDXML BondLength="18"><page BoundingBox="0 0 30 30" WidthPages="1">{self.FRAME}<curve CurvePoints="{self.ARCH}"/></page></CDXML>')
+        self.assertEqual((d["inks"], notes), (self.curve("0")[0], [self.NEAR]))
+        self.assertEqual(self.curve("0", more='RotationAngle="5898240"'), self.curve("0"))
+
+    def test_each_page_s_curves_are_on_it(self):
+        # (each takes the room it goes through, 30 high, not that of its points, 40; and the pages are three bonds apart)
+        page = f'<page><curve CurvePoints="{self.ARCH}"/></page>'
+        d, notes = self.taken(f'{HEAD}<CDXML BondLength="18">{page}<page/>{page}</CDXML>')
+        tops = [max(k["strokes"][0]["points"][1::3]) for k in d["inks"]]
+        self.assertAlmostEqual(tops[0] - tops[1], 3 + 5.4, 2)
+        self.assertEqual([n["on"] for n in notes], [{"inks": [1, 2]}])
+
+    def test_what_is_left_out_takes_no_room(self):
+        far = '<curve CurveType="{}" CurvePoints="0 0 0 900 900 900 900 0"/>'
+        for kind in ("128", "9", "40", "72"):
+            with self.subTest(kind):
+                d, _ = self.read('<fragment><n p="0 0"/></fragment>' + far.format(kind))
+                self.assertEqual((d["atoms"][0]["x"], d["atoms"][0]["y"]), (0, 0))
+        self.assertNotEqual(self.read('<fragment><n p="0 0"/></fragment>' + far.format("8"))[0]["atoms"][0]["x"], 0)
+
+    def test_one_too_far_out_is_left_out_and_said(self):
+        said = "piece of text, line or shape placed too far out"
+        for points in ("200000 0 200000 9 200009 9 200009 0", "0 0 0 1e9 60 1e9 60 0", "0 0 1e308 -1e308 -1e308 1e308 60 0", "1.7e308 0 1.7e308 9 1.7e308 9 1.7e308 0"):
+            for kind in ("0", "8"):
+                with self.subTest((points, kind)):
+                    self.left_out(self.curve(kind, points), said)
+
+    def test_no_more_handwriting_than_meno_takes(self):
+        said = "curve that needs more points than Meno's handwriting holds"
+
+        def zigzag(pieces):
+            return " ".join(f"{k % 2} {k % 7}" for k in range(3 * pieces + 1))
+
+        # (each piece is straight or nearly so, and asks for a step or some; the first of these alone is past the most)
+        self.left_out(self.curve("0", zigzag(to_record.STROKE_MOST)), said)
+        straight = "0 0 " + " ".join(f"{k} 0" for k in range(1, 3 * 70_000 + 1))
+        flat = f'<curve CurvePoints="{straight}"/>'
+        # (of three of 70001 points each two go in: 200000 is the most of all together)
+        a = answer(paper(self.FRAME + flat * 3, 'BondLength="1000"'))["result"]
+        self.assertEqual([len(k["strokes"][0]["points"]) for k in a["drawing"]["inks"]], [3 * 70_001] * 2)
+        self.assertEqual([(n["what"], n["count"]) for n in a["notCarried"] if n["how"] == "left-out"], [(said, 1)])
+        # (and 100000 of one stroke)
+        long = " ".join(f"{k} 0" for k in range(3 * 100_000 + 1))
+        for points, there in ((long, False), (long.rsplit(" ", 6)[0], True)):
+            self.assertEqual("inks" in answer(paper(f'{self.FRAME}<curve CurvePoints="{points}"/>', 'BondLength="1000"'))["result"]["drawing"], there)
+
+    def test_curved_arrows_alone_are_no_drawing(self):
+        a = answer(paper(f'<curve CurveType="8" CurvePoints="{self.ARCH}"/>' * 2))
+        self.assertEqual((a["ok"], a["error"]), (False, "The file holds no drawing that is read here. Left out: 2 curved arrows."))
+        self.assertTrue(answer(paper(f'<curve CurvePoints="{self.ARCH}"/>'))["ok"])
+
+    def test_an_arc_with_a_head_whose_two_ends_the_file_gives(self):
+        # (about 30 0, from straight over it to its right: halfway is 30 points out at 45 degrees, or opposite)
+        arc = '<graphic id="1" GraphicType="Arc" BoundingBox="30 0 60 0" Tail3D="30 -30 0" Head3D="60 0 0" {}/>'
+        made = {"id": 1, "from": {"x": 3, "y": 3}, "to": {"x": 6, "y": 0}}
+        near, far = {"x": 5.12132, "y": 2.12132}, {"x": 0.87868, "y": -2.12132}
+        for more, arrow in (
+            ('ArrowType="FullHead" AngularSize="90"', {**made, "through": near}), ('ArrowType="FullHead" AngularSize="270"', {**made, "through": far}),
+            ('ArrowType="HalfHead" AngularSize="180"', {**made, "half": True}), ('ArrowType="Resonance" LineType="Dashed"', {**made, "heads": [True, True], "dash": True}),
+        ):
+            with self.subTest(more):
+                self.assertEqual(self.drawn(arc.format(more)), ([], [arrow], []))
+        # (of any other kind, or a wavy one, it is no curved arrow a drawing has)
+        for more in ('ArrowType="Equilibrium"', 'ArrowType="FullHead NoGo"', 'ArrowType="FullHead" LineType="Wavy"'):
+            self.left_out(self.drawn(arc.format(more)), "curved arrow")
+        self.left_out(self.drawn(arc.format("")), "arc")
+        self.left_out(self.drawn(arc.format('ArrowType="FullHead"').replace("Tail3D", "p").replace("30 -30 0", "30 -30")), "curved arrow")
+
+    def test_what_a_group_in_brackets_holds(self):
+        _, _, notes = self.drawn(
+            f'<curve id="2" CurvePoints="{self.ARCH}"/><graphic id="3" GraphicType="Bracket" BracketType="SquarePair" BoundingBox="-50 -50 70 15"/>'
+            '<bracketedgroup BracketedObjectIDs="901 2"><bracketattachment GraphicID="3"/></bracketedgroup>'
+        )
+        self.assertEqual([(n["what"], n["on"]) for n in notes], [("word or shape that brackets hold", {"shapes": [1]}), ("curve", {"inks": [1]})])
+
+
+class ArcsAndPictures(Reading):
     """Each is left out whole, counted once and said in its own words."""
 
     def left(self, inside):
@@ -1153,21 +1391,18 @@ class CurvesAndPictures(Reading):
         self.assertEqual({n["how"] for n in notes}, {"left-out"})
         return {n["what"]: n["count"] for n in notes}
 
-    def test_a_curve_with_a_head_at_either_end_is_a_curved_arrow(self):
-        points = 'CurvePoints="0 0 0 0 9 9 20 9 30 0 30 0"'
-        # (8 and 16 are heads at its end and its start, 32 and 64 half ones, 2 and 4 dashes and bold)
-        for kind, what in (("0", "curve"), ("6", "curve"), ("903", "curve"), ("8", "curved arrow"), ("18", "curved arrow"), ("32", "curved arrow"), ("68", "curved arrow")):
-            with self.subTest(kind):
-                self.assertEqual(self.left(f'<curve id="2" CurveType="{kind}" {points}/>'), {what: 1})
-        self.assertEqual(self.left(f"<curve {points}/><group><curve CurveType='8'/></group><fragment><curve CurveType='16'/></fragment>"), {"curve": 1, "curved arrows": 2})
-
     def test_an_arc_with_a_head_is_a_curved_arrow(self):
         arc = '<graphic id="1" GraphicType="Arc" AngularSize="90" BoundingBox="0 0 9 9" {}/>'
         self.assertEqual(self.left(arc.format("") + arc.format('ArrowType="HalfHead"')), {"arc": 1, "curved arrow": 1})
         # (in both forms: once)
-        for newer in ('<arrow id="2" AngularSize="90" Head3D="9 9 0" Tail3D="0 0 0"/>', '<arrow id="2" Head3D="9 9 0" Tail3D="0 0 0"/>', '<curve id="2" CurveType="8"/>'):
+        older = arc.format('ArrowType="FullHead" SupersededBy="2"')
+        self.assertEqual(self.left(older + '<arrow id="2" AngularSize="90" Head3D="9 9 0" Tail3D="0 0 0"/>'), {"curved arrow": 1})
+        # (its newer form gives its ends, or is a curve: the one or the other is handed over, once)
+        for newer, way in (('<arrow id="2" Head3D="9 9 0" Tail3D="0 0 0"/>', (0, 0, 0.81, -0.81)), ('<curve id="2" CurveType="16" CurvePoints="0 0 0 9 9 9 9 0"/>', (0.81, 0, 0, 0))):
             with self.subTest(newer):
-                self.assertEqual(self.left(arc.format('ArrowType="FullHead" SupersededBy="2"') + newer), {"curved arrow": 1})
+                d, notes = self.read('<fragment><n p="-50 -50"/><n p="50 50"/></fragment>' + older + newer, 'BondLength="20"')
+                self.assertEqual([(a["from"]["x"], a["from"]["y"], a["to"]["x"], a["to"]["y"]) for a in d["curvedArrows"]], [way])
+                self.assertEqual(notes, [])
 
     def test_a_picture_is_said_once_whatever_it_is_held_as(self):
         self.assertEqual(self.left('<embeddedobject BoundingBox="0 0 9 9" PNG="00" MacPICT="00"/>'), {"picture or other embedded object": 1})
@@ -1296,9 +1531,14 @@ class LeftOut(Reading):
     WORDS = '<t id="1" p="0 0" BoundingBox="0 0 9 9"><s>Xx</s></t>'
 
     def test_things_of_kinds_not_read_are_counted_in_words(self):
-        _, notes = self.read(self.WORDS + "<spectrum/><spectrum/><embeddedobject/><curve/><arrow Head3D='9 0 0'/><tlcplate><tlclane/></tlcplate><graphic GraphicType='Orbital' BoundingBox='0 0 1 1'/>")
-        self.assertEqual({n["what"]: n["count"] for n in notes}, {"spectra": 2, "picture or other embedded object": 1, "curve": 1, "arrow whose ends the file does not give": 1, "TLC plate": 1, "orbital": 1})
+        _, notes = self.read(self.WORDS + "<spectrum/><spectrum/><embeddedobject/><curve CurveType='128'/><arrow Head3D='9 0 0'/><tlcplate><tlclane/></tlcplate><graphic GraphicType='Orbital' BoundingBox='0 0 1 1'/>")
+        self.assertEqual({n["what"]: n["count"] for n in notes}, {"spectra": 2, "picture or other embedded object": 1, "filled, shaded or doubled curve": 1, "arrow whose ends the file does not give": 1, "TLC plate": 1, "orbital": 1})
         self.assertEqual({n["how"] for n in notes}, {"left-out"})
+
+    def test_behind_a_label_a_curve_is_left_out(self):
+        beside = '<curve CurvePoints="0 0 0 9 9 9 9 0"/><curve CurveType="16" CurvePoints="0 0 0 9 9 9 9 0"/>'
+        d, notes = self.read(f'<fragment><n id="2" p="100 100"/><n id="3" p="120 100" NodeType="Nickname"><t><s>Xy</s></t><fragment>{Structures.INNER}{beside}</fragment></n><b B="2" E="3"/></fragment>')
+        self.assertEqual((set(d) & {"inks", "curvedArrows"}, {n["what"]: (n["count"], n["how"]) for n in notes}), (set(), {"curve": (1, "left-out"), "curved arrow": (1, "left-out")}))
 
     def test_what_the_specification_does_not_list_is_passed_over_and_named(self):
         _, notes = self.read(self.WORDS + '<madeup><page/><n id="7" p="1 1"/></madeup><group Unheard="1"/>')
@@ -1334,7 +1574,7 @@ class LeftOut(Reading):
 
     def test_each_kind_of_thing_not_read_is_said_in_its_words(self):
         for name, row in tables.OBJECTS.items():
-            if row.said and name not in ("arrow", "curve"):
+            if row.said:
                 with self.subTest(name):
                     self.assertEqual(self.read(f"{self.WORDS}<{name}/>")[1], [{"what": tables.ONE[row.said], "count": 1, "how": "left-out"}])
 

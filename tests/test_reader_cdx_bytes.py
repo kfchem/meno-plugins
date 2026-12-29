@@ -358,6 +358,24 @@ def newer():
     )
 
 
+def curves():
+    """Curves of each kind that is put down, and of some that are not; and arcs with a head, whose ends are given and not.
+    Beside two atoms that make the middle of the page the drawing's."""
+    def curve(i, kind, at, *more):
+        return thing(0x8008, "curve", i, [(0x0A08, i16(kind), "CurveType", kind), (0x0A23, u16(len(at)) + coord(*(n for x, y in at for n in (y, x))), "CurvePoints", " ".join(f"{x} {y}" for x, y in at)), *more])
+
+    def arc(i, *more):
+        return thing(GRAPHIC, "graphic", i, [(0x0A00, i16(2), "GraphicType", "Arc"), (0x0A02, i16(2), "ArrowType", "FullHead"), (0x0204, coord(0, 0, 0, 30), "BoundingBox", "0 0 30 0"), *more])
+
+    arch, ends = [(0, 0), (0, -40), (60, -40.5), (60, 0)], ((0x0207, coord(0, 0, 30), "Head3D", "30 0 0"), (0x0208, coord(0, -30, 0), "Tail3D", "0 -30 0"))
+    return together(
+        thing(FRAGMENT, "fragment", 1, [], atom(2, -100, -100), atom(3, 100, 100)), curve(4, 0, arch, (0x0301, u16(4), "color", 4)), curve(5, 6, arch + [(60, 9), (30, 9.25), (0, 0)]),
+        curve(6, 1, arch), curve(7, 8, arch, (0x0301, u16(5), "color", 5)), curve(8, 64, arch), curve(9, 26, arch), curve(10, 12, arch + arch[2::-1]),
+        curve(11, 128, arch), curve(12, 9, arch), curve(13, 0, arch[:3]), curve(14, 0, arch, (0x0A37, i16(2), "FillType", 2), (0x0A35, i16(0), "ArrowHeadHead", 0)), curve(15, 72, arch),
+        arc(16, *ends, (0x0A21, i16(900), "AngularSize", 90)), arc(17),
+    )
+
+
 def far_out():
     """A chain of bonds 2 points long, and a structure, a line and words 30000 points from it, one way or another."""
     chain = thing(FRAGMENT, "fragment", 1, [], *(atom(n, 2 * n, 0) for n in (2, 3, 4, 5)), *(link(n + 10, n, n + 1) for n in (2, 3, 4)))
@@ -382,7 +400,11 @@ def sides():
     )
 
 
-DRAWINGS = {"words to each side": sides, "newer arrows": newer, "far out": far_out, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
+DRAWINGS = {"words to each side": sides, "newer arrows": newer, "curves": curves, "far out": far_out, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
+
+
+def to_xml(text):
+    return decode.decode("points", text)
 
 
 def raw(data, kind="cdx"):
@@ -497,7 +519,27 @@ class BothForms(Bytes):
         self.assertEqual([(a.get("kind"), a.get("dash")) for a in d["arrows"]], [("equilibrium", None), (None, None), ("dipole", True), (None, None)])
         self.assertEqual({n["what"]: (n["count"], n.get("on")) for n in notes}, {
             "arrow whose kind is not told": (1, {"arrows": [2]}), "arrow that may be crossed out": (1, {"arrows": [4]}),
-            "curved arrows": (3, None), "arrow whose ends the file does not give": (1, None), "curve": (1, None), "picture or other embedded object": (1, None),
+            "curved arrow": (1, None), "line or shape with no place": (1, None), "curve whose points do not make whole pieces": (1, None),
+            "curved arrow that is closed, filled, shaded or doubled": (1, None),
+            "arrow whose ends the file does not give": (1, None), "picture or other embedded object": (1, None),
+        })
+
+    def test_the_curves_as_worked_out_by_hand(self):
+        d, notes = self.taken(file(curves()[0], document=TABLES))
+        # (a point is 0.09, and halfway along the arch 30 across and 30.1875 up; on the one of two pieces, their knot)
+        a, b, top = {"x": 0, "y": 0}, {"x": 5.4, "y": 0}, {"x": 2.7, "y": 2.716875}
+        self.assertEqual([{k: v for k, v in c.items() if k != "id"} for c in d["curvedArrows"]], [
+            {"from": {"x": 0, "y": 2.7}, "to": {"x": 2.7, "y": 0}, "through": {"x": 1.909188, "y": 1.909188}},
+            {"from": a, "to": b, "through": top, "color": "#0000ff"}, {"from": b, "to": a, "through": top, "half": True},
+            {"from": a, "to": b, "through": top, "heads": [True, True], "dash": True}, {"from": a, "to": a, "through": b},
+        ])
+        self.assertEqual([(k.get("width"), k.get("color"), k["strokes"][0]["points"][:3], k["strokes"][0]["points"][-3:]) for k in d["inks"]], [
+            (None, "#ff0000", [0, 0, 0.5], [5.4, 0, 0.5]), (1, None, [0, 0, 0.5], [0, 0, 0.5]), (None, None, [0, 0, 0.5], [0, 0, 0.5]), (None, None, [0, 0, 0.5], [5.4, 0, 0.5]),
+        ])
+        self.assertEqual({n["what"]: (n["count"], n["how"], n.get("on")) for n in notes}, {
+            "curves": (2, "nearly", {"inks": [1, 3]}), "dashed curve": (1, "nearly", {"inks": [2]}), "curve that may have a head or a fill": (1, "nearly", {"inks": [4]}),
+            "bold curved arrow": (1, "nearly", None), "filled, shaded or doubled curve": (1, "left-out", None), "curved arrow that is closed, filled, shaded or doubled": (1, "left-out", None),
+            "curve whose points do not make whole pieces": (1, "left-out", None), "curved arrow with a whole head and a half one": (1, "left-out", None), "curved arrow": (1, "left-out", None),
         })
 
     def test_the_alternatives_as_worked_out_by_hand(self):
@@ -864,6 +906,21 @@ class Values(Bytes):
         # (top, left, bottom, right)
         self.assertEqual(self.props(prop(0x0204, coord(1, 2, 3, 4))), {"BoundingBox": [2, 1, 4, 3]})
         self.assertEqual(self.props(prop(0x0205, struct.pack("<i", -90 * 65536))), {"RotationAngle": -90})
+
+    def test_the_points_of_a_curve(self):
+        def held(data):
+            read = self.model(obj(0x8008, 1, prop(0x0A23, data)))
+            return read.document.children[0].children[0].get("CurvePoints"), read.damaged
+
+        # (a count of two bytes, then of each place how far down it is, and how far along)
+        self.assertEqual(held(bytes.fromhex("0200 00004800 00009000 00800000 000000ff".replace(" ", ""))), ([[144, 72], [-256, 0.5]], 0))
+        self.assertEqual(held(u16(0)), ([], 0))
+        for bad in (b"", b"\x01", u16(2) + coord(1, 2), u16(1) + coord(1, 2, 3), u16(1) + coord(1, 2)[:-1], u16(0xFFFF)):
+            self.assertEqual(held(bad), (None, 1), bad)
+        self.assertEqual([to_xml(text) for text in ("72 144 0.5 -256", "", " 1  2 ")], [[[72, 144], [0.5, -256]], [], [[1, 2]]])
+        for bad in ("1", "1 2 3", "1 a", "1 nan"):
+            with self.assertRaises(ValueError):
+                to_xml(bad)
 
     def test_the_drawing_runs_up_where_the_page_runs_down(self):
         d, _ = self.page(obj(FRAGMENT, 1, obj(NODE, 2, place(100, 100)), obj(NODE, 3, place(100, 120)), obj(BOND, 4, ends(2, 3))))

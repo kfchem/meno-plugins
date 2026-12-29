@@ -39,6 +39,14 @@ def numbers(count):
     return read
 
 
+def points(text):
+    """Places one after another, each its x and its y."""
+    held = [number(p) for p in text.split()]
+    if len(held) % 2:
+        raise ValueError("a number without its other")
+    return [list(p) for p in zip(held[::2], held[1::2])]
+
+
 def object_id(text):
     v = integer(text)
     if v < 0:
@@ -143,6 +151,7 @@ DECODERS = {
     "point": numbers(2),
     "point3": numbers(3),
     "rectangle": numbers(4),
+    "points": points,
     "yes-no": yes_no,
     "elements": elements,
     "orders": orders,
@@ -197,6 +206,14 @@ def counted(data):
     if len(data) < 2:
         raise ValueError("no count")
     return int.from_bytes(data[:2], "little", signed=True), data[2:]
+
+
+def counted_points(data):
+    count, rest = counted(data)
+    # (a count of these is never below 0; each is held as a point is, down the page first)
+    if len(rest) != 8 * (count & 0xFFFF):
+        raise ValueError("not as many points as it says")
+    return [[x / 65536, y / 65536] for y, x in struct.iter_unpack("<2i", rest)]
 
 
 def counted_ids(data):
@@ -292,11 +309,13 @@ BYTES = {
     "integer-text": lambda data: str(signed(data)),
     "unsigned-text": lambda data: str(unsigned(data)),
     "twentieths": lambda data: signed(data) / 20,
+    "tenths": lambda data: signed(data) / 10,
     "coordinate": lambda data: coordinates(0)(data)[0],
     # (down the page first, then along it; from the last of three to the first; top, left, bottom, right)
     "point": coordinates(1, 0),
     "point3": coordinates(2, 1, 0),
     "rectangle": coordinates(1, 0, 3, 2),
+    "points": counted_points,
     # (one whose presence is all it says has no bytes, whatever it holds)
     "present": lambda _: True,
     "yes-no": lambda data: signed(data) != 0,

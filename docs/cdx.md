@@ -2,7 +2,8 @@
 
 The CDX plugin gives Meno the drawing in a CDX file, or in a CDXML file, the
 same format written in XML. Both forms of a drawing give the same: its
-structures, words, arrows, shapes and pictures, where the file puts them.
+structures, words, arrows, curves, shapes and pictures, where the file puts
+them.
 Opened, dropped or pasted as a file, the drawing is put down in the workspace's
 own style, its usual bond as long as the workspace's, and Clean-up is not run.
 It writes no such file.
@@ -48,6 +49,7 @@ Of a CDX file:
 | An atom | its element, charge, isotope, radical and the number of hydrogens the file states for it; a list of elements as a list |
 | An atom's group of enhanced stereo | the same group: absolute, or one of the numbered *or* and *and* groups (none given is the first). A letter for the configuration is neither read nor shown |
 | An atom with a label | the label's words, which win over the atom's properties. A charge, isotope or radical that the words do not show is said |
+| A point with no label that is no atom of an element | a question mark, or `*` where it stands for several atoms or is where an alternative is joined to the rest. A charge, isotope or radical the file gives it is said |
 | The structure behind a label (*Labels that stand for a structure*, below) | the label, with that structure behind it |
 | An atom that stands for a named group of alternatives (*Groups of alternatives*, below) | Meno's R atom where the name is the letter R and a number from 1 to 999; else its label |
 | A named group of alternatives (R1 is one of these) | its name in words, and its structures, each where the file has it |
@@ -56,6 +58,8 @@ Of a CDX file:
 | Words | set to the left: beginning where the file begins them, at the left end of their first line's baseline. Set another way, or turned: at the middle of their box. With bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
 | A line; a line with a head | a line; an arrow of its kind, from the line's start to its end, or as the head and tail say that the file gives besides |
 | An arrow of the newer kind, an object of its own | a plain arrow from its tail to its head, dashed or heavy as its line is, or a dipole's; what else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells |
+| A curve with no head (*Curves*, below) | a stroke of a pen, Meno's handwriting, along it |
+| A curve with a head; an arc with one, where the file gives both its ends | a curved arrow, given to Meno as a line with its heads: Meno ties its ends to the atoms and bonds under them, or leaves it out and says so |
 | Rectangles, circles, pairs of brackets | the same shapes |
 | Pairs of atoms a reaction step says are one | one atom-map number for each such atom, the same from step to step |
 | A group in brackets | its brackets, a pair or two single ones that make one, round the atoms the group holds |
@@ -66,7 +70,7 @@ Of a CDX file:
 **Said as read nearly:** ionic and three-centre bonds and orders Meno does not
 have (single bonds), wedges and wavy lines on aromatic bonds (plain bonds),
 hollow and wavy wedges, dotted lines, half and hollow arrow heads, arrows of the
-newer kind (plain arrows), curly brackets, groups in brackets that are there a number of times, polymer units and
+newer kind (plain arrows), curves with no head (handwriting), bold curved arrows (of the usual width), curly brackets, groups in brackets that are there a number of times, polymer units and
 mixtures (plain brackets: the count, the label and the use are not kept),
 turned, underlined and outlined words, words of several sizes, words set above,
 below, automatically or as is best (set to the left), words and plus signs whose
@@ -75,8 +79,9 @@ alternatives (separate structures), and in a CDX file
 words that hold a letter beyond the basic Latin ones in a character set the
 specification gives no number for.
 
-**Said as left out:** curves, arcs, curved arrows (a curve or an arc with a head,
-and an arrow of the newer kind that is an arc: nothing of one is drawn), orbitals,
+**Said as left out:** curves that are filled, shaded or doubled, or whose points
+do not make whole pieces, arcs, curved arrows that are an arc whose ends the file
+does not give or an arrow of the newer kind, curves behind a label, orbitals,
 ovals that are no circles, symbols that are no letter, single brackets of no group, arrows whose ends
 the file does not give, pictures that are not PNG or JPEG, spectra, tables,
 TLC plates, groups in brackets whose brackets are not drawn, the alternatives that
@@ -100,7 +105,9 @@ symbol, or on a query atom, is passed over without a word: the label writes its
 own, and nothing of the drawing is lacking.
 
 A file of more than 20000 atoms, 40000 bonds or 10000 of another kind of thing is
-refused: a drawing in Meno holds no more.
+refused: a drawing in Meno holds no more. A curve that would take the drawing's
+handwriting past 200000 points, or needs more than 100000 itself, is left out
+and said.
 
 A structure with an atom that has no place is left out whole: without that atom
 it would be another compound.
@@ -171,6 +178,48 @@ size by a second point, and not how a letter's size follows from it, so that siz
 is not kept. A plus or a minus that is an atom's charge, but that the file does
 not mark as one, is put down as a letter beside the atom's own charge.
 
+## Curves
+
+A curve's points are read as a chain of cubic pieces, each given by four of them:
+where it begins, two that say which way it leaves and comes in, and where it ends,
+which is where the next one begins. So a curve of n pieces has 3n + 1 points. One
+with any other number is left out and said, not drawn some other way.
+
+| The curve | What becomes of it |
+| --- | --- |
+| has no head | a stroke of a pen along it, in its colour, and said as nearly: Meno has no curve, and a stroke's ends are tapered |
+| is bold | the same, in the pen's second width; any other is as wide as the drawing's bonds |
+| is dashed | the same, unbroken, and said as a dashed curve |
+| is closed | the same, back to its first point |
+| is filled, shaded or doubled | left out, and said: a stroke would be another thing |
+| has no head by its type, but a value in one of the newer properties of a head or a fill | a stroke, and said as a curve that may have a head or a fill |
+| has a head at its end, at its start or at both, whole or half | a curved arrow, from its tail to its head |
+| has a head and is closed, filled, shaded or doubled; or has a whole and a half head at one end | left out, and said: the specification has these exclude each other |
+| has a whole head at one end and half a one at the other | left out, and said: a drawing has no such arrow |
+| has no points | left out, and said as having no place |
+| stands behind a label | left out, and said |
+
+A stroke's points are laid so that no part of the curve is further than 0.005
+units, a 360th of a usual bond, from the lines between them. A piece is followed in
+n even steps, n the root of 3/4 of its bend by that distance, rounded up: the bend
+is the larger of the two lengths |a - 2b + c| and |b - 2c + d| of its four points.
+So a straight piece has its two ends alone, and a wide one more points than a
+small one.
+
+A curved arrow is given to Meno as a look and no more (`curvedArrows`, in Meno's
+docs/PLUGINS.md, *Curved arrows*): its two ends, which of them have a head, whether
+that is half a head, dashes, its colour, and a point it passes about halfway. That
+is the middle of its middle piece, or, of an even number of pieces, where the two
+in the middle meet. The plugin names no atom and does not say what the arrow
+means: Meno ties it, by the rule a person's pointer ties one by. A file of curved
+arrows alone, with nothing to tie them to, is refused in words.
+
+An arc's own two points are its middle and one end, and which way round it goes from
+there is not told. So an arc with a head is a curved arrow only where the file gives
+its head and its tail besides, on it or on its newer form; halfway is then found
+from its angle, where that is given and is not half a turn. An arc that is wavy or
+of another kind of arrow is left out and said.
+
 ## Pictures
 
 An embedded object may hold one picture in several forms. A PNG or a JPEG is
@@ -200,6 +249,11 @@ What is left out takes no room on the page, but for a picture of no size.
 | What is not told | What the plugin does |
 | --- | --- |
 | Which end of a line its arrow head is at: the two points are called its start and its end, and no sentence says more | puts the head at the end. Where the file gives a head and a tail besides, those win |
+| Which of a curve's points lie on it, and of what degree its pieces are: only that it is a Bezier curve, with the places of its control points | reads them as a chain of cubic pieces, 3n + 1 points, and leaves out a curve of any other number, and says so. This is Meno's reading |
+| Which of the two numbers of a curve's point comes first in a CDX file: a point's page gives how far down first, and the example of a curve's points has the numbers in one order in both forms, and not to scale | takes how far down first, as of every other point |
+| Which of a curve's points its start and its end are | takes the first and the last |
+| How a closed curve goes back to its start | by a straight line, where its last point is not its first |
+| What the newer properties of a curve's head, tail and fill say: no page gives their values | goes by the curve's type; where that has no head, says that the curve may have a head or a fill |
 | What kind an arrow of the newer kind is, but for a dipole's: its heads, its shaft and its cross have properties, and no page gives their values | draws a plain arrow, and says so; one whose cross is given a value is said as an arrow that may be crossed out |
 | How values that go together are written (a bond of either of two orders, a crossed-out arrow of another kind) | takes names apart by spaces, or the number |
 | How wide an oval is: its two points are its middle and the end of its longer axis | draws a circle, which needs no more, and leaves out any other oval, and says so |

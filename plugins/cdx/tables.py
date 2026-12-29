@@ -61,7 +61,7 @@ OBJECTS = _rows(
 8005 b read
 8006 t read
 8007 graphic read
-8008 curve curves
+8008 curve read
 8009 embeddedobject pictures and other embedded objects
 800A altgroup read
 800B templategrid quiet
@@ -255,11 +255,11 @@ PROPERTIES = _rows(
 0A05 OrbitalType string quiet
 0A06 BracketType one:BracketType read
 0A07 SymbolType one:SymbolType read
-0A08 CurveType integer read
+0A08 CurveType some:CurveType read
 0A20 HeadSize string quiet
 0A21 AngularSize number read
 0A22 LipSize string quiet
-0A23 CurvePoints string quiet
+0A23 CurvePoints points read
 0A24 BracketUsage one:BracketUsage read
 0A25 PolymerRepeatPattern string quiet
 0A26 PolymerFlipType string quiet
@@ -277,11 +277,11 @@ PROPERTIES = _rows(
 0A32 ShadowSize string quiet
 0A33 ArrowShaftSpacing string quiet
 0A34 ArrowEquilibriumRatio string quiet
-0A35 ArrowHeadHead string quiet
-0A36 ArrowHeadTail string quiet
-0A37 FillType string quiet
+0A35 ArrowHeadHead string read
+0A36 ArrowHeadTail string read
+0A37 FillType string read
 0A38 CurveSpacing string quiet
-0A38 Closed string quiet
+0A38 Closed yes-no read
 0A3A Dipole yes-no read
 0A3B NoGo string read
 0A3C CornerRadius string quiet
@@ -409,6 +409,11 @@ SOME_OF = {
     },
     "RectangleType": {"Plain": 0, "RoundEdge": 1, "Shadow": 2, "Shaded": 4, "Filled": 8, "Dashed": 16, "Bold": 32},
     "OvalType": {"Plain": 0, "Circle": 1, "Shaded": 2, "Filled": 4, "Dashed": 8, "Bold": 16, "Shadowed": 32},
+    # (in XML these are given by their numbers)
+    "CurveType": {
+        "Plain": 0, "Closed": 1, "Dashed": 2, "Bold": 4, "HeadAtEnd": 8, "HeadAtStart": 16, "HalfHeadAtEnd": 32, "HalfHeadAtStart": 64,
+        "Filled": 128, "Shaded": 256, "Doubled": 512,
+    },
 }
 # (in the order of their bits, the lowest first)
 BOND_ORDER_BITS = "1 2 3 4 5 6 0.5 1.5 2.5 3.5 4.5 5.5 dative ionic hydrogen threecenter".split()
@@ -435,10 +440,11 @@ IN_BYTES = {
     **dict.fromkeys(("color", "LabelFont", "CaptionFont", "LabelFace", "CaptionFace", "NumHydrogens"), "unsigned"),
     **dict.fromkeys(("FreeSites", "SubstituentsUpTo", "SubstituentsExactly"), "unsigned-text"),
     **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "NoGo"), "integer-text"),
+    **dict.fromkeys(("ArrowHeadHead", "ArrowHeadTail", "FillType"), "integer-text"),
     **dict.fromkeys(("ImplicitHydrogens", "HDot", "HDash", "RxnChange"), "present"),
     "WordWrapWidth": "integer",
-    # (in tenths of a degree here and in degrees in XML: whether there is any is all that is asked)
-    "AngularSize": "integer",
+    # (in tenths of a degree here and in degrees in XML)
+    "AngularSize": "tenths",
     "BondLength": "coordinate",
     "RotationAngle": "coordinate",
     "Attachments": "counted-ids",
@@ -462,7 +468,6 @@ ONE = {
     "computed properties": "computed property",
     "constraints": "constraint",
     "cross-references": "cross-reference",
-    "curves": "curve",
     "enhanced stereo groups": "enhanced stereo group",
     "geometric features": "geometric feature",
     "hashed bonds behind labels": "hashed bond behind a label",
@@ -499,10 +504,12 @@ ONE = {
     # (one group has several)
     "separate structures": "separate structures",
     "atoms of no element": "atom of no element",
+    "charges on points with no element": "charge on a point with no element",
     "charges out of range": "charge out of range",
     "charges spread over several atoms": "charge spread over several atoms",
     "charges the labels do not show": "charge the label does not show",
     "hydrogen counts set on atoms": "hydrogen count set on an atom",
+    "isotopes on points with no element": "isotope on a point with no element",
     "isotopes out of range": "isotope out of range",
     "isotopes the labels do not show": "isotope the label does not show",
     "labels in several colours or weights": "label in several colours or weights",
@@ -510,6 +517,7 @@ ONE = {
     "letters of labels past the 200th": "letter of a label past the 200th",
     "pairs of mapped atoms": "pair of mapped atoms",
     "points with no label": "point with no label",
+    "radicals on points with no element": "radical on a point with no element",
     "radicals spread over several atoms": "radical spread over several atoms",
     "radicals the labels do not show": "radical the label does not show",
     "repeat counts of link atoms": "repeat count of a link atom",
@@ -548,12 +556,22 @@ ONE = {
     "arrows whose ends the file does not give": "arrow whose ends the file does not give",
     "arrows whose kind is not told": "arrow whose kind is not told",
     "atoms in brackets that are not in the drawing": "atom in brackets that is not in the drawing",
+    "bold curved arrows": "bold curved arrow",
     "bold lines": "bold line",
     "circles of no size": "circle of no size",
     "crossed-out arrows of another kind": "crossed-out arrow of another kind",
     "curly brackets": "pair of curly brackets",
     "curved arrows": "curved arrow",
+    "curved arrows that are closed, filled, shaded or doubled": "curved arrow that is closed, filled, shaded or doubled",
+    "curved arrows with a whole head and a half one": "curved arrow with a whole head and a half one",
+    "curved arrows with two heads at one end": "curved arrow with two heads at one end",
+    "curves": "curve",
+    "curves that may have a head or a fill": "curve that may have a head or a fill",
+    "curves that need more points than Meno's handwriting holds": "curve that needs more points than Meno's handwriting holds",
+    "curves whose points do not make whole pieces": "curve whose points do not make whole pieces",
     "daggers, plus and minus signs": "dagger, plus or minus sign",
+    "dashed curves": "dashed curve",
+    "filled, shaded or doubled curves": "filled, shaded or doubled curve",
     "graphics of no kind given": "graphic of no kind given",
     "groups in brackets, as a repeat unit": "group in brackets, as a repeat unit",
     "groups in brackets there a number of times": "group in brackets there a number of times",
@@ -595,7 +613,10 @@ ONE = {
     # what a thing is drawn as (`as`)
     "arrows with no cross": "an arrow with no cross",
     "bonds to a point": "a bond to a point",
+    "curved arrows of the usual width": "a curved arrow of the usual width",
     "dashed bonds": "a dashed bond",
+    "handwriting": "handwriting",
+    "handwriting with no dashes": "handwriting with no dashes",
     "labels in one": "a label in one",
     "Latin letters": "Latin letters",
     "letters of the usual size": "a letter of the usual size",
