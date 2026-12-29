@@ -1,0 +1,1501 @@
+{
+ "format": "meno-structure",
+ "form": 6,
+ "sizes": {
+  "bondPt": {
+   "is": "number",
+   "least": 0.1,
+   "most": 1000
+  },
+  "labelPt": {
+   "is": "number",
+   "least": 0.1,
+   "most": 1000
+  }
+ },
+ "limits": {
+  "letters": 16777216,
+  "deep": 16,
+  "atoms": 20000,
+  "bonds": 40000,
+  "labels": 3000,
+  "bondsAtAtom": 24,
+  "rings": 100,
+  "things": 10000,
+  "words": 200000,
+  "points": 200000,
+  "lines": 500000
+ },
+ "fields": {
+  "atoms": {
+   "is": "object",
+   "must": {
+    "id": {
+     "is": "id"
+    },
+    "x": {
+     "is": "number",
+     "least": -5000,
+     "most": 5000
+    },
+    "y": {
+     "is": "number",
+     "least": -5000,
+     "most": 5000
+    },
+    "el": {
+     "is": "text",
+     "most": 200
+    }
+   },
+   "may": {
+    "charge": {
+     "is": "integer",
+     "least": -15,
+     "most": 15
+    },
+    "isotope": {
+     "is": "integer",
+     "least": 1,
+     "most": 400
+    },
+    "radical": {
+     "is": "one-of",
+     "of": [
+      "doublet",
+      "singlet",
+      "triplet"
+     ]
+    },
+    "map": {
+     "is": "integer",
+     "least": 1,
+     "most": 9999
+    },
+    "rgroups": {
+     "is": "list",
+     "of": {
+      "is": "integer",
+      "least": 1,
+      "most": 999
+     },
+     "most": 64,
+     "least": 1,
+     "whole": true
+    },
+    "list": {
+     "is": "object",
+     "must": {
+      "not": {
+       "is": "boolean"
+      },
+      "symbols": {
+       "is": "list",
+       "of": {
+        "is": "text",
+        "most": 3
+       },
+       "most": 120,
+       "least": 1,
+       "whole": true
+      }
+     }
+    },
+    "hCount": {
+     "is": "integer",
+     "least": 0,
+     "most": 20
+    },
+    "invRet": {
+     "is": "one-of",
+     "of": [
+      "invert",
+      "retain"
+     ]
+    },
+    "exactChange": {
+     "is": "true"
+    },
+    "stereoGroup": {
+     "is": "object",
+     "must": {
+      "kind": {
+       "is": "one-of",
+       "of": [
+        "abs",
+        "and",
+        "or"
+       ]
+      }
+     },
+     "may": {
+      "n": {
+       "is": "integer",
+       "least": 1,
+       "most": 9999
+      }
+     }
+    },
+    "abbrev": {
+     "is": "object",
+     "must": {
+      "atoms": {
+       "is": "list",
+       "of": {
+        "is": "object",
+        "must": {
+         "el": {
+          "is": "text",
+          "most": 200
+         },
+         "x": {
+          "is": "number",
+          "least": -5000,
+          "most": 5000
+         },
+         "y": {
+          "is": "number",
+          "least": -5000,
+          "most": 5000
+         }
+        },
+        "may": {
+         "charge": {
+          "is": "integer",
+          "least": -15,
+          "most": 15
+         },
+         "isotope": {
+          "is": "integer",
+          "least": 1,
+          "most": 400
+         },
+         "radical": {
+          "is": "one-of",
+          "of": [
+           "doublet",
+           "singlet",
+           "triplet"
+          ]
+         },
+         "map": {
+          "is": "integer",
+          "least": 1,
+          "most": 9999
+         },
+         "rgroups": {
+          "is": "list",
+          "of": {
+           "is": "integer",
+           "least": 1,
+           "most": 999
+          },
+          "most": 64,
+          "least": 1,
+          "whole": true
+         },
+         "list": {
+          "is": "object",
+          "must": {
+           "not": {
+            "is": "boolean"
+           },
+           "symbols": {
+            "is": "list",
+            "of": {
+             "is": "text",
+             "most": 3
+            },
+            "most": 120,
+            "least": 1,
+            "whole": true
+           }
+          }
+         },
+         "hCount": {
+          "is": "integer",
+          "least": 0,
+          "most": 20
+         },
+         "invRet": {
+          "is": "one-of",
+          "of": [
+           "invert",
+           "retain"
+          ]
+         },
+         "exactChange": {
+          "is": "true"
+         },
+         "stereoGroup": {
+          "is": "object",
+          "must": {
+           "kind": {
+            "is": "one-of",
+            "of": [
+             "abs",
+             "and",
+             "or"
+            ]
+           }
+          },
+          "may": {
+           "n": {
+            "is": "integer",
+            "least": 1,
+            "most": 9999
+           }
+          }
+         }
+        }
+       },
+       "most": 500,
+       "least": 1,
+       "whole": true
+      },
+      "bonds": {
+       "is": "list",
+       "of": {
+        "is": "object",
+        "must": {
+         "a1": {
+          "is": "place"
+         },
+         "a2": {
+          "is": "place"
+         },
+         "order": {
+          "is": "one-of",
+          "of": [
+           1,
+           2,
+           3
+          ]
+         }
+        },
+        "may": {
+         "query": {
+          "is": "one-of",
+          "of": [
+           "single-or-double",
+           "single-or-aromatic",
+           "double-or-aromatic",
+           "any"
+          ]
+         },
+         "hydrogen": {
+          "is": "true"
+         },
+         "coordination": {
+          "is": "true"
+         },
+         "quadruple": {
+          "is": "true"
+         },
+         "stereoGroup": {
+          "is": "object",
+          "must": {
+           "kind": {
+            "is": "one-of",
+            "of": [
+             "abs",
+             "and",
+             "or"
+            ]
+           }
+          },
+          "may": {
+           "n": {
+            "is": "integer",
+            "least": 1,
+            "most": 9999
+           }
+          }
+         },
+         "stereo": {
+          "is": "one-of",
+          "of": [
+           "up",
+           "down",
+           "wavy",
+           "either",
+           "none"
+          ]
+         },
+         "narrow": {
+          "is": "place"
+         },
+         "display": {
+          "is": "one-of",
+          "of": [
+           "bold",
+           "wedge",
+           "dashed"
+          ]
+         }
+        }
+       },
+       "most": 1000,
+       "whole": true
+      },
+      "attach": {
+       "is": "list",
+       "of": {
+        "is": "place"
+       },
+       "most": 24,
+       "least": 1,
+       "whole": true
+      }
+     },
+     "may": {
+      "toward": {
+       "is": "object",
+       "must": {
+        "x": {
+         "is": "number",
+         "least": -5000,
+         "most": 5000
+        },
+        "y": {
+         "is": "number",
+         "least": -5000,
+         "most": 5000
+        }
+       }
+      }
+     }
+    },
+    "labelSide": {
+     "is": "one-of",
+     "of": [
+      "left",
+      "right",
+      "above",
+      "below"
+     ]
+    },
+    "color": {
+     "is": "colour"
+    },
+    "weight": {
+     "is": "one-of",
+     "of": [
+      "bold"
+     ]
+    },
+    "chargeAt": {
+     "is": "object",
+     "must": {
+      "x": {
+       "is": "number",
+       "least": -35,
+       "most": 35
+      },
+      "y": {
+       "is": "number",
+       "least": -35,
+       "most": 35
+      }
+     }
+    },
+    "stereoAt": {
+     "is": "object",
+     "must": {
+      "x": {
+       "is": "number",
+       "least": -35,
+       "most": 35
+      },
+      "y": {
+       "is": "number",
+       "least": -35,
+       "most": 35
+      }
+     }
+    }
+   }
+  },
+  "bonds": {
+   "is": "object",
+   "must": {
+    "id": {
+     "is": "id"
+    },
+    "a": {
+     "is": "atom"
+    },
+    "b": {
+     "is": "atom"
+    },
+    "order": {
+     "is": "one-of",
+     "of": [
+      1,
+      2,
+      3
+     ]
+    }
+   },
+   "may": {
+    "query": {
+     "is": "one-of",
+     "of": [
+      "single-or-double",
+      "single-or-aromatic",
+      "double-or-aromatic",
+      "any"
+     ]
+    },
+    "hydrogen": {
+     "is": "true"
+    },
+    "coordination": {
+     "is": "true"
+    },
+    "quadruple": {
+     "is": "true"
+    },
+    "stereoGroup": {
+     "is": "object",
+     "must": {
+      "kind": {
+       "is": "one-of",
+       "of": [
+        "abs",
+        "and",
+        "or"
+       ]
+      }
+     },
+     "may": {
+      "n": {
+       "is": "integer",
+       "least": 1,
+       "most": 9999
+      }
+     }
+    },
+    "stereo": {
+     "is": "one-of",
+     "of": [
+      "up",
+      "down",
+      "wavy",
+      "either",
+      "none"
+     ]
+    },
+    "narrow": {
+     "is": "atom"
+    },
+    "display": {
+     "is": "one-of",
+     "of": [
+      "plain",
+      "bold",
+      "hashed",
+      "dashed",
+      "wedge"
+     ]
+    },
+    "doubleMode": {
+     "is": "one-of",
+     "of": [
+      "auto",
+      "center",
+      "left",
+      "right"
+     ]
+    },
+    "dative": {
+     "is": "true"
+    },
+    "endpoints": {
+     "is": "list",
+     "of": {
+      "is": "atom"
+     },
+     "most": 24,
+     "least": 2,
+     "whole": true
+    },
+    "attach": {
+     "is": "one-of",
+     "of": [
+      "all",
+      "any"
+     ]
+    },
+    "behind": {
+     "is": "list",
+     "of": {
+      "is": "bond"
+     },
+     "most": 100
+    },
+    "color": {
+     "is": "colour"
+    }
+   }
+  },
+  "captions": {
+   "is": "object",
+   "must": {
+    "id": {
+     "is": "id"
+    },
+    "x": {
+     "is": "number",
+     "least": -5000,
+     "most": 5000
+    },
+    "y": {
+     "is": "number",
+     "least": -5000,
+     "most": 5000
+    },
+    "text": {
+     "is": "text",
+     "most": 200000,
+     "lines": true
+    }
+   },
+   "may": {
+    "width": {
+     "is": "number",
+     "least": 0.001,
+     "most": 10000
+    },
+    "align": {
+     "is": "one-of",
+     "of": [
+      "left",
+      "right",
+      "justify"
+     ]
+    },
+    "size": {
+     "is": "number",
+     "least": 0.4,
+     "most": 2880
+    },
+    "font": {
+     "is": "typeface"
+    },
+    "lines": {
+     "is": "number",
+     "least": 0.5,
+     "most": 4
+    },
+    "marks": {
+     "is": "list",
+     "of": {
+      "is": "object",
+      "must": {
+       "from": {
+        "is": "integer",
+        "least": 0,
+        "most": 200000
+       },
+       "to": {
+        "is": "integer",
+        "least": 1,
+        "most": 200000
+       }
+      },
+      "may": {
+       "bold": {
+        "is": "true"
+       },
+       "italic": {
+        "is": "true"
+       },
+       "color": {
+        "is": "colour"
+       },
+       "script": {
+        "is": "one-of",
+        "of": [
+         "sup",
+         "sub"
+        ]
+       },
+       "font": {
+        "is": "typeface"
+       }
+      }
+     },
+     "most": 20000
+    },
+    "grid": {
+     "is": "object",
+     "must": {},
+     "may": {
+      "widths": {
+       "is": "list",
+       "of": {
+        "is": "either",
+        "of": [
+         {
+          "is": "number",
+          "least": 0.001,
+          "most": 10000
+         },
+         {
+          "is": "null"
+         }
+        ]
+       },
+       "most": 1000,
+       "whole": true
+      },
+      "aligns": {
+       "is": "list",
+       "of": {
+        "is": "one-of",
+        "of": [
+         "left",
+         "center",
+         "right"
+        ]
+       },
+       "most": 1000,
+       "whole": true
+      },
+      "head": {
+       "is": "integer",
+       "least": 0,
+       "most": 1000
+      },
+      "lines": {
+       "is": "one-of",
+       "of": [
+        "three",
+        "all",
+        "none"
+       ]
+      }
+     }
+    }
+   }
+  },
+  "arrows": {
+   "is": "object",
+   "must": {
+    "id": {
+     "is": "id"
+    },
+    "x": {
+     "is": "number",
+     "least": -5000,
+     "most": 5000
+    },
+    "y": {
+     "is": "number",
+     "least": -5000,
+     "most": 5000
+    },
+    "angle": {
+     "is": "number",
+     "least": -6.3,
+     "most": 6.3
+    },
+    "length": {
+     "is": "number",
+     "least": 0.001,
+     "most": 10000
+    }
+   },
+   "may": {
+    "kind": {
+     "is": "one-of",
+     "of": [
+      "equilibrium",
+      "retrosynthetic",
+      "noReaction",
+      "dipole"
+     ]
+    },
+    "heads": {
+     "is": "one-of",
+     "of": [
+      2
+     ]
+    },
+    "full": {
+     "is": "true"
+    },
+    "longer": {
+     "is": "one-of",
+     "of": [
+      "forward",
+      "backward"
+     ]
+    },
+    "dash": {
+     "is": "true"
+    },
+    "weight": {
+     "is": "one-of",
+     "of": [
+      "thin",
+      "thick"
+     ]
+    },
+    "corners": {
+     "is": "list",
+     "of": {
+      "is": "object",
+      "must": {
+       "along": {
+        "is": "number",
+        "least": -100,
+        "most": 100
+       },
+       "across": {
+        "is": "number",
+        "least": -5000,
+        "most": 5000
+       }
+      }
+     },
+     "most": 64,
+     "whole": true
+    },
+    "branches": {
+     "is": "list",
+     "of": {
+      "is": "object",
+      "must": {
+       "leaves": {
+        "is": "number",
+        "least": 0,
+        "most": 1
+       },
+       "to": {
+        "is": "object",
+        "must": {
+         "along": {
+          "is": "number",
+          "least": -100,
+          "most": 100
+         },
+         "across": {
+          "is": "number",
+          "least": -5000,
+          "most": 5000
+         }
+        }
+       }
+      },
+      "may": {
+       "corners": {
+        "is": "list",
+        "of": {
+         "is": "object",
+         "must": {
+          "along": {
+           "is": "number",
+           "least": -100,
+           "most": 100
+          },
+          "across": {
+           "is": "number",
+           "least": -5000,
+           "most": 5000
+          }
+         }
+        },
+        "most": 64,
+        "whole": true
+       }
+      }
+     },
+     "most": 32
+    },
+    "color": {
+     "is": "colour"
+    }
+   }
+  },
+  "pluses": {
+   "is": "object",
+   "must": {
+    "id": {
+     "is": "id"
+    },
+    "x": {
+     "is": "number",
+     "least": -5000,
+     "most": 5000
+    },
+    "y": {
+     "is": "number",
+     "least": -5000,
+     "most": 5000
+    }
+   }
+  },
+  "shapes": {
+   "is": "by",
+   "by": "kind",
+   "of": {
+    "rect": {
+     "is": "object",
+     "must": {
+      "id": {
+       "is": "id"
+      },
+      "x0": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "y0": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "x1": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "y1": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "kind": {
+       "is": "one-of",
+       "of": [
+        "rect"
+       ]
+      }
+     },
+     "may": {
+      "width": {
+       "is": "number",
+       "least": 0.05,
+       "most": 72
+      },
+      "dash": {
+       "is": "true"
+      },
+      "stroke": {
+       "is": "either",
+       "of": [
+        {
+         "is": "colour"
+        },
+        {
+         "is": "one-of",
+         "of": [
+          "none"
+         ]
+        }
+       ]
+      },
+      "radius": {
+       "is": "number",
+       "least": 0,
+       "most": 10000
+      },
+      "fill": {
+       "is": "colour"
+      }
+     }
+    },
+    "ellipse": {
+     "is": "object",
+     "must": {
+      "id": {
+       "is": "id"
+      },
+      "x0": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "y0": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "x1": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "y1": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "kind": {
+       "is": "one-of",
+       "of": [
+        "ellipse"
+       ]
+      }
+     },
+     "may": {
+      "width": {
+       "is": "number",
+       "least": 0.05,
+       "most": 72
+      },
+      "dash": {
+       "is": "true"
+      },
+      "stroke": {
+       "is": "either",
+       "of": [
+        {
+         "is": "colour"
+        },
+        {
+         "is": "one-of",
+         "of": [
+          "none"
+         ]
+        }
+       ]
+      },
+      "fill": {
+       "is": "colour"
+      }
+     }
+    },
+    "line": {
+     "is": "object",
+     "must": {
+      "id": {
+       "is": "id"
+      },
+      "x0": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "y0": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "x1": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "y1": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "kind": {
+       "is": "one-of",
+       "of": [
+        "line"
+       ]
+      }
+     },
+     "may": {
+      "width": {
+       "is": "number",
+       "least": 0.05,
+       "most": 72
+      },
+      "dash": {
+       "is": "true"
+      },
+      "stroke": {
+       "is": "either",
+       "of": [
+        {
+         "is": "colour"
+        },
+        {
+         "is": "one-of",
+         "of": [
+          "none"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    "brackets": {
+     "is": "object",
+     "must": {
+      "id": {
+       "is": "id"
+      },
+      "x0": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "y0": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "x1": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "y1": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "kind": {
+       "is": "one-of",
+       "of": [
+        "brackets"
+       ]
+      }
+     },
+     "may": {
+      "width": {
+       "is": "number",
+       "least": 0.05,
+       "most": 72
+      },
+      "dash": {
+       "is": "true"
+      },
+      "stroke": {
+       "is": "either",
+       "of": [
+        {
+         "is": "colour"
+        },
+        {
+         "is": "one-of",
+         "of": [
+          "none"
+         ]
+        }
+       ]
+      },
+      "round": {
+       "is": "true"
+      },
+      "word": {
+       "is": "text",
+       "most": 200
+      },
+      "around": {
+       "is": "list",
+       "of": {
+        "is": "atom"
+       },
+       "most": 20000,
+       "least": 1,
+       "whole": true
+      }
+     }
+    }
+   }
+  },
+  "inks": {
+   "is": "object",
+   "must": {
+    "id": {
+     "is": "id"
+    },
+    "pen": {
+     "is": "one-of",
+     "of": [
+      "pen",
+      "marker"
+     ]
+    },
+    "strokes": {
+     "is": "list",
+     "of": {
+      "is": "object",
+      "must": {
+       "points": {
+        "is": "list",
+        "of": {
+         "is": "number",
+         "least": -5000,
+         "most": 5000
+        },
+        "most": 300000,
+        "least": 3,
+        "whole": true
+       }
+      },
+      "may": {
+       "pressure": {
+        "is": "true"
+       }
+      }
+     },
+     "most": 10000,
+     "least": 1
+    }
+   },
+   "may": {
+    "width": {
+     "is": "one-of",
+     "of": [
+      0,
+      1,
+      2
+     ]
+    },
+    "color": {
+     "is": "colour"
+    }
+   }
+  },
+  "relations": {
+   "is": "by",
+   "by": "kind",
+   "of": {
+    "electrons": {
+     "is": "object",
+     "must": {
+      "id": {
+       "is": "id"
+      },
+      "kind": {
+       "is": "one-of",
+       "of": [
+        "electrons"
+       ]
+      },
+      "ends": {
+       "is": "list",
+       "of": {
+        "is": "either",
+        "of": [
+         {
+          "is": "object",
+          "must": {
+           "atom": {
+            "is": "atom"
+           }
+          },
+          "may": {
+           "h": {
+            "is": "true"
+           }
+          }
+         },
+         {
+          "is": "object",
+          "must": {
+           "bond": {
+            "is": "bond"
+           }
+          }
+         },
+         {
+          "is": "object",
+          "must": {
+           "gap": {
+            "is": "list",
+            "of": {
+             "is": "atom"
+            },
+            "most": 2,
+            "least": 2,
+            "whole": true
+           }
+          }
+         }
+        ]
+       },
+       "most": 2,
+       "least": 2,
+       "whole": true
+      }
+     },
+     "may": {
+      "shape": {
+       "is": "object",
+       "must": {},
+       "may": {
+        "half": {
+         "is": "true"
+        },
+        "bend": {
+         "is": "object",
+         "must": {
+          "along": {
+           "is": "number",
+           "least": -9.9,
+           "most": 9.9
+          },
+          "out": {
+           "is": "number",
+           "least": -9.9,
+           "most": 9.9
+          }
+         }
+        },
+        "noPair": {
+         "is": "true"
+        },
+        "fromPair": {
+         "is": "true"
+        }
+       }
+      },
+      "color": {
+       "is": "colour"
+      }
+     }
+    },
+    "link": {
+     "is": "object",
+     "must": {
+      "id": {
+       "is": "id"
+      },
+      "kind": {
+       "is": "one-of",
+       "of": [
+        "link"
+       ]
+      },
+      "ends": {
+       "is": "list",
+       "of": {
+        "is": "either",
+        "of": [
+         {
+          "is": "object",
+          "must": {
+           "atom": {
+            "is": "atom"
+           }
+          },
+          "may": {
+           "h": {
+            "is": "true"
+           }
+          }
+         },
+         {
+          "is": "object",
+          "must": {
+           "bond": {
+            "is": "bond"
+           }
+          }
+         },
+         {
+          "is": "object",
+          "must": {
+           "gap": {
+            "is": "list",
+            "of": {
+             "is": "atom"
+            },
+            "most": 2,
+            "least": 2,
+            "whole": true
+           }
+          }
+         }
+        ]
+       },
+       "most": 2,
+       "least": 2,
+       "whole": true
+      }
+     },
+     "may": {
+      "shape": {
+       "is": "object",
+       "must": {},
+       "may": {
+        "heads": {
+         "is": "list",
+         "of": {
+          "is": "boolean"
+         },
+         "most": 2,
+         "least": 2,
+         "whole": true
+        },
+        "head": {
+         "is": "one-of",
+         "of": [
+          "open",
+          "filled"
+         ]
+        },
+        "dash": {
+         "is": "true"
+        },
+        "side": {
+         "is": "one-of",
+         "of": [
+          1,
+          -1
+         ]
+        }
+       }
+      },
+      "color": {
+       "is": "colour"
+      }
+     }
+    },
+    "orbital": {
+     "is": "object",
+     "must": {
+      "id": {
+       "is": "id"
+      },
+      "kind": {
+       "is": "one-of",
+       "of": [
+        "orbital"
+       ]
+      },
+      "ends": {
+       "is": "list",
+       "of": {
+        "is": "either",
+        "of": [
+         {
+          "is": "object",
+          "must": {
+           "atom": {
+            "is": "atom"
+           }
+          },
+          "may": {
+           "h": {
+            "is": "true"
+           }
+          }
+         },
+         {
+          "is": "object",
+          "must": {
+           "bond": {
+            "is": "bond"
+           }
+          }
+         },
+         {
+          "is": "object",
+          "must": {
+           "gap": {
+            "is": "list",
+            "of": {
+             "is": "atom"
+            },
+            "most": 2,
+            "least": 2,
+            "whole": true
+           }
+          }
+         }
+        ]
+       },
+       "most": 1,
+       "least": 0,
+       "whole": true
+      }
+     },
+     "may": {
+      "shape": {
+       "is": "object",
+       "must": {
+        "form": {
+         "is": "one-of",
+         "of": [
+          "s",
+          "p",
+          "sp",
+          "sp2",
+          "sp3",
+          "sigma",
+          "pi"
+         ]
+        }
+       },
+       "may": {
+        "way": {
+         "is": "number",
+         "least": -360,
+         "most": 360
+        },
+        "size": {
+         "is": "number",
+         "least": 0.3,
+         "most": 2.5
+        },
+        "swapped": {
+         "is": "true"
+        },
+        "other": {
+         "is": "colour"
+        }
+       }
+      },
+      "color": {
+       "is": "colour"
+      },
+      "at": {
+       "is": "object",
+       "must": {
+        "x": {
+         "is": "number",
+         "least": -5000,
+         "most": 5000
+        },
+        "y": {
+         "is": "number",
+         "least": -5000,
+         "most": 5000
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "aromaticRings": {
+   "is": "rings",
+   "of": {
+    "is": "true"
+   }
+  },
+  "ringFills": {
+   "is": "rings",
+   "of": {
+    "is": "colour"
+   }
+  }
+ },
+ "rules": [
+  "An id is a whole number from 1 to 1000000000, no other of its list's; an atom and a bond may have the same.",
+  "A usual bond is 1.8 units long; x runs to the right and y up.",
+  "No bond joins an atom to itself, and no two bonds join the same two atoms: else the whole is refused.",
+  "A wedge (stereo up or down, or display wedge) says the atom it is narrow at, one of its bond's two (narrow): else it is dropped.",
+  "Stereo up, down and wavy are a single bond's, either and doubleMode a double bond's, quadruple a bond's of order 3.",
+  "endpoints and attach are given together.",
+  "list is given with the element L, rgroups with R#.",
+  "A caption's marks lie inside its text, in order, none over another.",
+  "A table (grid) has at most 10000 cells, its columns times its rows.",
+  "A box's x0 is less than its x1, and its y0 than its y1; a line's two ends are apart.",
+  "A stroke's points are three numbers each: x, y and the pressure, from 0 to 1.",
+  "Only an arrow of no kind with one head has branches.",
+  "An orbital on an atom is of an atom's form, on a bond of a bond's; on neither, it has a place (at).",
+  "A ring's atoms are joined in it: each to two others of it at least."
+ ]
+}
