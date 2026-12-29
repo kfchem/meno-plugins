@@ -48,6 +48,11 @@ NOTHING_OF = {
     "RingBondCount": (None, "", "Unspecified", "-1"),
     "Translation": (*NOTHING, "Equal"),
 }
+# how deep in one another the structures behind labels are read, and the most atoms, bonds and ways out behind one
+BEHIND_DEEP = 8
+BEHIND_ATOMS, BEHIND_BONDS, BEHIND_WAYS = 500, 1000, 24
+# how far from the middle a drawing goes
+FAR = 5000
 # how many pairs of bonds are looked at for which of two is in front
 PAIRS_MOST = 3_000_000
 # the most of each kind of thing that Meno takes in one drawing
@@ -283,9 +288,8 @@ class _Walk:
             if node.id is not None:
                 near.setdefault(node.id, node)
             x, y = self.at(node.get("p"))
-            self.atoms.append({"id": i, "x": x, "y": y, **self.atom(node, i)})
-            self.say_properties(node, atoms=i)
-        joined = set()
+            self.atoms.append({"id": i, "x": x, "y": y, **self.stated_atom(node, i)})
+        joined, met = set(), {}
         for bond in fragment.of("b"):
             ends = [near.get(bond.get(e)) or self.by_id.get(bond.get(e)) for e in "BE"]
             a, b = (self.atom_ids.get(id(n)) for n in ends)
@@ -299,11 +303,168 @@ class _Walk:
             self.bonds.append(made)
             self.laid.append((*sorted((ends[0].get("p"), ends[1].get("p"))), bond.get("Z", 0), made))
             self.say_properties(bond, bonds=i)
+            for node, other in (ends, ends[::-1]):
+                met.setdefault(id(node), []).append((bond, other))
+        for node in fragment.of("n"):
+            if node.of("fragment"):
+                self.abbreviation(node, met.get(id(node), []))
+
+    # structures behind labels
+
+    def abbreviation(self, node, met):
+        """The structure that the file gives behind a label, into the label's atom, each of its atoms by where it is from
+        there; `met`: the bonds drawn to the label, each with the atom at its other end."""
+        i = self.atom_ids[id(node)]
+        label = self.atoms[i - 1]
+        held = self.behind(node, [bond for bond, _ in met], 1, atoms=i)
+        if held is None:
+            return
+        atoms, bonds, ways = held
+        made = []
+        for inner, given in atoms:
+            x, y = self.at(inner.get("p"))
+            made.append({**given, "x": round(x - label["x"], 6) + 0.0, "y": round(y - label["y"], 6) + 0.0})
+        label["abbrev"] = {"atoms": made, "bonds": bonds, "attach": ways}
+        if met:
+            x, y = self.at(met[0][1].get("p"))
+            x, y = round(x - label["x"], 6) + 0.0, round(y - label["y"], 6) + 0.0
+            if 0 < max(abs(x), abs(y)) <= FAR:
+                label["abbrev"]["toward"] = {"x": x, "y": y}
+
+    def behind(self, node, bonds, depth, **on):
+        """`inside`, and what is said of it on the label; where it is none, that alone is said."""
+        was, self.said = self.said, {}
+        made = self.inside(node, bonds, depth)
+        said, self.said = self.said, was
+        if made is None:
+            self.say("structures behind abbreviations", **on)
+            return None
+        for (what, how, as_), (count, _) in said.items():
+            self.say(what, count, how, as_, **on)
+        return made
+
+    def inside(self, node, bonds, depth):
+        """What stands behind a label, as the file gives it: its atoms, each `(node, atom)`; its bonds; and for each of
+        `bonds`, those to the label, the place of the atom it goes to. A label in it that has a structure of its own is
+        that structure, in its place. None where the file does not tell it whole, or the drawing cannot hold it."""
+        fragments = node.of("fragment")
+        if depth > BEHIND_DEEP or node.cut or len(fragments) != 1 or node.get("NodeType") not in ("Nickname", "Fragment") or not self.labelled(node):
+            return None
+        fragment = fragments[0]
+        near, met, joined = {}, {}, []
+        ways, own = [], []
+        for n in fragment.of("n"):
+            if n.id is not None:
+                near.setdefault(n.id, n)
+            met[id(n)] = []
+            (ways if n.get("NodeType") == "ExternalConnectionPoint" else own).append(n)
+        if not own or any(not n.get("p") or n.get("NodeType") in ("MultiAttachment", "VariableAttachment") for n in own):
+            return None
+        for bond in fragment.of("b"):
+            ends = [near.get(bond.get(e)) for e in "BE"]
+            if None in ends or ends[0] is ends[1]:
+                return None
+            for n in ends:
+                met[id(n)].append(bond)
+            joined.append((bond, ends))
+        self.beside(fragment)
+        atoms, held, place = [], [], {}
+        for n in own:
+            atom = self.stated_atom(n, 0)
+            deeper = self.behind(n, met[id(n)], depth + 1) if n.of("fragment") else None
+            first = len(atoms)
+            if deeper:
+                its, its_bonds, its_ways = deeper
+                atoms += its
+                held += [{**b, **{key: b[key] + first for key in ("a1", "a2", "narrow") if key in b}} for b in its_bonds]
+            else:
+                # (its colour and its weight are the look of a label that is not drawn)
+                atoms.append((n, {key: v for key, v in atom.items() if key not in ("color", "weight")}))
+                its_ways = [0] * len(met[id(n)])
+            for bond, way in zip(met[id(n)], its_ways):
+                place[id(n), id(bond)] = first + way
+        outer = {id(n) for n in ways}
+        pairs = {frozenset((b["a1"], b["a2"])) for b in held}
+        for bond, ends in joined:
+            if outer.isdisjoint(map(id, ends)):
+                a, b = (place[id(n), id(bond)] for n in ends)
+                made = self.inner_bond(bond, a, b)
+                if made is None or a == b or frozenset((a, b)) in pairs:
+                    return None
+                pairs.add(frozenset((a, b)))
+                held.append(made)
+        leaves = {}
+        for n in ways:
+            # (a way out with several bonds, or one drawn as a wedge, says more than which atom it leaves from)
+            if len(met[id(n)]) != 1 or (bond := met[id(n)][0]).get("Display", "Solid") != "Solid":
+                return None
+            other = next(e for e in (near[bond.get("B")], near[bond.get("E")]) if e is not n)
+            if id(other) in outer:
+                return None
+            leaves[id(n)] = (place[id(other), id(bond)], bond.get("Order", frozenset("1")))
+        if len(atoms) > BEHIND_ATOMS or len(held) > BEHIND_BONDS or len(ways) > BEHIND_WAYS:
+            return None
+        if any(max(map(abs, self.at(n.get("p")))) > FAR / 2 for n in (node, *own)):
+            return None
+        out = self.ways_out(node, bonds, fragment, ways, leaves, depth)
+        return None if out is None else (atoms, held, out)
+
+    def ways_out(self, node, bonds, fragment, ways, leaves, depth):
+        """The place of the atom that each of `bonds` goes to: with several ways out to different atoms, by the two orders
+        the file gives, the label's of its bonds and the structure's of its ways out."""
+        if not ways or len(bonds) != len(ways) and (bonds or depth > 1):
+            return None
+        if not bonds:
+            return [leaves[id(n)][0] for n in ways]
+        order = [leaves[id(n)] for n in ways]
+        if len(set(order)) > 1:
+            outer, inner = node.get("BondOrdering", ()), fragment.get("ConnectionOrder", ())
+            by_id = {n.id: leaves[id(n)] for n in ways}
+            if len(set(outer)) != len(ways) or set(outer) != {b.id for b in bonds} or len(outer) != len(inner) or set(inner) != set(by_id):
+                return None
+            to = dict(zip(outer, (by_id[i] for i in inner)))
+            order = [to[b.id] for b in bonds]
+        # (a way out is drawn single as a rule, whatever the bond to the label is; another order must be that bond's)
+        if any(says not in (frozenset("1"), b.get("Order", frozenset("1"))) for b, (_, says) in zip(bonds, order)):
+            return None
+        return [place for place, _ in order]
+
+    def inner_bond(self, bond, a, b):
+        """A bond of a structure behind a label; none for a dative one, whose direction has no place there."""
+        made = self.bond(bond, 0, a, b)
+        if "dative" in made:
+            return None
+        # (on which side its second line is, is how it is drawn alone)
+        made.pop("doubleMode", None)
+        if made.get("display") == "hashed":
+            del made["display"]
+            self.say("hashed bonds behind labels", how="nearly", as_="plain bonds")
+        self.say_properties(bond)
+        self.gather_tags(bond)
+        return {"a1": a, "a2": b, **made}
+
+    def beside(self, fragment):
+        """What a structure behind a label holds besides its atoms and bonds."""
+        self.say_properties(fragment)
+        for thing in fragment.children:
+            if thing.kind == "graphic":
+                self.say("lines and shapes behind labels")
+            elif thing.kind == "n":
+                self.gather_tags(thing)
+            elif tables.OBJECTS[thing.kind].said:
+                self.say(tables.OBJECTS[thing.kind].said)
+
+    def labelled(self, node):
+        return any(clean(run.get("text", "")).strip() for text in node.of("t")[:1] for run in text.of("s"))
+
+    def stated_atom(self, node, i):
+        """An atom, and what is said of it."""
+        out = self.atom(node, i)
+        self.say_properties(node, atoms=i)
+        return out
 
     def atom(self, node, i):
         kind = node.get("NodeType", "Element")
-        if node.of("fragment"):
-            self.say("structures behind abbreviations", atoms=i)
         if kind == "ElementList" and node.get("ElementList"):
             return {"el": "L", "list": node.get("ElementList"), **self.own_colour(node.get("color"))}
         if kind == "LinkNode":

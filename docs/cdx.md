@@ -46,6 +46,7 @@ Of a CDX file:
 | The scale | one for the whole file: the median length of the bonds between unlabelled atoms, three of them at least; else the file's own bond length; else 14.4 points |
 | An atom | its element, charge, isotope, radical and the number of hydrogens the file states for it; a list of elements as a list |
 | An atom with a label | the label's words, which win over the atom's properties. A charge, isotope or radical that the words do not show is said |
+| The structure behind a label (*Labels that stand for a structure*, below) | the label, with that structure behind it |
 | A bond | orders 1 to 4, aromatic (Meno gives the ring its single and double bonds, and says so where it cannot), dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
 | A bond to several atoms | a bond to all of them, or to any one of them |
 | Words | at the middle of their box, with bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
@@ -62,7 +63,7 @@ set the specification gives no number for.
 
 **Said as left out:** curves, arcs, orbitals, ovals that are no circles, symbols,
 single brackets, arrows of the newer kind, pictures, spectra, tables, TLC plates,
-groups in brackets, the structures behind abbreviations, alternative groups,
+groups in brackets, alternative groups,
 enhanced stereo groups, hydrogens shown as a dot or a dash, a stated number of
 hydrogens over 20, atom maps, atom numbers, query limits, and every page after
 the first. Things and properties the specification does not list are passed
@@ -77,6 +78,30 @@ refused: a drawing in Meno holds no more.
 
 A structure with an atom that has no place is left out whole: without that atom
 it would be another compound.
+
+## Labels that stand for a structure
+
+A label may hold the structure it stands for: atoms, bonds, and points that say
+where the bonds to the label go. That is what the file says, not what the
+label's letters are read as, and it is passed on as it is: each atom at its
+place from the label, and for each bond to the label the atom it goes to.
+
+- With one way out, that is where the bond goes. With several, to different
+  atoms, the file gives two orders, of the label's bonds and of the ways out,
+  and they go together one by one.
+- A label inside such a structure that holds a structure of its own is replaced
+  by it, to eight deep.
+- What is said of an atom or a bond in there is said on the label. Colours, the
+  weight of letters and the side of a double bond's second line are the look of
+  what is not drawn, and are passed over; a hashed bond is a plain one, and
+  said.
+
+The label is kept alone, and its structure said as left out, where the file does
+not tell the structure whole or a drawing in Meno has no place for it: no way
+out at all, several without both orders, another number of them than of bonds,
+a way out drawn as a wedge or with an order that is not the bond's, a dative
+bond, a bond to several atoms at once, an atom with no place, several
+structures behind one label, or more than 500 atoms.
 
 ## Where the specification leaves something open
 

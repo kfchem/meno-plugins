@@ -224,7 +224,55 @@ def query():
     return obj(GROUP, 90, obj(FRAGMENT, 80, *held)), f'<group id="90"><fragment id="80" Racemic="yes" Absolute="no">{xml}</fragment></group>'
 
 
-DRAWINGS = {"a ring": ring, "a scheme": scheme, "shapes": shapes, "a query": query}
+def thing(tag, name, i, given, *inside):
+    """One object in both forms: `given`, its properties, each a tag, its bytes, its XML name and its XML text."""
+    held = obj(tag, i, *(prop(t, data) for t, data, _, _ in given), *(b for b, _ in inside))
+    return held, f"<{name} id=\"{i}\" {' '.join(f'{n}="{text}"' for _, _, n, text in given)}>{''.join(x for _, x in inside)}</{name}>"
+
+
+def atom(i, x, y, *given, inside=()):
+    return thing(NODE, "n", i, [(0x0200, coord(y, x), "p", f"{x} {y}"), *given], *inside)
+
+
+def link(i, a, b, *given):
+    return thing(BOND, "b", i, [(0x0604, u32(a), "B", a), (0x0605, u32(b), "E", b), *given])
+
+
+def id_list(tag, name, *held):
+    return tag, u32(*held), name, " ".join(map(str, held))
+
+
+def shown(i, letters):
+    return obj(TEXT, i, plain(letters.encode())), f'<t id="{i}"><s>{letters}</s></t>'
+
+
+def together(*things):
+    return b"".join(b for b, _ in things), "".join(x for _, x in things)
+
+
+A_FRAGMENT, A_NICKNAME, A_WAY_OUT = ((0x0400, i16(n), "NodeType", name) for n, name in ((5, "Fragment"), (4, "Nickname"), (12, "ExternalConnectionPoint")))
+
+
+def behind():
+    """A label between two atoms, and behind it a chain whose ways out are named from the right to the left, with a label
+    of its own that stands for two atoms and a wedge; and a label whose structure tells no way out."""
+    deeper = thing(
+        FRAGMENT, "fragment", 60, [], atom(61, 120, 80, (0x0402, i16(16), "Element", 16)), atom(62, 120, 60, (0x0402, i16(9), "Element", 9)),
+        atom(63, 120, 100, A_WAY_OUT), link(64, 61, 63), link(65, 61, 62, (0x0601, i16(6), "Display", "WedgeBegin")),
+    )
+    chain = thing(
+        FRAGMENT, "fragment", 40, [id_list(0x0505, "ConnectionOrder", 45, 44)],
+        atom(41, 110, 100), atom(42, 130, 100, (0x0402, i16(8), "Element", 8)), atom(43, 120, 80, A_NICKNAME, inside=(shown(46, "Zz"), deeper)),
+        atom(44, 90, 100, A_WAY_OUT), atom(45, 150, 100, A_WAY_OUT), link(51, 44, 41), link(52, 41, 42), link(53, 42, 45), link(54, 41, 43),
+    )
+    lost = thing(FRAGMENT, "fragment", 70, [], atom(71, 0, 0))
+    return thing(
+        FRAGMENT, "fragment", 1, [], atom(2, 90, 100), atom(3, 120, 100, A_FRAGMENT, id_list(0x0431, "BondOrdering", 6, 5), inside=(shown(7, "Xy"), chain)), atom(4, 150, 100),
+        link(5, 2, 3), link(6, 3, 4), atom(8, 150, 80, A_FRAGMENT, inside=(shown(9, "Qq"), lost)), link(10, 4, 8),
+    )
+
+
+DRAWINGS = {"a ring": ring, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind}
 
 
 def raw(data, kind="cdx"):
@@ -299,6 +347,16 @@ class BothForms(Bytes):
         self.assertEqual((chlorine["el"], chlorine["isotope"]), ("Cl", 37))
         self.assertEqual([b.get("doubleMode") for b in d["bonds"]], ["right", None, "left", None, None, None, None])
         self.assertEqual(d["bonds"][6], {"id": 7, "a": 2, "b": 7, "order": 1, "stereo": "up", "narrow": 2, "color": "#ff0000"})
+
+    def test_what_stands_behind_the_labels_as_worked_out_by_hand(self):
+        d, notes = self.taken(file(behind()[0], document=TABLES))
+        self.assertEqual([a["el"] for a in d["atoms"]], ["C", "Xy", "C", "Qq"])
+        held = d["atoms"][1]["abbrev"]
+        self.assertEqual([(a["el"], a["x"], a["y"]) for a in held["atoms"]], [("C", -0.9, 0), ("O", 0.9, 0), ("S", 0, 1.8), ("F", 0, 3.6)])
+        # (the label's bonds are named the right one first, and so are the ways out: the left bond goes to the carbon)
+        self.assertEqual((held["attach"], held["toward"]), ([0, 1], {"x": -2.7, "y": 0}))
+        self.assertEqual([(b["a1"], b["a2"], b.get("narrow")) for b in held["bonds"]], [(2, 3, 2), (0, 1, None), (0, 2, None)])
+        self.assertEqual(notes, [{"what": "structure behind an abbreviation", "count": 1, "how": "left-out", "on": {"atoms": [4]}}])
 
     def test_what_the_other_drawings_say_is_not_nothing(self):
         # (two empty accounts would be the same as well)

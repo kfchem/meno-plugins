@@ -153,7 +153,7 @@ PROPERTIES = _rows(
 042E HDot yes-no wedged hydrogens shown as a dot
 042F HDash yes-no hashed hydrogens shown as a dash
 0430 Geometry string quiet
-0431 BondOrdering string quiet
+0431 BondOrdering ids read
 0432 Attachments ids read
 0433 GenericNickname string quiet
 0434 AltGroupID string links to alternative groups
@@ -181,7 +181,7 @@ PROPERTIES = _rows(
 0502 Relative yes-no marks of relative configuration
 0503 Formula string quiet
 0504 Weight string quiet
-0505 ConnectionOrder string quiet
+0505 ConnectionOrder ids read
 0600 Order orders read
 0601 Display one:Display read
 0602 Display2 one:Display read
@@ -458,6 +458,7 @@ ONE = {
     "enhanced stereo groups": "enhanced stereo group",
     "geometric features": "geometric feature",
     "groups in brackets, as a repeat unit": "group in brackets, as a repeat unit",
+    "hashed bonds behind labels": "hashed bond behind a label",
     "hashed hydrogens shown as a dash": "hashed hydrogen shown as a dash",
     "isotopic abundances": "isotopic abundance",
     "limits on a bond's ring": "limit on a bond's ring",
@@ -538,6 +539,7 @@ ONE = {
     "half-headed arrows": "half-headed arrow",
     "hollow arrows": "hollow arrow",
     "lines and shapes with no place": "line or shape with no place",
+    "lines and shapes behind labels": "line or shape behind a label",
     "lines of no length": "line of no length",
     "orbitals": "orbital",
     "ovals whose shorter axis the file does not give": "oval whose shorter axis the file does not give",

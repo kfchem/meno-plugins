@@ -260,6 +260,124 @@ class Structures(Reading):
         self.assertEqual([a["el"] for a in d["atoms"]], ["Xy"])
         self.assertEqual(self.said(notes, "structure behind an abbreviation")["count"], 1)
 
+    # an atom, 20 points to its right a label, and behind that an oxygen in the label's place with a carbon beyond it
+    INNER = '<n id="11" p="120 100" Element="8"/><n id="12" p="140 100"/><n id="13" p="100 100" NodeType="ExternalConnectionPoint"/><b id="14" B="13" E="11"/><b id="15" B="11" E="12"/>'
+
+    def behind(self, inner=INNER, outer="", node='NodeType="Fragment"', fragment="", label="<t><s>Xy</s></t>"):
+        return self.read(
+            f'<fragment id="1"><n id="2" p="100 100"/><n id="3" p="120 100" {node}>{label}<fragment id="10" {fragment}>{inner}</fragment></n>'
+            f'<b id="4" B="2" E="3"/>{outer}</fragment>', 'BondLength="20"',
+        )
+
+    def test_a_structure_behind_a_label_goes_with_it(self):
+        for kind in ("Fragment", "Nickname"):
+            d, notes = self.behind(node=f'NodeType="{kind}"')
+            self.assertEqual((notes, len(d["atoms"]), len(d["bonds"])), ([], 2, 1))
+            # (each atom from the label, the usual bond 1.8 long; and the bond out of the label goes to the left)
+            self.assertEqual(d["atoms"][1]["el"], "Xy")
+            self.assertEqual(d["atoms"][1]["abbrev"], {
+                "atoms": [{"el": "O", "x": 0, "y": 0}, {"el": "C", "x": 1.8, "y": 0}],
+                "bonds": [{"a1": 0, "a2": 1, "order": 1}],
+                "attach": [0],
+                "toward": {"x": -1.8, "y": 0},
+            })
+
+    def test_what_the_atoms_and_bonds_behind_a_label_are(self):
+        inner = (
+            '<n id="11" p="120 100" Element="7" Charge="1" NumHydrogens="1"/><n id="12" p="120 80" Isotope="13" Radical="Doublet" color="0"/><n id="16" p="120 60"><t><s>Zz</s></t></n>'
+            '<n id="13" p="100 100" NodeType="ExternalConnectionPoint"/><b id="14" B="13" E="11"/><b id="15" B="12" E="11" Display="WedgeEnd"/><b id="17" B="12" E="16" Order="2" DoublePosition="Left"/>'
+        )
+        d, notes = self.behind(inner)
+        held = d["atoms"][1]["abbrev"]
+        self.assertEqual(held["atoms"], [{"el": "N", "charge": 1, "hydrogens": 1, "x": 0, "y": 0}, {"el": "C", "isotope": 13, "radical": "doublet", "x": 0, "y": 1.8}, {"el": "Zz", "x": 0, "y": 3.6}])
+        self.assertEqual(held["bonds"], [{"a1": 1, "a2": 0, "order": 1, "stereo": "up", "narrow": 0}, {"a1": 1, "a2": 2, "order": 2}])
+        self.assertEqual(notes, [])
+        # (what is said of them is said on the label)
+        _, notes = self.behind(self.INNER.replace('Element="8"', 'Element="8" HDot="yes"').replace('B="11"', 'B="11" Display="Hash"'))
+        self.assertEqual(notes, [
+            {"what": "wedged hydrogen shown as a dot", "count": 1, "how": "left-out", "on": {"atoms": [2]}},
+            {"what": "hashed bond behind a label", "count": 1, "how": "nearly", "as": "a plain bond", "on": {"atoms": [2]}},
+        ])
+
+    # two bonds to a label, and two ways out of what stands behind it: 21 from its carbon, 22 from its oxygen
+    TWO = (
+        '<n id="11" p="110 100"/><n id="12" p="130 100" Element="8"/><n id="21" p="90 100" NodeType="ExternalConnectionPoint"/><n id="22" p="150 100" NodeType="ExternalConnectionPoint"/>'
+        '<b id="14" B="21" E="11"/><b id="15" B="11" E="12"/><b id="16" B="12" E="22"/>'
+    )
+    SECOND = '<n id="5" p="140 100"/><b id="6" B="3" E="5"/>'
+
+    def test_several_ways_out_go_by_the_two_orders_the_file_gives(self):
+        for bonds, ways, attach in (("4 6", "21 22", [0, 1]), ("6 4", "21 22", [1, 0]), ("4 6", "22 21", [1, 0])):
+            d, notes = self.behind(self.TWO, self.SECOND, f'NodeType="Fragment" BondOrdering="{bonds}"', f'ConnectionOrder="{ways}"')
+            self.assertEqual((notes, d["atoms"][1]["abbrev"]["attach"]), ([], attach))
+        # (from one atom, no order is asked for)
+        both = self.TWO.replace('B="12" E="22"', 'B="11" E="22"')
+        self.assertEqual(self.behind(both, self.SECOND)[0]["atoms"][1]["abbrev"]["attach"], [0, 0])
+
+    def test_a_label_in_a_structure_behind_one_is_what_stands_behind_it(self):
+        deeper = (
+            '<n id="12" p="140 100" NodeType="Nickname"><t><s>Zz</s></t><fragment id="30"><n id="31" p="140 100" Element="16"/><n id="32" p="140 80" Element="9"/>'
+            '<n id="33" p="120 100" NodeType="ExternalConnectionPoint"/><b id="34" B="31" E="33"/><b id="35" B="31" E="32" Display="WedgeBegin"/></fragment></n>'
+        )
+        d, notes = self.behind(self.INNER.replace('<n id="12" p="140 100"/>', deeper))
+        held = d["atoms"][1]["abbrev"]
+        self.assertEqual([(a["el"], a["x"], a["y"]) for a in held["atoms"]], [("O", 0, 0), ("S", 1.8, 0), ("F", 1.8, 1.8)])
+        self.assertEqual(held["bonds"], [{"a1": 1, "a2": 2, "order": 1, "stereo": "up", "narrow": 1}, {"a1": 0, "a2": 1, "order": 1}])
+        self.assertEqual((held["attach"], notes), ([0], []))
+        # (one whose own structure cannot be held stays the label it is, and that is said)
+        d, notes = self.behind(self.INNER.replace('<n id="12" p="140 100"/>', deeper.replace('NodeType="ExternalConnectionPoint"', "")))
+        self.assertEqual([a["el"] for a in d["atoms"][1]["abbrev"]["atoms"]], ["O", "Zz"])
+        self.assertEqual(notes, [{"what": "structure behind an abbreviation", "count": 1, "how": "left-out", "on": {"atoms": [2]}}])
+
+    def test_labels_are_followed_eight_deep(self):
+        def nest(depth):
+            if not depth:
+                return self.INNER
+            return self.INNER.replace('<n id="12" p="140 100"/>', f'<n id="12" p="140 100" NodeType="Fragment"><t><s>Q{depth}</s></t><fragment>{nest(depth - 1)}</fragment></n>')
+
+        for depth, last, said in ((7, "C", 0), (8, "Q1", 1)):
+            d, notes = self.behind(nest(depth))
+            held = d["atoms"][1]["abbrev"]["atoms"]
+            self.assertEqual(([a["el"] for a in held], len(notes)), (["O"] * 8 + [last], said))
+
+    def test_a_structure_that_cannot_be_held_leaves_the_label_alone_and_is_said(self):
+        one = self.INNER
+        for name, given in {
+            "no way out": {"inner": one.replace('NodeType="ExternalConnectionPoint"', "")},
+            "two ways out for one bond": {"inner": self.TWO},
+            "two bonds and one way out": {"outer": self.SECOND},
+            "two of each, in no order": {"inner": self.TWO, "outer": self.SECOND},
+            "an order of the bonds alone": {"inner": self.TWO, "outer": self.SECOND, "node": 'NodeType="Fragment" BondOrdering="4 6"'},
+            "an order that names another": {"inner": self.TWO, "outer": self.SECOND, "node": 'NodeType="Fragment" BondOrdering="4 9"', "fragment": 'ConnectionOrder="21 22"'},
+            "a wedge to the way out": {"inner": one.replace('B="13" E="11"', 'B="13" E="11" Display="WedgeEnd"')},
+            "another order to the way out": {"inner": one.replace('B="13" E="11"', 'B="13" E="11" Order="2"')},
+            "a dative bond": {"inner": one.replace('B="11" E="12"', 'B="11" E="12" Order="dative"')},
+            "an atom of no place": {"inner": one.replace(' p="140 100"', "")},
+            "a bond to nothing": {"inner": one.replace('E="12"', 'E="77"')},
+            "a bond twice": {"inner": one + '<b B="12" E="11"/>'},
+            "several structures": {"inner": one + "</fragment><fragment>"},
+            "a point of several atoms": {"inner": one + '<n id="18" p="0 0" NodeType="MultiAttachment" Attachments="11 12"/>'},
+            "a label of another kind": {"node": 'NodeType="AnonymousAlternativeGroup"'},
+        }.items():
+            with self.subTest(name):
+                d, notes = self.behind(**given)
+                self.assertEqual((d["atoms"][1]["el"], "abbrev" in d["atoms"][1]), ("Xy", False))
+                self.assertEqual(notes, [{"what": "structure behind an abbreviation", "count": 1, "how": "left-out", "on": {"atoms": [2]}}])
+        d, notes = self.behind(label="")
+        self.assertEqual((d["atoms"][1]["el"], len(notes)), ("?", 2))
+
+    def test_a_way_out_of_the_order_of_the_bond_to_the_label(self):
+        inner = self.INNER.replace('B="13" E="11"', 'B="13" E="11" Order="2"')
+        text = f'<fragment><n id="2" p="100 100"/><n id="3" p="120 100" NodeType="Nickname"><t><s>Xy</s></t><fragment>{inner}</fragment></n><b id="4" B="2" E="3" Order="2"/></fragment>'
+        self.assertEqual(self.read(text)[0]["atoms"][1]["abbrev"]["attach"], [0])
+
+    def test_a_label_the_file_breaks_off_in_has_no_part_of_its_structure(self):
+        whole = paper(f'<fragment id="1"><n id="3" p="0 0" NodeType="Nickname"><t><s>Xy</s></t><fragment>{self.INNER}</fragment></n></fragment>')
+        self.assertIn("abbrev", self.taken(whole)[0]["atoms"][0])
+        d, notes = self.taken(whole[: whole.index('<b id="15"')])
+        self.assertNotIn("abbrev", d["atoms"][0])
+        self.assertEqual(notes[0]["what"], "structure behind an abbreviation")
+
     def test_each_order_of_a_bond(self):
         for order, looks in {
             "1": {"order": 1}, "2": {"order": 2}, "3": {"order": 3}, "4": {"order": 3, "quadruple": True},

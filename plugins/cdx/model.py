@@ -25,6 +25,8 @@ class Obj:
     props: dict = field(default_factory=dict)
     children: list = field(default_factory=list)
     where: str = ""
+    # whether the file breaks off in it
+    cut: bool = False
 
     def get(self, name, default=None):
         return self.props.get(name, default)
