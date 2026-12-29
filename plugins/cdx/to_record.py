@@ -97,14 +97,16 @@ BEHIND_DEEP = 8
 BEHIND_ATOMS, BEHIND_BONDS, BEHIND_WAYS = 500, 1000, 24
 # how a bond is drawn that says nothing of either end (`drawn_from`)
 EVEN = ("Solid", None), ("Bold", None), ("Hash", None)
-# what the words and the numbers of an arrow's newer properties say there is at an end of it: of half a head there are
-# several words, each with "half" in it, and of any other word or number it is not told
+# how a word or a number of an arrow's newer properties is read, of what there is at an end of it: a word with "half" in it is
+# half a head, and any that is not here is not told
 HEADS_GIVEN = {**dict.fromkeys(("", "none", "unspecified", "0", "1"), "none"), **dict.fromkeys(("full", "2"), "whole")}
 # the side of its atom a label runs to, by how the file says it is aligned there: one aligned at its left end runs to the
 # right
 LABEL_SIDES = {"Left": "right", "Right": "left", "Above": "above", "Below": "below"}
 # both bits of a run's face at once: a formula
 FORMULA = tables.LOW | tables.HIGH
+# how far apart, in points, the ends of a line and of an arrow may be that are the same ends
+SAME_END = 0.01
 # how far from the middle a drawing goes
 FAR = 5000
 # the shortest an arrow is, and the least width of words
@@ -150,6 +152,43 @@ def _ends(arrow):
     """An arrow's tail and head, where it gives both; else none."""
     head, tail = arrow.get("Head3D"), arrow.get("Tail3D")
     return (tail[:2], head[:2]) if head and tail else None
+
+
+def _same(ends, others):
+    """Whether two pairs of ends are the same places, the first of each and the second."""
+    return all(round(math.dist(p, q), 6) <= SAME_END for p, q in zip(ends, others))
+
+
+def _taken_at(ends, free):
+    """The arrow with these ends, taken out of `free`; none where that has none."""
+    for spot in itertools.product(*(sorted({math.floor(v - 2 * SAME_END), math.floor(v + 2 * SAME_END)}) for p in ends for v in p)):
+        held = free.get(spot, [])
+        for n, (others, arrow) in enumerate(held):
+            if _same(ends, others):
+                del held[n]
+                return arrow
+    return None
+
+
+def _given_twice(graphics, newer):
+    """The graphics that the file gives in the newer form as well, each with that form: the thing it names as such; else,
+    of a line, a straight arrow with the same two ends, whichever way round, that no graphic names. An arrow is so taken
+    for one line."""
+    by_id = {thing.id: thing for thing in newer if thing.id is not None}
+    pairs = [(graphic, later) for graphic in graphics if (later := by_id.get(graphic.get("SupersededBy")))]
+    named = {id(thing) for pair in pairs for thing in pair}
+    # (by the whole points its ends are in: an arrow is looked for where a line has its ends)
+    free = {}
+    for arrow in newer:
+        if arrow.kind == "arrow" and id(arrow) not in named and not arrow.get("AngularSize") and (ends := _ends(arrow)):
+            free.setdefault(tuple(math.floor(v) for p in ends for v in p), []).append((ends, arrow))
+    for line in graphics:
+        box = line.get("BoundingBox")
+        if not box or line.get("GraphicType") != "Line" or id(line) in named:
+            continue
+        if later := _taken_at((box[:2], box[2:]), free) or _taken_at((box[2:], box[:2]), free):
+            pairs.append((line, later))
+    return pairs
 
 
 def _along(piece, t):
@@ -275,15 +314,13 @@ class _Walk:
                 on.label_of[id(thing)] = node
                 if thing.id is not None:
                     on.by_id.setdefault(thing.id, thing)
-        # (an object a graphic names as its newer form is that graphic again: one of the two is read)
-        newer = {thing.id: thing for thing in on.newer if thing.id is not None}
-        for graphic in on.graphics:
-            if later := newer.get(graphic.get("SupersededBy")):
-                if self.older_tells(graphic, later):
-                    on.later[id(graphic)] = later
-                    on.twice.add(id(later))
-                else:
-                    on.twice.add(id(graphic))
+        # (of a thing in both forms one of the two is read)
+        for graphic, later in _given_twice(on.graphics, on.newer):
+            if self.older_tells(graphic, later):
+                on.later[id(graphic)] = later
+                on.twice.add(id(later))
+            else:
+                on.twice.add(id(graphic))
         on.graphics = [g for g in on.graphics if id(g) not in on.twice]
         on.newer = [thing for thing in on.newer if id(thing) not in on.twice]
         on.pluses_named = {i for s in on.steps for i in s.get("ReactionStepPlusses", ())}
@@ -357,10 +394,10 @@ class _Walk:
                 self.on.bracket_tags.append((holder, thing))
             elif row.said:
                 self.say(row.said)
-            if thing.kind in ("page", "group", "fragment", "scheme", "step", "graphic"):
-                self.gather(thing)
-            elif thing.kind == "altgroup":
+            if thing.kind == "altgroup":
                 self.gather_alternatives(thing)
+            elif thing.kind in tables.OPENED:
+                self.gather(thing)
             elif thing.kind == "n":
                 self.gather_tags(thing)
                 if thing.of("fragment"):
@@ -379,7 +416,11 @@ class _Walk:
 
     def older_tells(self, graphic, later):
         """Whether a graphic is read, and not the newer form of it that the file gives too: of an arrow the older form
-        tells the kind, where the published text leaves the newer one's open; but not that it is curved."""
+        tells the kind, where the published text leaves the newer one's open; but not that it is curved. A line that does not
+        name its newer form tells it but where it has no head and the arrow is a dipole's, or may have a cross or a shaft of
+        two lines."""
+        if later.id is None or graphic.get("SupersededBy") != later.id:
+            return bool(graphic.get("ArrowType")) or not later.get("Dipole") and all(later.get(name) in NOTHING for name in ("NoGo", "ArrowShaftSpacing"))
         if later.kind == "curve" or later.get("AngularSize"):
             return False
         box = graphic.get("BoundingBox")
@@ -795,9 +836,10 @@ class _Walk:
     def beside(self, fragment):
         """What a structure behind a label holds besides its atoms and bonds."""
         self.say_properties(fragment)
-        replaced = {g.get("SupersededBy") for g in fragment.of("graphic")} - {None}
-        for thing in fragment.children:
-            if thing.get("Visible") is False or thing.kind in ("arrow", "curve") and thing.id in replaced:
+        shown = [thing for thing in fragment.children if thing.get("Visible") is not False]
+        twice = {id(later) for _, later in _given_twice(*([t for t in shown if t.kind in kinds] for kinds in (("graphic",), ("arrow", "curve"))))}
+        for thing in shown:
+            if id(thing) in twice:
                 continue
             if thing.kind in ("graphic", "arrow"):
                 self.say("lines and shapes behind labels")

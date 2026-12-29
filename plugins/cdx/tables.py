@@ -51,10 +51,15 @@ def _rows(text, typed):
     return out
 
 
-# the objects whose unlisted properties are settings of the file, of which nothing is said; and the unlisted objects of which
-# nothing is said: words a program keeps with a drawing, which show nothing
+# the objects whose unlisted properties are settings of the file, of which nothing is said
 SETTINGS_OF = ("CDXML", "page", "colortable", "color", "fonttable", "font")
-QUIET_UNLISTED = ("annotation",)
+# the objects whose own objects are read as if they stood on the page
+OPENED = ("page", "group", "fragment", "scheme", "step", "graphic", "altgroup")
+# the properties that put a thing on the page: an unlisted object with none of them, on it or on what it holds, shows nothing
+PLACES = frozenset((
+    "p", "xyz", "BoundingBox", "BoundsInParent", "Head3D", "Tail3D", "TopLeft", "TopRight", "BottomRight", "BottomLeft", "Center3D",
+    "CurvePoints", "CurvePoints3D", "TextFrame", "GroupFrame", "PositioningAngle", "PositioningOffset",
+))
 
 OBJECTS = _rows(
     """
@@ -451,6 +456,8 @@ PROPERTY_TAGS = {tag: names[0] for tag, names in PROPERTY_TAGS.items() if len(na
 # the properties that only this form has: a text's words, the two styles in one value each, a spectrum's points
 WORDS_TAG, LABEL_STYLE_TAG, CAPTION_STYLE_TAG, POINTS_TAG = 0x0700, 0x080A, 0x080B, 0x0A86
 FONTS_TAG, COLOURS_TAG = 0x0100, 0x0300
+# the objects that no part of this reader reads (an embedded object's pictures are read)
+NOT_READ = frozenset(name for name, row in OBJECTS.items() if row.then != "read") - {"embeddedobject"}
 
 
 def is_listed(tag):

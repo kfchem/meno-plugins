@@ -14,7 +14,7 @@ of all, and the most letters of base64 on a line. Then the bytes of the drawing'
 answer, in parts, each picture's in order. A question that does not say so gets no picture.
 
 `probe` says whether a file is of the kind, from its start. It reads what it is sent and nothing else: no file, no
-network. Written from the format's published specification alone (docs/cdx.md), with Python's own library.
+network. Written from the format's published specification (docs/cdx.md), with Python's own library.
 """
 
 import base64

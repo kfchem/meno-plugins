@@ -23,8 +23,9 @@ class _Reader:
         self.file = None
         self.open = []
         self.items = 0
-        # how deep in an object the published text does not list: it is passed over with all it holds
-        self.passing = 0
+        # how deep in an object the published text does not list: it is passed over with all it holds; its name; and whether
+        # it, or a thing in it, has a place on the page
+        self.passing, self.passed, self.placed = 0, None, False
 
     def entity(self, *_):
         raise NotRead("The file declares an entity of its own, which is not read.")
@@ -41,8 +42,9 @@ class _Reader:
             if name != "CDXML":
                 raise NotRead("The file is no CDXML document.")
         elif self.passing or name not in tables.OBJECTS:
-            if not self.passing and name not in tables.QUIET_UNLISTED:
-                self.file.unknown_objects[name] = self.file.unknown_objects.get(name, 0) + 1
+            if not self.passing:
+                self.passed, self.placed = name, False
+            self.placed = self.placed or any(tables.attribute(given, name) in tables.PLACES for given in attributes)
             self.passing += 1
             return
         if len(self.open) >= DEEP_MOST:
@@ -96,8 +98,15 @@ class _Reader:
     def end(self, name):
         if self.passing:
             self.passing -= 1
+            if not self.passing:
+                self.say_passed()
         else:
             self.open.pop()
+
+    def say_passed(self):
+        """An object the published text does not list, passed over: named, where it has a place on the page."""
+        if self.placed:
+            self.file.unknown_objects[self.passed] = self.file.unknown_objects.get(self.passed, 0) + 1
 
     def words(self, text):
         if self.open and not self.passing and self.open[-1].kind == "s":
@@ -115,6 +124,8 @@ def read(text):
         if reader.file is None:
             raise NotRead(f"The file is no XML that reads: line {e.lineno}.") from e
         reader.file.broken = f"line {e.lineno}"
+        if reader.passing:
+            reader.say_passed()
         for thing in reader.open:
             thing.cut = True
     except UnicodeEncodeError as e:
