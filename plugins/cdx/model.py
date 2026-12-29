@@ -55,6 +55,7 @@ class File:
     broken: str | None = None
     # how many properties do not read as their type
     damaged: int = 0
-    # how often each property and each object the published text does not list is met, by its name
+    # how often each property the published text does not list is met, by its name; and each object it does not list that has
+    # a place on the page, or holds a thing that has
     unknown_props: dict = field(default_factory=dict)
     unknown_objects: dict = field(default_factory=dict)

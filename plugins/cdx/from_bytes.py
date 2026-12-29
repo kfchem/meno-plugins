@@ -2,8 +2,8 @@
 
 A file is a header and then items, each told by a tag of two bytes: an object, with an id and the items in it up to an
 end mark, or a property, with its length and its bytes. Lengths are the file's own, so an item that is not listed is
-passed over whole; none is trusted past the file's end. A file that breaks off gives what was read before, and says
-where: at which byte, the first of the file being byte 0.
+passed over whole, unless what it holds says that it is an arrow; none is trusted past the file's end. A file that
+breaks off gives what was read before, and says where: at which byte, the first of the file being byte 0.
 """
 
 import decode
@@ -18,6 +18,9 @@ END = b"\0\0"
 # what is kept of a file that breaks off in it: what it held by then. Of any other object the part that is missing may
 # be what it is - an atom's element, a bond's order - so it is left with the rest of the file
 HOLDERS = ("CDXML", "page", "group", "fragment", "scheme", "step")
+# what an object holds, a bit each: an arrow's head place and its tail place, and any place on the page, its own or that of
+# a thing in it
+HEAD, TAIL, PLACED = 1, 2, 4
 
 
 class _Reader:
@@ -34,6 +37,8 @@ class _Reader:
         self.charsets = {}
         # the styles that hold several settings in one value, by the object they are on
         self.styles = []
+        # what each object that was looked into holds, by the byte it starts at
+        self.held = {}
 
     def number(self, at, length):
         """The whole number of `length` bytes at `at`; none where the file ends before it does."""
@@ -87,16 +92,66 @@ class _Reader:
                 return self.broken(start)
             self.object(tag, i, start)
             return at + 4
-        length, at = self.number(at, 2), at + 2
-        if length == 0xFFFF:
-            length, at = self.number(at, 4), at + 4
-        if length is None or at + length > len(self.data):
+        begin, end = self.span(start)
+        if end is None:
             return self.broken(start)
         if not self.passing:
             # (a picture's bytes stay where they are: they are not held twice)
             held = memoryview(self.data) if tables.PROPERTY_TAGS.get(tag) in tables.PICTURES else self.data
-            self.property(tag, held[at:at + length])
-        return at + length
+            self.property(tag, held[begin:end])
+        return end
+
+    def span(self, start):
+        """Where the bytes of the property at `start` begin and end; no end where the file ends before they do."""
+        length, begin = self.number(start + 2, 2), start + 4
+        if length == 0xFFFF:
+            length, begin = self.number(begin, 4), begin + 4
+        return begin, None if length is None or begin + length > len(self.data) else begin + length
+
+    def look(self, start):
+        """What the object at `start` holds (HEAD, TAIL, PLACED). One look finds it for every object in it too; of one the
+        file breaks off in, it is what it held by then."""
+        if start not in self.held:
+            open, at = [start], start + 6
+            self.held[start] = 0
+            # (a file of more items than these is not read)
+            for _ in range(ITEMS_MOST):
+                tag, more = self.number(at, 2), at + 6
+                if tag == 0:
+                    self.shut(open)
+                    more = at + 2
+                elif tag is not None and tag & 0x8000:
+                    open.append(at)
+                    self.held[at] = 0
+                elif tag is not None:
+                    begin, more = self.span(at)
+                    if more is not None:
+                        self.held[open[-1]] |= self.place_in(tag, begin, more)
+                if tag is None or more is None or not open:
+                    break
+                at = more
+            while open:
+                self.shut(open)
+        return self.held[start]
+
+    def shut(self, open):
+        """The last of the objects not ended yet, ended: what has a place in it has one in the object round it."""
+        placed = self.held[open.pop()] & PLACED
+        if open:
+            self.held[open[-1]] |= placed
+
+    def place_in(self, tag, begin, end):
+        """What a property says of a place. (An arrow's end is one only where it reads.)"""
+        name = tables.PROPERTY_TAGS.get(tag)
+        if name not in tables.PLACES:
+            return 0
+        end_of = {"Head3D": HEAD, "Tail3D": TAIL}.get(name, 0)
+        if end_of:
+            try:
+                decode.decode_bytes(tables.PROPERTIES[name].type, self.data[begin:end])
+            except ValueError:
+                end_of = 0
+        return PLACED | end_of
 
     def broken(self, at):
         if self.file is None:
@@ -110,9 +165,14 @@ class _Reader:
 
     def object(self, tag, i, start):
         name = tables.OBJECT_TAGS.get(tag)
-        if self.passing or name is None:
-            if not self.passing:
+        if not self.passing and (name is None or name in tables.NOT_READ):
+            held = self.look(start)
+            # (where an arrow is not read, it is not taken for one: nothing would be said of it)
+            if held & HEAD and held & TAIL and self.open[-1][0].kind in tables.OPENED:
+                name = "arrow"
+            elif name is None and held & PLACED:
                 self.unknown(self.file.unknown_objects, tag)
+        if self.passing or name is None:
             self.passing += 1
             return
         if len(self.open) >= DEEP_MOST:

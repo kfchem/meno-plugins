@@ -1263,6 +1263,50 @@ class NewerArrows(Reading):
         self.assertEqual(self.arrows(LeftOut.WORDS + line.format("FullHead") + '<curve id="2" CurveType="8"/>'), (None, [{"what": "line or shape with no place", "count": 1, "how": "damaged"}]))
         self.assertEqual(self.arrows(LeftOut.WORDS + f'<graphic id="1" GraphicType="Arc" ArrowType="FullHead" SupersededBy="2"/><arrow id="2" {self.ENDS}/>'), (None, []))
 
+    def test_one_in_both_forms_that_does_not_say_so_is_known_by_its_two_ends(self):
+        line = '<graphic id="1" GraphicType="Line" BoundingBox="{} {} {} {}" {}/>'
+        kinds, none = {"FullHead": {}, "Resonance": {"heads": 2}, "Equilibrium": {"kind": "equilibrium"}}, []
+        # (either way round: the newer form says which end is the head, the older one the kind)
+        for at in ((0, 0, 36, 0), (36, 0, 0, 0)):
+            for kind, made in kinds.items():
+                for inside in (line + f"<arrow {self.ENDS}/>", f"<arrow {self.ENDS}/>" + line):
+                    self.assertEqual(self.arrows(inside.format(*at, f'ArrowType="{kind}"')), ([{**self.PLAIN, **made}], none))
+            # (beside a line that tells no head the arrow is all that it is by itself)
+            for more in ("", 'ArrowheadHead="Full"', 'ArrowheadHead="None" ArrowheadTail="Full"', 'ArrowheadHead="None"', 'ArrowheadHead="7"', 'Dipole="yes"', 'NoGo="2"', 'LineType="Dashed" id="4"'):
+                arrow = f"<arrow {more} {self.ENDS}/>"
+                self.assertEqual(self.read(line.format(*at, "") + arrow, 'BondLength="18"'), self.read(arrow, 'BondLength="18"'), more)
+            # (and an end may be a hundredth of a point off, one way or the other, and no more)
+            for n in range(4):
+                for off, count in ((0.01, 1), (-0.01, 1), (0.012, 2), (-0.012, 2)):
+                    with self.subTest((at, n, off)):
+                        near = [v + off * (k == n) for k, v in enumerate(at)]
+                        self.assertEqual(len(self.arrows(line.format(*near, 'ArrowType="FullHead"') + f"<arrow {self.ENDS}/>")[0]), count)
+        # (one end alone, both ends at one place, and a place far from a whole point)
+        self.assertEqual(len(self.arrows(line.format(0, 0, 36, 9, 'ArrowType="FullHead"') + f"<arrow {self.ENDS}/>")[0]), 2)
+        self.assertEqual(self.arrows(LeftOut.WORDS + line.format(5, 5, 5, 5, "") + '<arrow Head3D="5 5 0" Tail3D="5 5 0"/>')[1], [{"what": "line of no length", "count": 1, "how": "damaged"}])
+        for at, ends in (((0.503, 7.25, 36.5, 7.747), 'Head3D="0.5 7.25 0" Tail3D="36.5 7.75 0"'), ((0, 0, 36.002, 0), 'Head3D="0 0 0" Tail3D="35.995 0 0"'), ((0, 0, 30.01, 0), 'Head3D="0 0 0" Tail3D="30 0 0"')):
+            self.assertEqual(len(self.arrows(line.format(*at, 'ArrowType="FullHead"') + f"<arrow {ends}/>")[0]), 1, at)
+
+    def test_of_several_with_the_same_two_ends_a_line_is_one_arrow_s_older_form(self):
+        line, arrow = '<graphic {} GraphicType="Line" ArrowType="{}" BoundingBox="36 0 0 0"/>', f"<arrow {{}} {self.ENDS}/>"
+        whole, plain = line.format("", "FullHead"), arrow.format("")
+        for inside, count in ((whole * 2, 2), (whole + plain * 2, 2), (whole * 2 + plain, 2), (whole * 2 + plain * 2, 2), (whole * 3 + plain, 3)):
+            with self.subTest(inside):
+                self.assertEqual(len(self.arrows(inside)[0]), count)
+        # (the arrow that a graphic names is that graphic's, and no other line's; a name of nothing says nothing)
+        both = line.format("", "Equilibrium") + line.format('SupersededBy="2"', "Resonance")
+        self.assertEqual(self.arrows(both + arrow.format('id="2"')), ([{**self.PLAIN, "kind": "equilibrium"}, {**self.PLAIN, "id": 2, "heads": 2}], []))
+        self.assertEqual(self.arrows(line.format('SupersededBy="8"', "FullHead") + arrow.format('id="2"')), ([self.PLAIN], []))
+        named = line.format('SupersededBy="2"', "FullHead") + arrow.format('id="2" ArrowheadHead="Full"')
+        self.assertEqual(len(self.arrows(named + line.format("", ""))[0]), 1)
+        self.assertEqual(len(self.arrows(named + plain)[0]), 2)
+        # (a curved arrow is no straight line between its ends, nor is an arc or a curve)
+        curved = {"what": "curved arrow", "count": 1, "how": "left-out"}
+        self.assertEqual(self.arrows(whole + arrow.format('AngularSize="90"')), ([self.PLAIN], [curved]))
+        self.assertEqual(self.arrows(whole.replace("Line", "Arc") + plain), ([self.PLAIN], [curved, self.NOT_TOLD]))
+        d, _ = self.read(whole + f'<curve CurveType="8" CurvePoints="0 0 0 9 36 9 36 0" {self.ENDS}/>', 'BondLength="18"')
+        self.assertEqual((len(d["arrows"]), len(d["curvedArrows"])), (1, 1))
+
     def test_one_in_both_forms_is_one_thing_in_brackets_too(self):
         _, notes = self.read(
             '<fragment><n id="5" p="10 0"/></fragment><graphic id="1" GraphicType="Line" ArrowType="FullHead" BoundingBox="0 9 36 9" SupersededBy="2"/><arrow id="2"/>'
@@ -1530,6 +1574,11 @@ class ArcsAndPictures(Reading):
         d, notes = self.read(f'<fragment><n id="2" p="100 100"/><n id="3" p="120 100" NodeType="Nickname"><t><s>Xy</s></t><fragment>{Structures.INNER}{beside}</fragment></n><b B="2" E="3"/></fragment>')
         self.assertIn("abbrev", d["atoms"][1])
         self.assertEqual({n["what"]: n["count"] for n in notes}, {"curved arrow": 1, "lines and shapes behind labels": 2})
+        # (an arrow in both forms that does not say so is one there too; one that is not shown is none)
+        line, arrow = '<graphic GraphicType="Line" BoundingBox="0 0 9 0" {}/>', '<arrow Head3D="9 0 0" Tail3D="0 0 0" {}/>'
+        for beside, count in ((line + arrow, 1), (line + arrow + arrow, 2), (line.format('Visible="no"') + arrow, 1), (line + arrow.format('Visible="no"'), 1)):
+            _, notes = self.read(f'<fragment><n id="2" p="100 100"/><n id="3" p="120 100" NodeType="Nickname"><t><s>Xy</s></t><fragment>{Structures.INNER}{beside.format("", "", "")}</fragment></n><b B="2" E="3"/></fragment>')
+            self.assertEqual([n["count"] for n in notes], [count])
 
 
 class Pages(Reading):
@@ -1662,8 +1711,21 @@ class LeftOut(Reading):
         self.assertEqual(notes, [{"what": "thing named madeup", "count": 1, "how": "left-out"}, {"what": "setting this reader does not know", "count": 1, "how": "left-out"}])
         # (a setting by itself is not worth a notice)
         self.assertEqual(self.read(self.WORDS + '<group Unheard="1"/>')[1], [])
-        # (words a program keeps with a drawing show nothing)
-        self.assertEqual(self.read(self.WORDS + '<annotation Keyword="a"><s>b</s></annotation>')[1], [])
+
+    def test_what_is_not_listed_and_has_no_place_on_the_page_is_not_said(self):
+        said = [{"what": "thing named madeup", "count": 1, "how": "left-out"}]
+        for inside, notes in (
+            ("<madeup/>", []), ('<madeup Keyword="a" id="4" extent="9 9" RotationAngle="9" color="4"><s>b</s></madeup>', []), ('<madeup><other><n id="7"/></other><b/></madeup>', []),
+            # (its own place, or that of a thing in it, however deep; whatever the case of its letters is, and what it says)
+            ('<madeup p="1 1"/>', said), ('<madeup BOUNDINGBOX=""/>', said), ('<madeup><other><deep><n p="1 1"/></deep></other><other/></madeup>', said), ('<madeup><t BoundingBox="0 0 9 9"/><s>b</s></madeup>', said),
+            ('<madeup Head3D="9 0 0" Tail3D="0 0 0"/>', said), ('<madeup p="1 1"/><madeup/>', said), ('<madeup/><madeup p="1 1"/><other/>', said), ('<madeup p="1 1"/><madeup CurvePoints="0 0"/>', [{**said[0], "what": "things named madeup", "count": 2}]),
+        ):
+            with self.subTest(inside):
+                self.assertEqual(self.read(self.WORDS + inside)[1], notes)
+        # (one that the file breaks off in, by what it held by then)
+        for inside, what in (('<madeup p="1 1"><n>', ["thing named madeup"]), ("<madeup><n>", [])):
+            text = paper(self.WORDS + inside)
+            self.assertEqual([n["what"] for n in self.taken(text)[1]], [*what, "rest of the file, from line 3"])
 
     def test_settings_the_specification_does_not_list_are_one_at_the_end(self):
         # (three kinds of them, one of them met twice; and what is lost first, then what is there in another look)
@@ -1708,11 +1770,11 @@ class LeftOut(Reading):
                     self.assertEqual(self.read(f"{self.WORDS}<{name}/>")[1], [{"what": tables.ONE[row.said], "count": 1, "how": "left-out"}])
 
     def test_the_settings_keep_their_place_among_no_more_kinds_than_meno_reads(self):
-        _, notes = self.read(self.WORDS + "".join(f"<made{n}/>" for n in range(200)) + '<group Own="1"/>')
+        _, notes = self.read(self.WORDS + "".join(f'<made{n} p="0 0"/>' for n in range(200)) + '<group Own="1"/>')
         self.assertEqual((len(notes), notes[-2]["what"], notes[-2]["count"], notes[-1]["what"]), (200, "other things, of further kinds", 2, "setting this reader does not know"))
 
     def test_no_more_kinds_are_said_than_meno_reads(self):
-        _, notes = self.read(self.WORDS + "".join(f"<made{i}/>" for i in range(300)))
+        _, notes = self.read(self.WORDS + "".join(f'<made{i} p="0 0"/>' for i in range(300)))
         self.assertEqual((len(notes), sum(n["count"] for n in notes)), (200, 300))
 
 
