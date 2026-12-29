@@ -29,6 +29,9 @@ form.
 
 Of a CDX file:
 
+- Its first 28 bytes are passed over but for the eight that tell it. What follows
+  is in the document, whether the document's own tag comes first there, stands in
+  the last six of the 28 bytes, or is nowhere.
 - Every item says how long it is, so one the specification does not list, a
   user's own among them, is passed over whole, and named by its number
   ("thing named 0xC001").

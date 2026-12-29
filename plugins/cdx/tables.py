@@ -429,6 +429,13 @@ PROPERTY_TAGS = {tag: names[0] for tag, names in PROPERTY_TAGS.items() if len(na
 # the properties that only this form has: a text's words, the two styles in one value each, a spectrum's points
 WORDS_TAG, LABEL_STYLE_TAG, CAPTION_STYLE_TAG, POINTS_TAG = 0x0700, 0x080A, 0x080B, 0x0A86
 FONTS_TAG, COLOURS_TAG = 0x0100, 0x0300
+
+
+def is_listed(tag):
+    """Whether an object or a property of this tag is in the published lists."""
+    return tag in OBJECT_TAGS or tag in (WORDS_TAG, LABEL_STYLE_TAG, CAPTION_STYLE_TAG, POINTS_TAG) or any(tag in row.tags for row in PROPERTIES.values())
+
+
 # what an embedded object's bytes may be: a picture that is handed over as it is, the first of these that the file holds;
 # or a form that is not
 PICTURES = {"PNG": "image/png", "JPEG": "image/jpeg"}
