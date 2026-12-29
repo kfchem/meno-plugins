@@ -120,6 +120,15 @@ def orders(text):
     return out
 
 
+def picture(text):
+    """A picture's bytes, two hexadecimal digits each; none where the text is not that. (It is no value of the drawing
+    that does not read, but a picture: it is said as one.)"""
+    try:
+        return bytes.fromhex(text)
+    except ValueError:
+        return None
+
+
 def _no(text):
     raise ValueError(f"not a value of it: {text[:40]}")
 
@@ -137,6 +146,9 @@ DECODERS = {
     "yes-no": yes_no,
     "elements": elements,
     "orders": orders,
+    "picture": picture,
+    # (whether there is any of it is all that is asked)
+    "held": lambda text: bool(text.strip()),
     **{f"one:{name}": one_of(values, tables.NAMED[name]) for name, values in tables.ONE_OF.items()},
     **{f"some:{name}": some_of(values) for name, values in tables.SOME_OF.items()},
 }
@@ -296,6 +308,8 @@ BYTES = {
     # (how many names: that there are any is all that is asked)
     "names": lambda data: str(abs(counted(data)[0])),
     "orders": order_bits,
+    "picture": lambda data: data,
+    "held": lambda data: len(data) > 0,
     **{f"one:{name}": _named_by(names) for name, names in tables.NAMED.items()},
     **{f"some:{name}": lambda data, names=names: _bits(unsigned(data), names) for name, names in tables.SOME_OF.items()},
 }

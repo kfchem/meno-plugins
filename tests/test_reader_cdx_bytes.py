@@ -10,18 +10,21 @@ import json
 import pathlib
 import random
 import struct
+import subprocess
 import sys
 import unittest
+import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
-    from test_reader_cdx import FOLDER, Reading, paper, tables, worker
+    from test_reader_cdx import CONTRACT, FOLDER, Reading, paper, tables, worker
 finally:
     sys.path.pop(0)
 
 import decode
 import from_bytes
 import model
+import to_record
 
 HEADER = bytes.fromhex("566A434430313030 04030201") + bytes(16)
 END = b"\0\0"
@@ -52,7 +55,8 @@ def coord(*points):
 
 
 def prop(tag, data=b""):
-    return u16(tag, len(data)) + data
+    # (a length that two bytes do not hold has four, after two with every bit set)
+    return (u16(tag, len(data)) if len(data) < 0xFFFF else u16(tag, 0xFFFF) + u32(len(data))) + data
 
 
 def obj(tag, i, *items):
@@ -504,6 +508,216 @@ class BothForms(Bytes):
         for name, some in (("a scheme", {"turned piece of text"}), ("shapes", {"half-headed arrow", "single bracket", "bold line"}), ("a query", {"hollow wedge", "mark of a racemate", "list of generic groups"})):
             notes = self.taken(file(DRAWINGS[name]()[0], document=TABLES))[1]
             self.assertLessEqual(some, {n["what"] for n in notes})
+
+
+def png():
+    """A picture of one grey pixel, made here."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"\0\x80")) + chunk(b"IEND", b"")
+
+
+ONE_PIXEL = png()
+# (the reader does not look into it: a JPEG's first bytes, and nothing of one after them)
+PHOTO = bytes.fromhex("ffd8ffe0") + b"made up, no picture" * 3
+FORMS = {
+    "MacPICT": 0x0A62, "WindowsMetafile": 0x0A63, "OLEObject": 0x0A64, "EnhancedMetafile": 0x0A65, "GIF": 0x0A6E, "TIFF": 0x0A6F, "BMP": 0x0A72,
+    "PNG": 0x0A70, "JPEG": 0x0A71, "Edition": 0x0A60, "EditionAlias": 0x0A61,
+}
+TAKES = {"one": 1000, "all": 1500, "part": 40}
+
+
+def picture(i, box, *given, **held):
+    """An embedded object in both forms: its box, and its bytes in each form named."""
+    at = [(0x0204, coord(box[1], box[0], box[3], box[2]), "BoundingBox", " ".join(map(str, box)))] if box else []
+    return thing(0x8009, "embeddedobject", i, [*at, *given, *((FORMS[name], data, name, data.hex()) for name, data in held.items())])
+
+
+class Pictures(Bytes):
+    """What is handed over of a file's pictures: a drawing 20 points a bond, so a point is 0.09 units."""
+
+    A, B = (100, 100, 200, 150), (100, 200, 140, 220)
+
+    def ask(self, sent, takes=TAKES):
+        """A question's answer, and the lines written before it."""
+        lines = []
+        kind, held = ("cdxml", {"text": sent}) if isinstance(sent, str) else ("cdx", {"bytes": base64.b64encode(sent).decode()})
+        told = {} if takes is None else {"takes": {"pictures": takes}}
+        return worker.answer(json.dumps({"id": 7, "op": "read", "kind": kind, "name": "a", **told, **held}), lines.append), lines
+
+    def joined(self, lines, part=TAKES["part"]):
+        """The bytes of each picture, its parts held to what Meno asks of them."""
+        out = {}
+        for line in lines:
+            self.assertEqual(list(line), ["event", "of", "picture", "at", "bytes"])
+            self.assertEqual((line["event"], line["of"]), ("part", 7))
+            self.assertLessEqual(len(line["bytes"]), part)
+            parts = out.setdefault(line["picture"], [])
+            self.assertEqual(line["at"], len(parts))
+            parts.append(base64.b64decode(line["bytes"], validate=True))
+        return {i: b"".join(parts) for i, parts in out.items()}
+
+    def both(self, *things, takes=TAKES):
+        """The pictures, their bytes and what is said, `{what: (count, how, as)}`: the same from both forms."""
+        held, xml = together((XX, '<t id="1" p="0 0" BoundingBox="0 0 9 9"><s>Xx</s></t>'), *things)
+        got = [self.ask(sent, takes) for sent in (file(held, document=BOND_LENGTH), paper(xml, 'BondLength="20"'))]
+        self.assertEqual(got[0], got[1])
+        a, lines = got[0]
+        d, notes = self.holds(a)
+        pictures, bytes_ = d.get("pictures", []), self.joined(lines, takes["part"] if takes else 0)
+        self.assertEqual({p["id"]: p["bytes"] for p in pictures}, {i: len(data) for i, data in bytes_.items()})
+        return pictures, bytes_, {n["what"]: (n["count"], n["how"], n.get("as")) for n in notes}
+
+    def test_a_png_alone_as_worked_out_by_hand(self):
+        # (nothing else on the page: its middle is the drawing's)
+        held, xml = picture(2, self.A, PNG=ONE_PIXEL)
+        for sent in (file(held, document=BOND_LENGTH), paper(xml, 'BondLength="20"')):
+            a, lines = self.ask(sent)
+            d, notes = self.holds(a)
+            self.assertEqual((d["atoms"], notes), ([], []))
+            self.assertEqual(d["pictures"], [{"id": 1, "x": 0, "y": 0, "w": 9, "h": 4.5, "media": "image/png", "bytes": len(ONE_PIXEL)}])
+            self.assertEqual(self.joined(lines), {1: ONE_PIXEL})
+            # (40 letters are 30 bytes)
+            self.assertEqual(len(lines), -(-len(ONE_PIXEL) // 30))
+
+    def test_a_jpeg_alone(self):
+        pictures, held, notes = self.both(picture(2, self.A, JPEG=PHOTO))
+        self.assertEqual(([p["media"] for p in pictures], held, notes), (["image/jpeg"], {1: PHOTO}, {}))
+
+    def test_a_picture_longer_than_two_bytes_can_say(self):
+        data = bytes(range(256)) * 300
+        self.assertEqual(self.both(picture(2, self.A, PNG=data), takes={"one": 100_000, "all": 100_000, "part": 4096})[1:], ({1: data}, {}))
+
+    def test_of_both_the_png_whichever_comes_first(self):
+        for forms in ({"JPEG": PHOTO, "PNG": ONE_PIXEL}, {"PNG": ONE_PIXEL, "JPEG": PHOTO, "BMP": b"BM"}):
+            pictures, held, notes = self.both(picture(2, self.A, **forms))
+            self.assertEqual(([p["media"] for p in pictures], held, notes), (["image/png"], {1: ONE_PIXEL}, {}))
+        # (one of no bytes is none)
+        self.assertEqual(self.both(picture(2, self.A, PNG=b"", JPEG=PHOTO))[1], {1: PHOTO})
+
+    def test_two_pictures_in_order_each_at_its_place(self):
+        held, xml = together(picture(2, self.A, PNG=ONE_PIXEL), picture(3, self.B, JPEG=PHOTO))
+        for sent in (file(held, document=BOND_LENGTH), paper(xml, 'BondLength="20"')):
+            a, lines = self.ask(sent)
+            d, _ = self.holds(a)
+            # (the box round both is 100 to 200 along and 100 to 220 down: its middle is 150, 160)
+            self.assertEqual([(p["id"], p["x"], p["y"], p["w"], p["h"]) for p in d["pictures"]], [(1, 0, 3.15, 9, 4.5), (2, -2.7, -4.5, 3.6, 1.8)])
+            self.assertEqual(self.joined(lines), {1: ONE_PIXEL, 2: PHOTO})
+            self.assertEqual([line["picture"] for line in lines], sorted(line["picture"] for line in lines))
+
+    def test_every_other_form_is_said_and_takes_no_room(self):
+        for name in ("MacPICT", "WindowsMetafile", "OLEObject", "EnhancedMetafile", "GIF", "TIFF", "BMP"):
+            with self.subTest(name):
+                self.assertEqual(self.both(picture(2, self.A, **{name: b"made up"})), ([], {}, {"picture that is not PNG or JPEG": (1, "left-out", None)}))
+        two = picture(2, self.A, GIF=b"a", TIFF=b"b"), picture(3, self.A, BMP=b"c", Edition=b"d")
+        self.assertEqual(self.both(*two)[2], {"pictures that are not PNG or JPEG": (2, "left-out", None)})
+        d, _ = self.holds(self.ask(file(XX, two[0][0], document=BOND_LENGTH))[0])
+        self.assertEqual([(c["start"]["x"], c["start"]["y"]) for c in d["captions"]], [(-0.405, 0.405)])
+
+    def test_an_object_with_no_picture_in_it_is_said(self):
+        self.assertEqual(self.both(picture(2, self.A)), ([], {}, {"embedded object with no picture in it": (1, "left-out", None)}))
+        self.assertEqual(self.both(picture(2, self.A, PNG=b""), picture(3, self.A, Edition=b"a", EditionAlias=b"b"))[2], {"embedded objects with no picture in them": (2, "left-out", None)})
+
+    def test_bad_hex_is_a_damaged_picture(self):
+        def told(forms):
+            a, lines = self.ask(paper(f'<t id="1" p="0 0"><s>Xx</s></t><embeddedobject id="2" BoundingBox="100 100 200 150" {forms}/>'))
+            return self.joined(lines), [(n["what"], n["count"], n["how"]) for n in self.holds(a)[1]]
+
+        for bad in ("8950zz", "895", "89 5 0", "\u0661\u0662"):
+            with self.subTest(bad):
+                self.assertEqual(told(f'PNG="{bad}"'), ({}, [("picture that does not read", 1, "damaged")]))
+        # (another form that reads is the picture; the value is still said)
+        self.assertEqual(told(f'PNG="zz" JPEG="{PHOTO.hex()}"'), ({1: PHOTO}, [("value that does not read", 1, "damaged")]))
+        self.assertEqual(told(f'PNG="{ONE_PIXEL.hex()}" JPEG="zz"'), ({1: ONE_PIXEL}, [("value that does not read", 1, "damaged")]))
+        # (letters of either case, and lines broken between bytes)
+        self.assertEqual(told(f'JPEG="{PHOTO[:9].hex().upper()}\n {PHOTO[9:].hex()}"'), ({1: PHOTO}, []))
+
+    def test_what_meno_does_not_take_is_said(self):
+        large = "picture too large for Meno"
+        self.assertEqual(self.both(picture(2, self.A, PNG=bytes(1000)))[1:], ({1: bytes(1000)}, {}))
+        self.assertEqual(self.both(picture(2, self.A, PNG=bytes(1001)))[1:], ({}, {large: (1, "left-out", None)}))
+        # (1500 in all: the second would pass that, the third fills it to the last byte)
+        three = [picture(i, self.A, PNG=bytes(size)) for i, size in ((2, 1000), (3, 501), (4, 500))]
+        self.assertEqual(self.both(*three)[1:], ({1: bytes(1000), 2: bytes(500)}, {large: (1, "left-out", None)}))
+
+    def test_no_more_pictures_than_a_drawing_holds(self):
+        most = CONTRACT["pictures"]["limits"]["count"]
+        pictures, _, notes = self.both(*(picture(i, self.A, PNG=b"a") for i in range(2, most + 4)))
+        self.assertEqual((len(pictures), notes), (most, {"pictures past the 200th": (2, "left-out", None)}))
+
+    def test_told_nothing_it_hands_nothing_over_and_says_so(self):
+        things = picture(2, self.A, PNG=ONE_PIXEL), picture(3, self.B, GIF=b"a"), picture(4, self.B)
+        for takes in (None, {}, [], {**TAKES, "part": 3}, {**TAKES, "one": "1000"}, {"one": 1, "all": 1}):
+            with self.subTest(takes):
+                a, lines = self.ask(file(XX, *(b for b, _ in things)), takes)
+                self.assertEqual((lines, "pictures" in a["result"]["drawing"]), ([], False))
+                self.assertEqual(a["result"]["notCarried"], [{"what": "pictures and other embedded objects", "count": 3, "how": "left-out"}])
+        self.assertEqual(self.both(*things, takes=None)[2], {"pictures and other embedded objects": (3, "left-out", None)})
+        alone = self.ask(file(things[0][0]), None)[0]
+        self.assertEqual(alone["error"], "The file holds no drawing that is read here. Left out: 1 picture or other embedded object.")
+
+    def test_a_turned_picture_stays_upright_and_is_said(self):
+        turned = 0x0205, coord(90), "RotationAngle", 90 * 65536
+        pictures, _, notes = self.both(picture(2, self.A, turned, PNG=ONE_PIXEL))
+        self.assertEqual([(p["w"], p["h"], "turn" in p) for p in pictures], [(9, 4.5, False)])
+        self.assertEqual(notes, {"turned picture": (1, "nearly", "an upright picture")})
+
+    def test_a_picture_with_no_place_or_no_size_or_too_far_out(self):
+        self.assertEqual(self.both(picture(2, None, PNG=ONE_PIXEL))[1:], ({}, {"picture with no place": (1, "damaged", None)}))
+        self.assertEqual(self.both(picture(2, (0, 5, 9, 5), PNG=ONE_PIXEL))[1:], ({}, {"picture of no size": (1, "left-out", None)}))
+        chain = far_out()
+        far = picture(50, (0, 30000, 9, 30009), PNG=ONE_PIXEL)
+        held, xml = together(chain, far)
+        for sent in (file(held), paper(xml)):
+            a, lines = self.ask(sent)
+            self.assertEqual(lines, [])
+            self.assertIn({"what": "picture placed too far out for a drawing", "count": 1, "how": "left-out"}, self.holds(a)[1])
+
+    def test_one_page_s_picture_stands_below_the_page_before(self):
+        pages = [obj(PAGE, n, picture(2, self.A, PNG=ONE_PIXEL)[0]) for n in (1, 2)]
+        d, _ = self.holds(self.ask(HEADER + obj(0x8000, 0, BOND_LENGTH, *pages) + END)[0])
+        # (4.5 high each, three bonds of 1.8 between)
+        self.assertEqual([p["y"] for p in d["pictures"]], [4.95, -4.95])
+
+    def test_the_parts_are_lines_before_the_answer(self):
+        asked = {"id": 7, "op": "read", "kind": "cdx", "takes": {"pictures": TAKES}, "bytes": base64.b64encode(file(picture(2, self.A, PNG=ONE_PIXEL)[0])).decode()}
+        out = subprocess.run([sys.executable, "-B", str(FOLDER / "worker.py")], input=json.dumps(asked), capture_output=True, text=True, check=True).stdout.splitlines()
+        ready, *parts, last = map(json.loads, out)
+        self.assertEqual((ready["event"], last["id"], last["ok"]), ("ready", 7, True))
+        self.assertEqual(self.joined(parts), {1: ONE_PIXEL})
+
+    def test_a_file_that_is_refused_hands_nothing_over(self):
+        was, to_record.MOST["captions"] = to_record.MOST["captions"], 0
+        try:
+            a, lines = self.ask(file(XX, picture(2, self.A, PNG=ONE_PIXEL)[0]))
+        finally:
+            to_record.MOST["captions"] = was
+        self.assertEqual((a["ok"], lines), (False, []))
+
+    def test_a_picture_s_bytes_are_held_once(self):
+        data = file(picture(2, self.A, PNG=ONE_PIXEL)[0])
+        held = from_bytes.read(data).document.children[0].children[0].props["PNG"]
+        self.assertIs(held.obj, data)
+
+    def test_damage_never_fails_but_in_words(self):
+        chance = random.Random(11)
+        held, xml = together((XX, '<t id="1" p="0 0"><s>Xx</s></t>'), picture(2, self.A, PNG=ONE_PIXEL, JPEG=PHOTO), picture(3, self.B, JPEG=PHOTO))
+        whole, text = file(held), paper(xml)
+        given = [whole[:n] for n in range(len(whole))] + [text[:n] for n in range(len(text))]
+        for _ in range(1500):
+            data, letters = bytearray(whole), list(text)
+            for _ in range(chance.randint(1, 4)):
+                data[chance.randrange(28, len(data))] = chance.choice((0, 1, 0x80, 0xFF, chance.randrange(256)))
+                letters[chance.randrange(150, len(letters))] = chance.choice("0123456789 -.")
+            given += [bytes(data), "".join(letters)]
+        for sent in given:
+            a, lines = self.ask(sent)
+            if not a["ok"]:
+                self.assertRegex(a["error"], r"^The file ")
+                continue
+            d, _ = self.holds(a)
+            self.assertEqual({p["id"]: p["bytes"] for p in d.get("pictures", [])}, {i: len(b) for i, b in self.joined(lines).items()})
 
 
 class Framing(Bytes):

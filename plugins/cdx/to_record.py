@@ -74,12 +74,19 @@ PAGES_APART = 3
 # how many pairs of bonds are looked at for which of two is in front
 PAIRS_MOST = 3_000_000
 # the most of each kind of thing that Meno takes in one drawing
-MOST = {"atoms": 20_000, "bonds": 40_000, "captions": 10_000, "arrows": 10_000, "pluses": 10_000, "shapes": 10_000}
+# (a picture past the last is left out alone)
+MOST = {"atoms": 20_000, "bonds": 40_000, "captions": 10_000, "arrows": 10_000, "pluses": 10_000, "shapes": 10_000, "pictures": 200}
 
 
-def drawing_of(file):
-    """`{drawing, notCarried}` of a file; NotRead where it holds no drawing."""
-    return _Walk(file).answer()
+def drawing_of(file, takes=None, hand=None):
+    """`{drawing, notCarried}` of a file; NotRead where it holds no drawing. `takes` is how many bytes Meno takes of one
+    picture (`one`) and of all of them (`all`), none where it takes none; each picture of the drawing is given to `hand`,
+    its id and its bytes, once nothing can be refused any more."""
+    walk = _Walk(file, takes)
+    out = walk.answer()
+    for made, data in zip(walk.pictures, walk.handed):
+        hand(made["id"], data)
+    return out
 
 
 def utf16(text):
@@ -121,6 +128,8 @@ class _Page:
         self.page = page
         self.fragments, self.texts, self.graphics, self.steps, self.newer = [], [], [], [], []
         self.nested, self.bracketed = [], []
+        # its embedded objects, where Meno takes pictures; and those of them that are one it takes
+        self.embedded, self.pictures = [], []
         self.by_id = {}
         # by each graphic read in place of its newer form, that form; and those of both forms that are not read
         self.later, self.twice = {}, set()
@@ -137,13 +146,16 @@ class _Page:
 class _Walk:
     CALLED = {"captions": "pieces of text", "pluses": "plus signs"}
 
-    def __init__(self, file):
+    def __init__(self, file, takes=None):
         self.file = file
+        self.takes = takes
         self.said = {}
         pages = file.document.of("page")
         if not pages:
             raise NotRead(f"The file breaks off at {file.broken}, before a page of it." if file.broken else "The file holds no page.")
         self.atoms, self.bonds, self.captions, self.arrows, self.pluses, self.shapes = [], [], [], [], [], []
+        # the pictures of the drawing, and the bytes of each
+        self.pictures, self.handed = [], []
         # each atom's id in the drawing, by its node
         self.atom_ids = {}
         # each atom of the drawing by its node, those behind labels too
@@ -236,6 +248,8 @@ class _Walk:
                         self.on.bracketed.append(group)
                         if group.id is not None:
                             self.on.by_id.setdefault(group.id, group)
+            elif thing.kind == "embeddedobject" and self.takes:
+                self.on.embedded.append(thing)
             elif row.said:
                 self.say(row.said)
             if thing.kind in ("page", "group", "fragment", "scheme", "step", "graphic"):
@@ -273,10 +287,11 @@ class _Walk:
         self.say_properties(self.file.document)
         if any(on.page.get("bgcolor") is None for on in self.pages):
             self.ground(self.file.document)
+        self.choose_pictures()
         self.measure()
         for self.on in self.pages:
             self.draw()
-        lists = {"captions": self.captions, "arrows": self.arrows, "pluses": self.pluses, "shapes": self.shapes}
+        lists = {"captions": self.captions, "arrows": self.arrows, "pluses": self.pluses, "shapes": self.shapes, "pictures": self.pictures}
         if not self.atoms and not any(lists.values()):
             raise NotRead(self.nothing())
         for name, things in {"atoms": self.atoms, "bonds": self.bonds, **lists}.items():
@@ -311,6 +326,8 @@ class _Walk:
             self.curve(thing) if thing.kind == "curve" else self.arrow(thing)
         for text in self.on.texts:
             self.caption(text)
+        for thing in self.on.pictures:
+            self.picture(thing)
         for step in self.on.steps:
             self.say_properties(step)
 
@@ -378,7 +395,7 @@ class _Walk:
         """The box round all that is on the page; none where that is nothing. Where it is more than a drawing holds, what
         is too far from the thing in the midst of the others is left out, a structure whole, and said."""
         on = self.on
-        boxes = [(thing, box) for thing in (*on.placed, *on.graphics, *on.newer, *on.texts) if (box := self.reach(thing))]
+        boxes = [(thing, box) for thing in (*on.placed, *on.graphics, *on.newer, *on.texts, *on.pictures) if (box := self.reach(thing))]
         whole = _around(box for _, box in boxes)
         if whole is None or self.fits(whole):
             return whole
@@ -393,9 +410,11 @@ class _Walk:
         for thing, _ in boxes:
             if id(thing) in far and thing.kind == "fragment":
                 self.say("structures placed too far out for a drawing")
+            elif id(thing) in far and thing.kind == "embeddedobject":
+                self.say("pictures placed too far out for a drawing")
             elif id(thing) in far:
                 self.say("words, lines and shapes placed too far out for a drawing")
-        on.placed, on.graphics, on.newer, on.texts = ([t for t in things if id(t) not in far] for things in (on.placed, on.graphics, on.newer, on.texts))
+        on.placed, on.graphics, on.newer, on.texts, on.pictures = ([t for t in things if id(t) not in far] for things in (on.placed, on.graphics, on.newer, on.texts, on.pictures))
         return _around(box for _, box in kept)
 
     def reach(self, thing):
@@ -1226,6 +1245,55 @@ class _Walk:
                 if types & names:
                     self.say(what, how="nearly", as_="plain shapes", shapes=i)
         self.shape(made)
+
+    # pictures
+
+    def choose_pictures(self):
+        """The embedded objects that are a picture Meno takes; of the others, why each is left out. (Before the pages are
+        measured: what is left out takes no room.)"""
+        room, count = (self.takes or {}).get("all"), 0
+        for on in self.pages:
+            for thing in on.embedded:
+                self.say_properties(thing)
+                held = [thing.get(form) for form in tables.PICTURES if form in thing.props]
+                _, data = self.bytes_of(thing)
+                if not data and None in held:
+                    self.say("pictures that do not read", how="damaged")
+                elif not data and any(thing.get(form) for form in tables.OTHER_FORMS):
+                    self.say("pictures that are not PNG or JPEG")
+                elif not data:
+                    self.say("embedded objects with no picture in them")
+                elif not thing.get("BoundingBox"):
+                    self.say("pictures with no place", how="damaged")
+                elif len(data) > min(self.takes["one"], room):
+                    self.say("pictures too large for Meno")
+                elif count == MOST["pictures"]:
+                    self.say("pictures past the 200th")
+                else:
+                    room, count = room - len(data), count + 1
+                    on.pictures.append(thing)
+                if data and None in held:
+                    # (its other form is there: the picture is not lost, a value is)
+                    self.file.damaged += 1
+
+    def bytes_of(self, thing):
+        """What an embedded object's picture is, and its bytes, in the first form of those handed over that it has;
+        none, where it has none."""
+        return next(((media, data) for form, media in tables.PICTURES.items() if (data := thing.get(form))), (None, None))
+
+    def picture(self, thing):
+        box = thing.get("BoundingBox")
+        wide, high = (round(self.scale * abs(box[n + 2] - box[n]), 6) for n in (0, 1))
+        if min(wide, high) < 0.01:
+            self.say("pictures of no size")
+            return
+        x, y = self.at((box[0] / 2 + box[2] / 2, box[1] / 2 + box[3] / 2))
+        media, data = self.bytes_of(thing)
+        # (which way a positive angle turns is not told)
+        if thing.get("RotationAngle"):
+            self.say("turned pictures", how="nearly", as_="upright pictures")
+        self.pictures.append({"id": len(self.pictures) + 1, "x": x, "y": y, "w": wide, "h": high, "media": media, "bytes": len(data)})
+        self.handed.append(data)
 
     def shape(self, made):
         # (a line's colour is its stroke)

@@ -288,15 +288,15 @@ PROPERTIES = _rows(
 0A3D FrameType string quiet
 0A60 Edition string quiet
 0A61 EditionAlias string quiet
-0A62 MacPICT string quiet
-0A63 WindowsMetafile string quiet
-0A64 OLEObject string quiet
-0A65 EnhancedMetafile string quiet
-0A6E GIF string quiet
-0A6F TIFF string quiet
-0A70 PNG string quiet
-0A71 JPEG string quiet
-0A72 BMP string quiet
+0A62 MacPICT held read
+0A63 WindowsMetafile held read
+0A64 OLEObject held read
+0A65 EnhancedMetafile held read
+0A6E GIF held read
+0A6F TIFF held read
+0A70 PNG picture read
+0A71 JPEG picture read
+0A72 BMP held read
 0A80 XSpacing string quiet
 0A81 XLow string quiet
 0A82 XType string quiet
@@ -422,6 +422,10 @@ PROPERTY_TAGS = {tag: names[0] for tag, names in PROPERTY_TAGS.items() if len(na
 # the properties that only this form has: a text's words, the two styles in one value each, a spectrum's points
 WORDS_TAG, LABEL_STYLE_TAG, CAPTION_STYLE_TAG, POINTS_TAG = 0x0700, 0x080A, 0x080B, 0x0A86
 FONTS_TAG, COLOURS_TAG = 0x0100, 0x0300
+# what an embedded object's bytes may be: a picture that is handed over as it is, the first of these that the file holds;
+# or a form that is not
+PICTURES = {"PNG": "image/png", "JPEG": "image/jpeg"}
+OTHER_FORMS = ("MacPICT", "WindowsMetafile", "OLEObject", "EnhancedMetafile", "GIF", "TIFF", "BMP")
 # the types (decode.py) of those that are held otherwise than as an attribute of the type in the table above
 IN_BYTES = {
     **dict.fromkeys(("Comment", "Header", "Footer", "AtomNumber"), "words"),
@@ -564,6 +568,16 @@ ONE = {
     "wavy lines": "wavy line",
     "words, lines and shapes placed too far out for a drawing": "piece of text, line or shape placed too far out",
     "words and shapes that brackets hold": "word or shape that brackets hold",
+    # pictures
+    "embedded objects with no picture in them": "embedded object with no picture in it",
+    "pictures of no size": "picture of no size",
+    "pictures past the 200th": "picture past the 200th",
+    "pictures placed too far out for a drawing": "picture placed too far out for a drawing",
+    "pictures that are not PNG or JPEG": "picture that is not PNG or JPEG",
+    "pictures that do not read": "picture that does not read",
+    "pictures too large for Meno": "picture too large for Meno",
+    "pictures with no place": "picture with no place",
+    "turned pictures": "turned picture",
     # the whole file
     "background colours": "background colour",
     "colours the file does not list": "colour the file does not list",
@@ -589,6 +603,7 @@ ONE = {
     "single bonds": "a single bond",
     "square brackets": "a pair of square brackets",
     "straight lines": "a straight line",
+    "upright pictures": "an upright picture",
     "upright words": "upright words",
     "wavy bonds": "a wavy bond",
     "wedges": "a wedge",

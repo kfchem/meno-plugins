@@ -88,6 +88,9 @@ class Reading(unittest.TestCase):
             self.assertEqual(len({t["id"] for t in things}), len(things))
             for thing in things:
                 self.assertTrue(fits(field, thing), f"{name}: {thing}")
+        self.assertLessEqual(len(d.get("pictures", [])), CONTRACT["pictures"]["limits"]["count"])
+        for p in d.get("pictures", []):
+            self.assertTrue(fits(CONTRACT["pictures"]["fields"], p), p)
         for c in d.get("captions", []):
             # (one place of the two, whole)
             self.assertIn({"x", "y", "start"} & set(c), ({"x", "y"}, {"start"}), c)

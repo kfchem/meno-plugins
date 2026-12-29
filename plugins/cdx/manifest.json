@@ -3,7 +3,7 @@
   "name": "CDX and CDXML drawings",
   "version": "0.1.0",
   "contract": 2,
-  "description": "Opens drawings in the CDX format and in CDXML, its XML form: structures, words, arrows and shapes, where they were drawn. Says what it leaves out.",
+  "description": "Opens drawings in the CDX format and in CDXML, its XML form: structures, words, arrows, shapes and pictures, where they were drawn. Says what it leaves out.",
   "licence": "Apache-2.0",
   "homepage": "https://github.com/kfchem/meno-plugins",
   "environment": "uv",

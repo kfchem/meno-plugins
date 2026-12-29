@@ -76,7 +76,9 @@ class _Reader:
         if length is None or at + length > len(self.data):
             return self.broken(start)
         if not self.passing:
-            self.property(tag, self.data[at:at + length])
+            # (a picture's bytes stay where they are: they are not held twice)
+            held = memoryview(self.data) if tables.PROPERTY_TAGS.get(tag) in tables.PICTURES else self.data
+            self.property(tag, held[at:at + length])
         return at + length
 
     def broken(self, at):
