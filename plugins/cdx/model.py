@@ -1,6 +1,6 @@
 """What a drawing file holds, whichever form it was written in: objects, each with its properties and the objects in it.
 
-The front end of each form (from_xml.py) fills this model; to_record.py reads it, and never the file.
+The front end of each form (from_xml.py, from_bytes.py) fills this model; to_record.py reads it, and never the file.
 """
 
 from dataclasses import dataclass, field
@@ -25,6 +25,8 @@ class Obj:
     props: dict = field(default_factory=dict)
     children: list = field(default_factory=list)
     where: str = ""
+    # whether the file breaks off in it
+    cut: bool = False
 
     def get(self, name, default=None):
         return self.props.get(name, default)
@@ -49,7 +51,7 @@ class File:
     colours: dict = field(default_factory=dict)
     # each typeface's name, by its id
     fonts: dict = field(default_factory=dict)
-    # words for a file that breaks off ("line 12"), none for one read to its end
+    # words for a file that breaks off ("line 12", "byte 340"), none for one read to its end
     broken: str | None = None
     # how many properties do not read as their type
     damaged: int = 0

@@ -74,7 +74,7 @@ OBJECTS = _rows(
 8014 crossreference cross-references
 8015 splitter quiet
 8016 table tables
-8017 bracketedgroup groups in brackets, as a repeat unit
+8017 bracketedgroup read
 8018 bracketattachment quiet
 8019 crossingbond quiet
 8020 border borders
@@ -84,7 +84,7 @@ OBJECTS = _rows(
 8024 tlclane quiet
 8025 tlcspot quiet
 8026 chemicalproperty computed properties
-8027 arrow arrows of the newer kind
+8027 arrow read
 0100 fonttable read
 0300 colortable read
 000E represent quiet
@@ -153,7 +153,7 @@ PROPERTIES = _rows(
 042E HDot yes-no wedged hydrogens shown as a dot
 042F HDash yes-no hashed hydrogens shown as a dash
 0430 Geometry string quiet
-0431 BondOrdering string quiet
+0431 BondOrdering ids read
 0432 Attachments ids read
 0433 GenericNickname string quiet
 0434 AltGroupID string links to alternative groups
@@ -174,14 +174,14 @@ PROPERTIES = _rows(
 0443 ShowNonTerminalCarbonLabels string quiet
 0444 HideImplicitHydrogens string quiet
 0445 ShowAtomEnhancedStereo string quiet
-0446 EnhancedStereoType string enhanced stereo groups
-0447 EnhancedStereoGroupNum string quiet
+0446 EnhancedStereoType one:EnhancedStereoType read
+0447 EnhancedStereoGroupNum integer read
 0500 Racemic yes-no marks of a racemate
 0501 Absolute yes-no marks of absolute configuration
 0502 Relative yes-no marks of relative configuration
 0503 Formula string quiet
 0504 Weight string quiet
-0505 ConnectionOrder string quiet
+0505 ConnectionOrder ids read
 0600 Order orders read
 0601 Display one:Display read
 0602 Display2 one:Display read
@@ -255,19 +255,19 @@ PROPERTIES = _rows(
 0A05 OrbitalType string quiet
 0A06 BracketType one:BracketType read
 0A07 SymbolType string read
-0A08 CurveType string quiet
+0A08 CurveType integer read
 0A20 HeadSize string quiet
-0A21 AngularSize string quiet
+0A21 AngularSize number read
 0A22 LipSize string quiet
 0A23 CurvePoints string quiet
-0A24 BracketUsage string quiet
+0A24 BracketUsage one:BracketUsage read
 0A25 PolymerRepeatPattern string quiet
 0A26 PolymerFlipType string quiet
-0A27 BracketedObjectIDs string quiet
+0A27 BracketedObjectIDs ids read
 0A28 RepeatCount string quiet
 0A29 ComponentOrder string quiet
 0A2A SRULabel string quiet
-0A2B GraphicID string quiet
+0A2B GraphicID id read
 0A2C BondID string quiet
 0A2D InnerAtomID string quiet
 0A2E CurvePoints3D string quiet
@@ -282,8 +282,8 @@ PROPERTIES = _rows(
 0A37 FillType string quiet
 0A38 CurveSpacing string quiet
 0A38 Closed string quiet
-0A3A Dipole string quiet
-0A3B NoGo string quiet
+0A3A Dipole yes-no read
+0A3B NoGo string read
 0A3C CornerRadius string quiet
 0A3D FrameType string quiet
 0A60 Edition string quiet
@@ -330,15 +330,15 @@ PROPERTIES = _rows(
 0BB0 ChemicalPropertyType string quiet
 0BB1 ChemicalPropertyDisplayID string quiet
 0BB2 ChemicalPropertyIsActive string quiet
-0C00 ReactionStepAtomMap string atom maps
+0C00 ReactionStepAtomMap pairs read
 0C01 ReactionStepReactants ids read
 0C02 ReactionStepProducts ids read
 0C03 ReactionStepPlusses ids read
 0C04 ReactionStepArrows ids read
 0C05 ReactionStepObjectsAboveArrow string quiet
 0C06 ReactionStepObjectsBelowArrow string quiet
-0C07 ReactionStepAtomMapManual string atom maps
-0C08 ReactionStepAtomMapAuto string atom maps
+0C07 ReactionStepAtomMapManual pairs read
+0C08 ReactionStepAtomMapAuto pairs read
 0D00 TagType string quiet
 0D03 Tracking string quiet
 0D04 Persistent string quiet
@@ -390,7 +390,15 @@ ONE_OF = {
     "LabelAlignment": _named("Auto Left Center Right Above Below Best"),
     "GraphicType": _named("Undefined Line Arc Rectangle Oval Orbital Bracket Symbol"),
     "BracketType": _named(_BRACKETS),
+    "BracketUsage": _named(
+        "Unspecified Unused1 Unused2 SRU Monomer Mer Copolymer CopolymerAlternating CopolymerRandom CopolymerBlock Crosslink "
+        "Graft Modification Component MixtureUnordered MixtureOrdered MultipleGroup Generic Anypolymer"
+    ),
+    "EnhancedStereoType": _named("Unspecified None Absolute Or And"),
 }
+# the name each number stands for (a second line put on its side by hand has 256 more)
+NAMED = {what: {n: name for name, n in names.items()} for what, names in ONE_OF.items()}
+NAMED["DoublePosition"].update({n + 256: name for n, name in list(NAMED["DoublePosition"].items())})
 SOME_OF = {
     "LineType": {"Solid": 0, "Dashed": 1, "Bold": 2, "Wavy": 4},
     "ArrowType": {
@@ -400,7 +408,40 @@ SOME_OF = {
     "RectangleType": {"Plain": 0, "RoundEdge": 1, "Shadow": 2, "Shaded": 4, "Filled": 8, "Dashed": 16, "Bold": 32},
     "OvalType": {"Plain": 0, "Circle": 1, "Shaded": 2, "Filled": 4, "Dashed": 8, "Bold": 16, "Shadowed": 32},
 }
-BOND_ORDERS = frozenset("1 2 3 4 5 6 0.5 1.5 2.5 3.5 4.5 5.5 dative ionic hydrogen threecenter".split())
+# (in the order of their bits, the lowest first)
+BOND_ORDER_BITS = "1 2 3 4 5 6 0.5 1.5 2.5 3.5 4.5 5.5 dative ionic hydrogen threecenter".split()
+BOND_ORDERS = frozenset(BOND_ORDER_BITS)
+
+# The form in bytes. An object is told by its tag; so is a property, and a tag printed for two properties is neither.
+OBJECT_TAGS = {tag: name for name, row in OBJECTS.items() for tag in row.tags if tag & 0x8000}
+PROPERTY_TAGS = {}
+for _name, _row in PROPERTIES.items():
+    for _tag in _row.tags:
+        PROPERTY_TAGS.setdefault(_tag, []).append(_name)
+PROPERTY_TAGS = {tag: names[0] for tag, names in PROPERTY_TAGS.items() if len(names) == 1}
+# the properties that only this form has: a text's words, the two styles in one value each, a spectrum's points
+WORDS_TAG, LABEL_STYLE_TAG, CAPTION_STYLE_TAG, POINTS_TAG = 0x0700, 0x080A, 0x080B, 0x0A86
+FONTS_TAG, COLOURS_TAG = 0x0100, 0x0300
+# the types (decode.py) of those that are held otherwise than as an attribute of the type in the table above
+IN_BYTES = {
+    **dict.fromkeys(("Comment", "Header", "Footer", "AtomNumber"), "words"),
+    **dict.fromkeys(("LabelSize", "CaptionSize"), "twentieths"),
+    **dict.fromkeys(("color", "LabelFont", "CaptionFont", "LabelFace", "CaptionFace", "NumHydrogens"), "unsigned"),
+    **dict.fromkeys(("FreeSites", "SubstituentsUpTo", "SubstituentsExactly"), "unsigned-text"),
+    **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "SymbolType", "NoGo"), "integer-text"),
+    **dict.fromkeys(("ImplicitHydrogens", "HDot", "HDash", "RxnChange"), "present"),
+    "WordWrapWidth": "integer",
+    # (in tenths of a degree here and in degrees in XML: whether there is any is all that is asked)
+    "AngularSize": "integer",
+    "BondLength": "coordinate",
+    "RotationAngle": "coordinate",
+    "Attachments": "counted-ids",
+    "AltGroupID": "id",
+    "GenericList": "names",
+    "EnhancedStereoGroupNum": "unsigned",
+}
+# the character set whose letters are told (the number of ISO 8859-1 in a table of typefaces)
+LATIN = 0x04E4
 
 # the bits of a run's face
 BOLD, ITALIC, UNDERLINE, OUTLINE, SHADOW, LOW, HIGH = 1, 2, 4, 8, 16, 32, 64
@@ -410,8 +451,6 @@ BOLD, ITALIC, UNDERLINE, OUTLINE, SHADOW, LOW, HIGH = 1, 2, 4, 8, 16, 32, 64
 # end, when the counts of the file are added up.
 ONE = {
     # objects and properties of the tables above
-    "arrows of the newer kind": "arrow of the newer kind",
-    "atom maps": "atom map",
     "atom numbers": "atom number",
     "borders": "border",
     "comments": "comment",
@@ -421,7 +460,7 @@ ONE = {
     "curves": "curve",
     "enhanced stereo groups": "enhanced stereo group",
     "geometric features": "geometric feature",
-    "groups in brackets, as a repeat unit": "group in brackets, as a repeat unit",
+    "hashed bonds behind labels": "hashed bond behind a label",
     "hashed hydrogens shown as a dash": "hashed hydrogen shown as a dash",
     "isotopic abundances": "isotopic abundance",
     "limits on a bond's ring": "limit on a bond's ring",
@@ -459,15 +498,18 @@ ONE = {
     "isotopes out of range": "isotope out of range",
     "isotopes the labels do not show": "isotope the label does not show",
     "labels in several colours or weights": "label in several colours or weights",
+    "labels in letters of a set that is not known": "label in letters of a set that is not known",
     "letters of labels past the 200th": "letter of a label past the 200th",
+    "pairs of mapped atoms": "pair of mapped atoms",
     "points with no label": "point with no label",
     "radicals spread over several atoms": "radical spread over several atoms",
     "radicals the labels do not show": "radical the label does not show",
     "repeat counts of link atoms": "repeat count of a link atom",
+    "structures placed too far out for a drawing": "structure placed too far out for a drawing",
     "structures behind abbreviations": "structure behind an abbreviation",
     "structures with atoms that have no place": "structure with an atom that has no place",
     # bonds
-    "aromatic bonds": "aromatic bond",
+    "aromatic bonds drawn as wedges or wavy bonds": "aromatic bond drawn as a wedge or wavy bond",
     "bonds of several orders": "bond of several orders",
     **{f"bonds of order {n}": f"bond of order {n}" for n in ("0.5", "2.5", "3.5", "4.5", "5", "5.5", "6")},
     "bonds that do not join two atoms of their own": "bond that does not join two atoms of its own",
@@ -486,43 +528,59 @@ ONE = {
     "typefaces of names that do not read": "typeface of a name that does not read",
     "turned words": "turned piece of text",
     "underlined, outlined or shadowed words": "underlined, outlined or shadowed piece of text",
+    "words in letters of a set that is not known": "piece of text in letters of a set that is not known",
     "words in several sizes": "piece of text in several sizes",
     "words longer than 200000 letters": "piece of text longer than 200000 letters",
     "words whose box the file does not give": "piece of text whose box the file does not give",
     "words with no place": "piece of text with no place",
     # lines, arrows, shapes
     "arcs": "arc",
+    "arrows that may be crossed out": "arrow that may be crossed out",
+    "arrows whose ends the file does not give": "arrow whose ends the file does not give",
+    "arrows whose kind is not told": "arrow whose kind is not told",
+    "atoms in brackets that are not in the drawing": "atom in brackets that is not in the drawing",
     "bold lines": "bold line",
     "circles of no size": "circle of no size",
     "crossed-out arrows of another kind": "crossed-out arrow of another kind",
     "curly brackets": "pair of curly brackets",
+    "curved arrows": "curved arrow",
     "graphics of no kind given": "graphic of no kind given",
+    "groups in brackets, as a repeat unit": "group in brackets, as a repeat unit",
+    "groups in brackets there a number of times": "group in brackets there a number of times",
     "half-headed arrows": "half-headed arrow",
     "hollow arrows": "hollow arrow",
     "lines and shapes with no place": "line or shape with no place",
+    "lines and shapes behind labels": "line or shape behind a label",
+    "mixtures and their parts in brackets": "mixture or part of one in brackets",
     "lines of no length": "line of no length",
     "orbitals": "orbital",
     "ovals whose shorter axis the file does not give": "oval whose shorter axis the file does not give",
+    "polymer units in brackets": "polymer unit in brackets",
     "rounded corners": "shape with rounded corners",
     "shades and shadows of shapes": "shade or shadow of a shape",
     "shapes and brackets given by two points on one line": "shape or bracket given by two points on one line",
     "single brackets": "single bracket",
     "symbols (charges, electrons and the like)": "symbol (a charge, an electron or the like)",
     "wavy lines": "wavy line",
+    "words, lines and shapes placed too far out for a drawing": "piece of text, line or shape placed too far out",
+    "words and shapes that brackets hold": "word or shape that brackets hold",
     # the whole file
     "background colours": "background colour",
     "colours the file does not list": "colour the file does not list",
-    "further pages": "further page",
+    "pages past the last that a drawing has room for": "page past the last that a drawing has room for",
     "properties": "property",
     "things": "thing",
     "values that do not read": "value that does not read",
     # what a thing is drawn as (`as`)
+    "arrows with no cross": "an arrow with no cross",
     "bonds to a point": "a bond to a point",
     "dashed bonds": "a dashed bond",
     "labels in one": "a label in one",
+    "Latin letters": "Latin letters",
     "lines of the usual width": "a line of the usual width",
     "plain arrows": "a plain arrow",
     "plain bonds": "a plain bond",
+    "plain brackets": "a pair of plain brackets",
     "plain crossed-out arrows": "a plain crossed-out arrow",
     "plain lines": "a plain line",
     "plain shapes": "a plain shape",

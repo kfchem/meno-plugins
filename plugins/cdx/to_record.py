@@ -48,6 +48,29 @@ NOTHING_OF = {
     "RingBondCount": (None, "", "Unspecified", "-1"),
     "Translation": (*NOTHING, "Equal"),
 }
+# the pairs of atoms that a reaction step says are one: each may stand in more than one of these
+ATOM_MAPS = ("ReactionStepAtomMap", "ReactionStepAtomMapManual", "ReactionStepAtomMapAuto")
+MAPS_MOST = 9999
+# what a group in brackets is, which plain brackets do not say: every use but these is a polymer's
+BRACKET_USES = {
+    **dict.fromkeys(("Unspecified", "Unused1", "Unused2"), None),
+    "MultipleGroup": "groups in brackets there a number of times",
+    **dict.fromkeys(("Component", "MixtureUnordered", "MixtureOrdered"), "mixtures and their parts in brackets"),
+}
+POLYMER = "polymer units in brackets"
+# the bits of a curve's type that give it a head: whole or half, at its end or its start
+CURVE_HEADS = 8 | 16 | 32 | 64
+STEREO_KINDS = {"Absolute": "abs", "Or": "or", "And": "and"}
+STEREO_MOST = 9999
+# how deep in one another the structures behind labels are read, and the most atoms, bonds and ways out behind one
+BEHIND_DEEP = 8
+BEHIND_ATOMS, BEHIND_BONDS, BEHIND_WAYS = 500, 1000, 24
+# how far from the middle a drawing goes
+FAR = 5000
+# the shortest an arrow is, and the least width of words
+SHORT = 0.001
+# how many usual bonds a page stands below what is on the one before it
+PAGES_APART = 3
 # how many pairs of bonds are looked at for which of two is in front
 PAIRS_MOST = 3_000_000
 # the most of each kind of thing that Meno takes in one drawing
@@ -70,6 +93,18 @@ def clean(text):
     return re.sub("[\x00-\x08\x0e-\x1f\x7f-\x9f]", "", text)
 
 
+def _around(boxes):
+    """The box round boxes, each left, top, right and bottom; none round none."""
+    sides = list(zip(*boxes))
+    return (min(sides[0]), min(sides[1]), max(sides[2]), max(sides[3])) if sides else None
+
+
+def _ends(arrow):
+    """An arrow's tail and head, where it gives both; else none."""
+    head, tail = arrow.get("Head3D"), arrow.get("Tail3D")
+    return (tail[:2], head[:2]) if head and tail else None
+
+
 def _cross(p, q, r, s):
     """Whether the lines from p to q and from r to s cross, each between the ends of the other."""
 
@@ -77,6 +112,26 @@ def _cross(p, q, r, s):
         return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 
     return side(p, q, r) * side(p, q, s) < 0 and side(r, s, p) * side(r, s, q) < 0
+
+
+class _Page:
+    """What is on one page, by kind: its ids are its own, and so is where it stands."""
+
+    def __init__(self, page):
+        self.page = page
+        self.fragments, self.texts, self.graphics, self.steps, self.newer = [], [], [], [], []
+        self.nested, self.bracketed = [], []
+        self.by_id = {}
+        # by each graphic read in place of its newer form, that form; and those of both forms that are not read
+        self.later, self.twice = {}, set()
+        # by each thing behind a label, the node that has the label
+        self.label_of = {}
+        # those of its structures whose atoms all have a place
+        self.placed = []
+        # how much further down than the file says it stands, in points
+        self.down = 0
+        # each bond drawn, with its two places in the file and its depth
+        self.laid = []
 
 
 class _Walk:
@@ -88,22 +143,42 @@ class _Walk:
         pages = file.document.of("page")
         if not pages:
             raise NotRead(f"The file breaks off at {file.broken}, before a page of it." if file.broken else "The file holds no page.")
-        self.page = pages[0]
-        if len(pages) > 1:
-            self.say("further pages", len(pages) - 1)
-        self.settings = (self.page, file.document)
-        self.fragments, self.texts, self.graphics, self.steps, self.newer = [], [], [], [], []
-        self.by_id = {}
-        self.gather(self.page)
-        replaced = {g.get("SupersededBy") for g in self.graphics} - {None}
-        for thing in self.newer:
-            # (an object a graphic names as its newer form is that graphic again)
-            if thing.id not in replaced:
-                self.say(tables.OBJECTS[thing.kind].said)
-        self.pluses_named = {i for s in self.steps for i in s.get("ReactionStepPlusses", ())}
         self.atoms, self.bonds, self.captions, self.arrows, self.pluses, self.shapes = [], [], [], [], [], []
-        # each atom's id in the drawing, by its node; and each bond drawn, with its two places in the file and its depth
-        self.atom_ids, self.laid = {}, []
+        # each atom's id in the drawing, by its node
+        self.atom_ids = {}
+        # each atom of the drawing by its node, those behind labels too
+        self.made = {}
+        # the last number of mapped atoms, and how many pairs of bonds were looked at
+        self.mapped, self.looked = 0, 0
+        self.pages = []
+        for page in pages:
+            # (the page that is read: `gather` and the rest of the walk look at this one alone)
+            self.on = _Page(page)
+            self.pages.append(self.on)
+            self.sort_out()
+
+    def sort_out(self):
+        """The things of the page, each where it is read."""
+        on = self.on
+        self.gather(on.page)
+        # (what stands behind a label comes after what is on the page, where both have one id)
+        for node in on.nested:
+            for thing in node.walk():
+                on.label_of[id(thing)] = node
+                if thing.id is not None:
+                    on.by_id.setdefault(thing.id, thing)
+        # (an object a graphic names as its newer form is that graphic again: one of the two is read)
+        newer = {thing.id: thing for thing in on.newer if thing.id is not None}
+        for graphic in on.graphics:
+            if later := newer.get(graphic.get("SupersededBy")):
+                if self.older_tells(graphic, later):
+                    on.later[id(graphic)] = later
+                    on.twice.add(id(later))
+                else:
+                    on.twice.add(id(graphic))
+        on.graphics = [g for g in on.graphics if id(g) not in on.twice]
+        on.newer = [thing for thing in on.newer if id(thing) not in on.twice]
+        on.pluses_named = {i for s in on.steps for i in s.get("ReactionStepPlusses", ())}
 
     # what is not carried
 
@@ -146,23 +221,39 @@ class _Walk:
     def gather(self, holder):
         for thing in holder.children:
             if thing.id is not None:
-                self.by_id.setdefault(thing.id, thing)
+                self.on.by_id.setdefault(thing.id, thing)
             if thing.get("Visible") is False:
                 continue
             row = tables.OBJECTS[thing.kind]
-            into = {"fragment": self.fragments, "t": self.texts, "graphic": self.graphics, "step": self.steps}.get(thing.kind)
+            into = {"fragment": self.on.fragments, "t": self.on.texts, "graphic": self.on.graphics, "step": self.on.steps}.get(thing.kind)
             if into is not None:
                 into.append(thing)
             if thing.kind in ("arrow", "curve"):
-                self.newer.append(thing)
+                self.on.newer.append(thing)
+            elif thing.kind == "bracketedgroup":
+                for group in thing.walk():
+                    if group.kind == "bracketedgroup":
+                        self.on.bracketed.append(group)
+                        if group.id is not None:
+                            self.on.by_id.setdefault(group.id, group)
             elif row.said:
                 self.say(row.said)
             if thing.kind in ("page", "group", "fragment", "scheme", "step", "graphic"):
                 self.gather(thing)
             elif thing.kind == "n":
                 self.gather_tags(thing)
+                if thing.of("fragment"):
+                    self.on.nested.append(thing)
             elif thing.kind in ("t", "b"):
                 self.gather_tags(thing)
+
+    def older_tells(self, graphic, later):
+        """Whether a graphic is read, and not the newer form of it that the file gives too: of an arrow the older form
+        tells the kind, where the published text leaves the newer one's open; but not that it is curved."""
+        if later.kind == "curve" or later.get("AngularSize"):
+            return False
+        box = graphic.get("BoundingBox")
+        return graphic.get("GraphicType") == "Arc" or bool(box) and box[:2] != box[2:]
 
     def gather_tags(self, thing):
         for tag in thing.of("objecttag"):
@@ -171,7 +262,7 @@ class _Walk:
 
     def setting(self, name, first=()):
         """A setting, from the nearest that says it: the things of `first`, the page, the document."""
-        for holder in (*first, *self.settings):
+        for holder in (*first, self.on.page, self.file.document):
             if holder.get(name) is not None:
                 return holder.get(name)
         return None
@@ -179,29 +270,19 @@ class _Walk:
     # the answer
 
     def answer(self):
-        for holder in self.settings:
-            self.say_properties(holder)
-        ground = self.colour_of(self.page.get("bgcolor", self.file.document.get("bgcolor", 2)))
-        if ground not in (None, "#ffffff"):
-            self.say("background colours")
-        placed = self.placed_fragments()
-        self.measure(placed)
-        for fragment in placed:
-            self.structure(fragment)
-        self.crossings()
-        for graphic in self.graphics:
-            self.graphic(graphic)
-        for text in self.texts:
-            self.caption(text)
-        for step in self.steps:
-            self.say_properties(step)
+        self.say_properties(self.file.document)
+        if any(on.page.get("bgcolor") is None for on in self.pages):
+            self.ground(self.file.document)
+        self.measure()
+        for self.on in self.pages:
+            self.draw()
         lists = {"captions": self.captions, "arrows": self.arrows, "pluses": self.pluses, "shapes": self.shapes}
         if not self.atoms and not any(lists.values()):
             raise NotRead(self.nothing())
         for name, things in {"atoms": self.atoms, "bonds": self.bonds, **lists}.items():
             if len(things) > MOST[name]:
                 raise NotRead(f"The file holds {len(things)} {self.CALLED.get(name, name)}, and a drawing holds {MOST[name]} at most.")
-        label = self.setting("LabelSize")
+        label = self.label_size
         drawing = {
             "format": "meno-structure",
             "version": FORM,
@@ -213,6 +294,26 @@ class _Walk:
         }
         return {"drawing": drawing, "notCarried": self.not_carried()}
 
+    def ground(self, holder):
+        if self.colour_of(holder.get("bgcolor", 2)) not in (None, "#ffffff"):
+            self.say("background colours")
+
+    def draw(self):
+        """The things of the page, into the drawing."""
+        for fragment in self.on.placed:
+            self.structure(fragment)
+        self.crossings()
+        self.maps()
+        self.pair_brackets()
+        for graphic in self.on.graphics:
+            self.graphic(graphic)
+        for thing in self.on.newer:
+            self.curve(thing) if thing.kind == "curve" else self.arrow(thing)
+        for text in self.on.texts:
+            self.caption(text)
+        for step in self.on.steps:
+            self.say_properties(step)
+
     def nothing(self):
         said = [f"{n['count']} {n['what']}" for n in self.not_carried()]
         return "The file holds no drawing that is read here." + (f" Left out: {', '.join(said[:5])}." if said else "")
@@ -221,7 +322,7 @@ class _Walk:
 
     def placed_fragments(self):
         out = []
-        for fragment in self.fragments:
+        for fragment in self.on.fragments:
             nodes = fragment.of("n")
             if all(n.get("p") for n in nodes):
                 out.append(fragment)
@@ -230,32 +331,98 @@ class _Walk:
                 self.say("structures with atoms that have no place", how="damaged")
         return out
 
-    def measure(self, fragments):
-        """The one scale of the file, and the point that becomes the drawing's middle."""
-        lengths, points = [], []
-        for fragment in fragments:
-            nodes = {n.id: n for n in fragment.of("n") if n.id is not None}
-            points += [n.get("p") for n in fragment.of("n")]
-            for b in fragment.of("b"):
-                ends = [nodes.get(b.get(e)) for e in "BE"]
-                if all(ends) and not any(n.of("t") or n.get("NodeType", "Element") != "Element" for n in ends):
-                    lengths.append(math.dist(ends[0].get("p"), ends[1].get("p")))
-        for thing in (*self.graphics, *self.texts):
-            if box := thing.get("BoundingBox"):
-                points += [box[:2], box[2:]]
-            elif thing.get("p"):
-                points.append(thing.get("p"))
+    def measure(self):
+        """The one scale of the file; the pages one under another; and the point that becomes the drawing's middle."""
+        lengths, given = [], None
+        for self.on in self.pages:
+            self.say_properties(self.on.page)
+            if self.on.page.get("bgcolor") is not None:
+                self.ground(self.on.page)
+            self.on.placed = self.placed_fragments()
+            given = given or self.setting("BondLength")
+            for fragment in self.on.placed:
+                nodes = {n.id: n for n in fragment.of("n") if n.id is not None}
+                for b in fragment.of("b"):
+                    ends = [nodes.get(b.get(e)) for e in "BE"]
+                    if all(ends) and not any(n.of("t") or n.get("NodeType", "Element") != "Element" for n in ends):
+                        lengths.append(math.dist(ends[0].get("p"), ends[1].get("p")))
         lengths = [n for n in lengths if n > 0]
-        given = self.setting("BondLength")
         usual = statistics.median(lengths) if len(lengths) >= 3 else given if given and given > 0 else BOND_POINTS
         self.bond_points = min(max(usual, 0.1), 1000)
         self.scale = BOND / self.bond_points
-        xs, ys = [p[0] for p in points] or [0], [p[1] for p in points] or [0]
-        self.middle = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+        self.on = self.pages[0]
+        self.label_size = self.setting("LabelSize")
+        whole, pages = None, []
+        for self.on in self.pages:
+            box = self.within()
+            # (a page with nothing on it takes no room)
+            if box:
+                if whole:
+                    self.on.down = whole[3] + PAGES_APART * self.bond_points - box[1]
+                    box = _around([whole, (box[0], box[1] + self.on.down, box[2], box[3] + self.on.down)])
+                    if not self.fits(box):
+                        self.say("pages past the last that a drawing has room for")
+                        continue
+                whole = box
+            pages.append(self.on)
+        self.pages = pages
+        left, top, right, bottom = whole or (0, 0, 0, 0)
+        # (halved before they are added: the sum of two places may be past the largest number)
+        self.middle = left / 2 + right / 2, top / 2 + bottom / 2
+
+    def fits(self, box):
+        """Whether a box is no wider and no higher than a drawing goes."""
+        return all(self.scale * (box[n + 2] - box[n]) <= 2 * FAR for n in (0, 1))
+
+    def within(self):
+        """The box round all that is on the page; none where that is nothing. Where it is more than a drawing holds, what
+        is too far from the thing in the midst of the others is left out, a structure whole, and said."""
+        on = self.on
+        boxes = [(thing, box) for thing in (*on.placed, *on.graphics, *on.newer, *on.texts) if (box := self.reach(thing))]
+        whole = _around(box for _, box in boxes)
+        if whole is None or self.fits(whole):
+            return whole
+        middles = [(box[0] / 2 + box[2] / 2, box[1] / 2 + box[3] / 2) for _, box in boxes if self.fits(box)]
+        kept = []
+        if middles:
+            usual = [statistics.median(sides) for sides in zip(*middles)]
+            x, y = min(middles, key=lambda at: math.dist(at, usual))
+            kept = [(thing, box) for thing, box in boxes if all(self.scale * abs(side) <= FAR for side in (box[0] - x, box[1] - y, box[2] - x, box[3] - y))]
+        near = {id(thing) for thing, _ in kept}
+        far = {id(thing) for thing, _ in boxes} - near
+        for thing, _ in boxes:
+            if id(thing) in far and thing.kind == "fragment":
+                self.say("structures placed too far out for a drawing")
+            elif id(thing) in far:
+                self.say("words, lines and shapes placed too far out for a drawing")
+        on.placed, on.graphics, on.newer, on.texts = ([t for t in things if id(t) not in far] for things in (on.placed, on.graphics, on.newer, on.texts))
+        return _around(box for _, box in kept)
+
+    def reach(self, thing):
+        """The box a thing takes on its page, left, top, right and bottom; none for one with no place."""
+        if thing.kind == "fragment":
+            return _around([(*n.get("p"), *n.get("p")) for n in thing.of("n")])
+        if thing.kind in ("arrow", "curve"):
+            ends = thing.kind == "arrow" and not thing.get("AngularSize") and _ends(thing)
+            return _around([(*p, *p) for p in ends]) if ends else None
+        box, place = thing.get("BoundingBox"), thing.get("p")
+        if box and thing.get("GraphicType") == "Oval":
+            size = math.dist(box[:2], box[2:])
+            return box[0] - size, box[1] - size, box[0] + size, box[1] + size
+        if box:
+            return _around([(*box[:2], *box[:2]), (*box[2:], *box[2:])])
+        if place and thing.kind == "t":
+            words, _, size, _ = self.runs(thing)
+            if not words.strip():
+                return None
+            x, y = self.about(words, place, size or 12, self.words_side(thing))
+            wide, high = self.rough(words, size or 12)
+            return x - wide / 2, y - high / 2, x + wide / 2, y + high / 2
+        return None
 
     def at(self, point):
         """A point of the file, in the drawing: y runs down in the one and up in the other."""
-        return round(self.scale * (point[0] - self.middle[0]), 6) + 0.0, round(-self.scale * (point[1] - self.middle[1]), 6) + 0.0
+        return round(self.scale * (point[0] - self.middle[0]), 6) + 0.0, round(-self.scale * (point[1] + self.on.down - self.middle[1]), 6) + 0.0
 
     # colours
 
@@ -283,11 +450,11 @@ class _Walk:
             if node.id is not None:
                 near.setdefault(node.id, node)
             x, y = self.at(node.get("p"))
-            self.atoms.append({"id": i, "x": x, "y": y, **self.atom(node, i)})
-            self.say_properties(node, atoms=i)
-        joined = set()
+            self.atoms.append({"id": i, "x": x, "y": y, **self.stated_atom(node, i)})
+            self.made[id(node)] = self.atoms[-1]
+        joined, met = set(), {}
         for bond in fragment.of("b"):
-            ends = [near.get(bond.get(e)) or self.by_id.get(bond.get(e)) for e in "BE"]
+            ends = [near.get(bond.get(e)) or self.on.by_id.get(bond.get(e)) for e in "BE"]
             a, b = (self.atom_ids.get(id(n)) for n in ends)
             if a is None or b is None or a == b or frozenset((a, b)) in joined:
                 self.say("bonds that do not join two atoms of their own", how="damaged")
@@ -297,13 +464,186 @@ class _Walk:
             made = {"id": i, "a": a, "b": b, **self.bond(bond, i, a, b), **self.own_colour(bond.get("color"))}
             self.attachments(made, ends, near)
             self.bonds.append(made)
-            self.laid.append((*sorted((ends[0].get("p"), ends[1].get("p"))), bond.get("Z", 0), made))
+            self.on.laid.append((*sorted((ends[0].get("p"), ends[1].get("p"))), bond.get("Z", 0), made))
             self.say_properties(bond, bonds=i)
+            for node, other in (ends, ends[::-1]):
+                met.setdefault(id(node), []).append((bond, other))
+        for node in fragment.of("n"):
+            if node.of("fragment"):
+                self.abbreviation(node, met.get(id(node), []))
+
+    # structures behind labels
+
+    def abbreviation(self, node, met):
+        """The structure that the file gives behind a label, into the label's atom, each of its atoms by where it is from
+        there; `met`: the bonds drawn to the label, each with the atom at its other end."""
+        i = self.atom_ids[id(node)]
+        label = self.atoms[i - 1]
+        self.behind_at = label["x"], label["y"]
+        held = self.behind(node, [bond for bond, _ in met], 1, atoms=i)
+        if held is None:
+            return
+        atoms, bonds, ways = held
+        made = []
+        for inner, given in atoms:
+            x, y = self.at(inner.get("p"))
+            made.append({**given, "x": round(x - label["x"], 6) + 0.0, "y": round(y - label["y"], 6) + 0.0})
+            self.made[id(inner)] = made[-1]
+        label["abbrev"] = {"atoms": made, "bonds": bonds, "attach": ways}
+        if met:
+            x, y = self.at(met[0][1].get("p"))
+            x, y = round(x - label["x"], 6) + 0.0, round(y - label["y"], 6) + 0.0
+            if 0 < max(abs(x), abs(y)) <= FAR:
+                label["abbrev"]["toward"] = {"x": x, "y": y}
+
+    def behind(self, node, bonds, depth, **on):
+        """`inside`, and what is said of it on the label; where it is none, that alone is said."""
+        was, self.said = self.said, {}
+        made = self.inside(node, bonds, depth)
+        said, self.said = self.said, was
+        if made is None:
+            self.say("structures behind abbreviations", **on)
+            return None
+        for (what, how, as_), (count, _) in said.items():
+            self.say(what, count, how, as_, **on)
+        return made
+
+    def inside(self, node, bonds, depth):
+        """What stands behind a label, as the file gives it: its atoms, each `(node, atom)`; its bonds; and for each of
+        `bonds`, those to the label, the place of the atom it goes to. A label in it that has a structure of its own is
+        that structure, in its place. None where the file does not tell it whole, or the drawing cannot hold it."""
+        fragments = node.of("fragment")
+        if depth > BEHIND_DEEP or node.cut or len(fragments) != 1 or node.get("NodeType") not in ("Nickname", "Fragment") or not self.labelled(node):
+            return None
+        fragment = fragments[0]
+        near, met, joined = {}, {}, []
+        ways, own = [], []
+        for n in fragment.of("n"):
+            if n.id is not None:
+                near.setdefault(n.id, n)
+            met[id(n)] = []
+            (ways if n.get("NodeType") == "ExternalConnectionPoint" else own).append(n)
+        if not own or any(not n.get("p") or n.get("NodeType") in ("MultiAttachment", "VariableAttachment") for n in own):
+            return None
+        for bond in fragment.of("b"):
+            ends = [near.get(bond.get(e)) for e in "BE"]
+            if None in ends or ends[0] is ends[1]:
+                return None
+            for n in ends:
+                met[id(n)].append(bond)
+            joined.append((bond, ends))
+        self.beside(fragment)
+        atoms, held, place = [], [], {}
+        for n in own:
+            atom = self.stated_atom(n, 0)
+            deeper = self.behind(n, met[id(n)], depth + 1) if n.of("fragment") else None
+            first = len(atoms)
+            if deeper:
+                its, its_bonds, its_ways = deeper
+                atoms += its
+                held += [{**b, **{key: b[key] + first for key in ("a1", "a2", "narrow") if key in b}} for b in its_bonds]
+            else:
+                # (its colour and its weight are the look of a label that is not drawn)
+                atoms.append((n, {key: v for key, v in atom.items() if key not in ("color", "weight")}))
+                its_ways = [0] * len(met[id(n)])
+            for bond, way in zip(met[id(n)], its_ways):
+                place[id(n), id(bond)] = first + way
+        outer = {id(n) for n in ways}
+        pairs = {frozenset((b["a1"], b["a2"])) for b in held}
+        for bond, ends in joined:
+            if outer.isdisjoint(map(id, ends)):
+                a, b = (place[id(n), id(bond)] for n in ends)
+                made = self.inner_bond(bond, a, b)
+                if made is None or a == b or frozenset((a, b)) in pairs:
+                    return None
+                pairs.add(frozenset((a, b)))
+                held.append(made)
+        leaves = {}
+        for n in ways:
+            # (a way out with several bonds, or one drawn as a wedge, says more than which atom it leaves from)
+            if len(met[id(n)]) != 1 or (bond := met[id(n)][0]).get("Display", "Solid") != "Solid":
+                return None
+            other = next(e for e in (near[bond.get("B")], near[bond.get("E")]) if e is not n)
+            if id(other) in outer:
+                return None
+            leaves[id(n)] = (place[id(other), id(bond)], bond.get("Order", frozenset("1")))
+        if len(atoms) > BEHIND_ATOMS or len(held) > BEHIND_BONDS or len(ways) > BEHIND_WAYS:
+            return None
+        if any(abs(side - from_) > FAR for n in own for side, from_ in zip(self.at(n.get("p")), self.behind_at)):
+            return None
+        out = self.ways_out(node, bonds, fragment, ways, leaves, depth)
+        return None if out is None else (atoms, held, out)
+
+    def ways_out(self, node, bonds, fragment, ways, leaves, depth):
+        """The place of the atom that each of `bonds` goes to: with several ways out to different atoms, by the two orders
+        the file gives, the label's of its bonds and the structure's of its ways out."""
+        if not ways or len(bonds) != len(ways) and (bonds or depth > 1):
+            return None
+        if not bonds:
+            return [leaves[id(n)][0] for n in ways]
+        order = [leaves[id(n)] for n in ways]
+        if len(set(order)) > 1:
+            outer, inner = node.get("BondOrdering", ()), fragment.get("ConnectionOrder", ())
+            by_id = {n.id: leaves[id(n)] for n in ways}
+            if len(set(outer)) != len(ways) or set(outer) != {b.id for b in bonds} or len(outer) != len(inner) or set(inner) != set(by_id):
+                return None
+            to = dict(zip(outer, (by_id[i] for i in inner)))
+            order = [to[b.id] for b in bonds]
+        # (a way out is drawn single as a rule, whatever the bond to the label is; another order must be that bond's)
+        if any(says not in (frozenset("1"), b.get("Order", frozenset("1"))) for b, (_, says) in zip(bonds, order)):
+            return None
+        return [place for place, _ in order]
+
+    def inner_bond(self, bond, a, b):
+        """A bond of a structure behind a label; none for a dative one, whose direction has no place there."""
+        made = self.bond(bond, 0, a, b)
+        if "dative" in made:
+            return None
+        # (on which side its second line is, is how it is drawn alone)
+        made.pop("doubleMode", None)
+        if made.get("display") == "hashed":
+            del made["display"]
+            self.say("hashed bonds behind labels", how="nearly", as_="plain bonds")
+        self.say_properties(bond)
+        self.gather_tags(bond)
+        return {"a1": a, "a2": b, **made}
+
+    def beside(self, fragment):
+        """What a structure behind a label holds besides its atoms and bonds."""
+        self.say_properties(fragment)
+        replaced = {g.get("SupersededBy") for g in fragment.of("graphic")} - {None}
+        for thing in fragment.children:
+            if thing.get("Visible") is False or thing.kind in ("arrow", "curve") and thing.id in replaced:
+                continue
+            if thing.kind in ("graphic", "arrow"):
+                self.say("lines and shapes behind labels")
+            elif thing.kind == "curve":
+                self.curve(thing)
+            elif thing.kind == "n":
+                self.gather_tags(thing)
+            elif tables.OBJECTS[thing.kind].said:
+                self.say(tables.OBJECTS[thing.kind].said)
+
+    def labelled(self, node):
+        return any(clean(run.get("text", "")).strip() for text in node.of("t")[:1] for run in text.of("s"))
+
+    def stated_atom(self, node, i):
+        """An atom, and what is said of it."""
+        out = self.atom(node, i)
+        if kind := STEREO_KINDS.get(node.get("EnhancedStereoType")):
+            # (one with no number is in the first group; that of absolute ones has none)
+            n = node.get("EnhancedStereoGroupNum", 1)
+            if kind == "abs":
+                out["stereoGroup"] = {"kind": kind}
+            elif 1 <= n <= STEREO_MOST:
+                out["stereoGroup"] = {"kind": kind, "n": n}
+            else:
+                self.say("enhanced stereo groups", atoms=i)
+        self.say_properties(node, atoms=i)
+        return out
 
     def atom(self, node, i):
         kind = node.get("NodeType", "Element")
-        if node.of("fragment"):
-            self.say("structures behind abbreviations", atoms=i)
         if kind == "ElementList" and node.get("ElementList"):
             return {"el": "L", "list": node.get("ElementList"), **self.own_colour(node.get("color"))}
         if kind == "LinkNode":
@@ -321,6 +661,7 @@ class _Walk:
                 self.say("isotopes the labels do not show", atoms=i)
             if (kind == "Element" or several) and node.get("Radical", "None") != "None":
                 self.say("radicals the labels do not show", atoms=i)
+            self.hydrogens(node, i, words if kind == "Element" and shown in tables.SYMBOLS else None)
             if "color" not in words:
                 words.update(self.own_colour(node.get("color")))
             return words
@@ -340,8 +681,7 @@ class _Walk:
         except ValueError:
             self.say("atoms of no element", how="nearly", as_="question marks", atoms=i)
             return {**out, "el": "?"}
-        if node.get("NumHydrogens") is not None:
-            self.say("hydrogen counts set on atoms", atoms=i)
+        self.hydrogens(node, i, out)
         for name, key, least, most in (("Charge", "charge", -15, 15), ("Isotope", "isotope", 1, 400)):
             value = node.get(name)
             if value and least <= value <= most:
@@ -351,6 +691,18 @@ class _Walk:
         if node.get("Radical", "None") != "None":
             out["radical"] = node.get("Radical").lower()
         return out
+
+    def hydrogens(self, node, i, element):
+        """A stated count of hydrogens is passed on to `element`, an atom given by an element's symbol alone; one the
+        drawing cannot hold is said. On a group's label, which writes its own hydrogens, and on a query atom the count
+        says nothing the drawing lacks: it is passed over, and nothing is said."""
+        count = node.get("NumHydrogens")
+        if count is None or element is None:
+            return
+        if 0 <= count <= 20:
+            element["hydrogens"] = count
+        else:
+            self.say("hydrogen counts set on atoms", atoms=i)
 
     def face(self, run, setting, holders):
         """How a run's letters are drawn. One that says anything of its look and not this is plain; one that says
@@ -377,6 +729,8 @@ class _Walk:
             out.update(self.own_colour(colours.pop()))
         if bold == {True} and not plain & tables.BOLD:
             out["weight"] = "bold"
+        if any(r.get("unsure") for r, _ in runs):
+            self.say("labels in letters of a set that is not known", how="nearly", as_="Latin letters", atoms=i)
         if len(bold) > 1 or len(colours) > 1:
             self.say("labels in several colours or weights", how="nearly", as_="labels in one", atoms=i)
         return out
@@ -398,8 +752,11 @@ class _Walk:
                 out = {"order": 3, "quadruple": True}
             elif order in ("dative", "hydrogen"):
                 out = {"order": 1, order: True}
+            elif order == "1.5":
+                # (aromatic: which of its ring's bonds are double is Meno's to settle)
+                out = {"order": 4}
             else:
-                near = ({"1.5": "aromatic bonds", "ionic": "ionic bonds", "threecenter": "three-centre bonds"}.get(order, f"bonds of order {order}"), "single bonds")
+                near = ({"ionic": "ionic bonds", "threecenter": "three-centre bonds"}.get(order, f"bonds of order {order}"), "single bonds")
                 out = {"order": 1}
         if near:
             self.say(near[0], how="nearly", as_=near[1], bonds=i)
@@ -421,6 +778,9 @@ class _Walk:
             out["stereo"] = "either"
         elif out["order"] == 3 or out["order"] == 2 and display != "Bold":
             self.say("double or triple bonds drawn with wedges or broken lines", how="nearly", as_="plain bonds", bonds=i)
+        elif out["order"] == 4 and "stereo" in looks:
+            # (a wedge or a wavy line is a single bond's alone)
+            self.say("aromatic bonds drawn as wedges or wavy bonds", how="nearly", as_="plain bonds", bonds=i)
         else:
             out.update(looks)
             if out.get("stereo") in ("up", "down"):
@@ -434,7 +794,7 @@ class _Walk:
             kind = node.get("NodeType")
             if kind not in ("MultiAttachment", "VariableAttachment"):
                 continue
-            named = [near.get(n) or self.by_id.get(n) for n in node.get("Attachments", ())]
+            named = [near.get(n) or self.on.by_id.get(n) for n in node.get("Attachments", ())]
             atoms = [self.atom_ids.get(id(n)) for n in named]
             if 2 <= len(atoms) <= 24 and None not in atoms and "endpoints" not in made:
                 made["endpoints"] = atoms
@@ -442,22 +802,66 @@ class _Walk:
             else:
                 self.say("bonds to several atoms", how="nearly", as_="bonds to a point", bonds=made["id"])
 
+    def maps(self):
+        """The atoms a reaction's steps say are one, before and after, have one number. Where the numbers would say a
+        pair more than the file does - of an atom that two others become, one of them from a third - none is given."""
+        stated, lost, of = [], 0, {}
+
+        def first(n):
+            while of[n] != n:
+                of[n] = n = of[of[n]]
+            return n
+
+        for step in self.on.steps:
+            pairs = []
+            for given in dict.fromkeys(pair for name in ATOM_MAPS for pair in step.get(name, ())):
+                a, b = (id(self.on.by_id.get(i)) for i in given)
+                if a in self.made and b in self.made and a != b:
+                    pairs.append((a, b))
+                    of.setdefault(a, a)
+                    of.setdefault(b, b)
+                    of[first(b)] = first(a)
+                else:
+                    lost += 1
+            stated.append(pairs)
+        # by set of atoms that are one, and by step: which of them are before it, which after, and how many pairs it says
+        told = {}
+        for n, pairs in enumerate(stated):
+            for a, b in pairs:
+                before, after, count = told.setdefault(first(a), {}).setdefault(n, (set(), set(), []))
+                before.add(a)
+                after.add(b)
+                count.append(1)
+        for steps in told.values():
+            if self.mapped == MAPS_MOST or any(len(before) * len(after) != len(count) for before, after, count in steps.values()):
+                lost += sum(len(count) for *_, count in steps.values())
+                continue
+            # (counted on from page to page: atoms of two pages are never one)
+            self.mapped += 1
+            for before, after, _ in steps.values():
+                for atom in before | after:
+                    self.made[atom]["map"] = self.mapped
+        if lost:
+            self.say("pairs of mapped atoms", lost)
+
     def crossings(self):
         """Of two bonds that cross, the one further back in the file is drawn behind. One the file gives no depth is at
         0; of two at one depth the file does not tell."""
-        if len({z for *_, z, _ in self.laid}) < 2:
+        if len({z for *_, z, _ in self.on.laid}) < 2:
             return
         # (each with those that start, from the left, before it ends)
-        laid = sorted(self.laid, key=lambda bond: bond[0][0])
-        behind, looked = {}, 0
+        laid = sorted(self.on.laid, key=lambda bond: bond[0][0])
+        behind = {}
         for n, (p, q, z, one) in enumerate(laid):
             for m in range(n + 1, len(laid)):
                 r, s, depth, other = laid[m]
                 if r[0] > q[0]:
                     break
-                looked += 1
-                if looked > PAIRS_MOST:
-                    self.say("which of two crossing bonds is in front")
+                self.looked += 1
+                if self.looked > PAIRS_MOST:
+                    # (said once, of the whole file)
+                    if self.looked == PAIRS_MOST + 1:
+                        self.say("which of two crossing bonds is in front")
                     return
                 if z != depth and {one["a"], one["b"]}.isdisjoint((other["a"], other["b"])) and _cross(p, q, r, s):
                     back, front = (one, other) if z < depth else (other, one)
@@ -469,23 +873,15 @@ class _Walk:
 
     def caption(self, text):
         self.say_properties(text)
-        first = (text,)
-        size_set, font_set = self.setting("CaptionSize", first), self.setting("CaptionFont", first)
-        runs = []
-        for r in text.of("s"):
-            if words := clean(r.get("text", "")):
-                runs.append((words, r.get("size", size_set), r.get("font", font_set), self.face(r, "CaptionFace", first), r.get("color")))
-        whole = "".join(r[0] for r in runs)
+        whole, runs, size, font = self.runs(text)
         if not whole.strip():
             return
         i = len(self.captions) + 1
         if utf16(whole) > 200_000:
             self.say("words longer than 200000 letters")
             return
-        usual = max(runs, key=lambda r: len(r[0]))
-        size, font = usual[1], usual[2]
         box, place = text.get("BoundingBox"), text.get("p")
-        align = text.get("CaptionJustification") or text.get("Justification") or self.setting("CaptionJustification") or self.setting("Justification") or "Left"
+        align = self.words_side(text)
         if box:
             at = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
         elif place:
@@ -493,7 +889,7 @@ class _Walk:
         else:
             self.say("words with no place", how="damaged")
             return
-        if text.id in self.pluses_named and whole.strip() == "+":
+        if text.id in self.on.pluses_named and whole.strip() == "+":
             self.plus(at)
             return
         x, y = self.at(at)
@@ -503,13 +899,15 @@ class _Walk:
         if align != "Center":
             made["align"] = {"Right": "right", "Full": "justify"}.get(align, "left")
         if box and (text.get("WordWrapWidth") or 0) > 0 and box[0] != box[2]:
-            made["width"] = round(abs(box[2] - box[0]) * self.scale, 6)
-        if size and 0.4 <= size <= 2880 and size != self.setting("LabelSize"):
+            made["width"] = max(round(abs(box[2] - box[0]) * self.scale, 6), SHORT)
+        if size and 0.4 <= size <= 2880 and size != self.label_size:
             made["size"] = size
         if font not in (self.setting("LabelFont"), self.setting("CaptionFont")):
             made.update(self.typeface(font))
         if marks := self.marks(runs, font):
             made["marks"] = marks
+        if any(r.get("unsure") for r in text.of("s")):
+            self.say("words in letters of a set that is not known", how="nearly", as_="Latin letters", captions=i)
         if len({r[1] for r in runs}) > 1:
             self.say("words in several sizes", how="nearly", as_="words in one size", captions=i)
         if any(r[3] & (tables.UNDERLINE | tables.OUTLINE | tables.SHADOW) for r in runs):
@@ -519,13 +917,34 @@ class _Walk:
             self.say("turned words", how="nearly", as_="upright words", captions=i)
         self.captions.append(made)
 
+    def runs(self, text):
+        """The words of a text; its runs, each its words, size, typeface, face and colour; and the size and typeface of
+        the longest."""
+        first = (text,)
+        size, font = self.setting("CaptionSize", first), self.setting("CaptionFont", first)
+        runs = []
+        for r in text.of("s"):
+            if words := clean(r.get("text", "")):
+                runs.append((words, r.get("size", size), r.get("font", font), self.face(r, "CaptionFace", first), r.get("color")))
+        if runs:
+            _, size, font, *_ = max(runs, key=lambda r: len(r[0]))
+        return "".join(r[0] for r in runs), runs, size, font
+
     def about(self, words, place, size, align):
         """The middle of words of which only the start of their first line is known: a letter taken as half as wide as
         its size, a line as 1.2 times as high."""
+        wide, high = self.rough(words, size)
+        x = place[0] + {"Center": 0, "Right": -wide / 2}.get(align, wide / 2)
+        return x, place[1] - 0.9 * size + high / 2
+
+    def rough(self, words, size):
+        """How wide and high words are, about."""
         lines = words.split("\n")
-        half = max(map(len, lines)) * size / 4
-        x = place[0] + {"Center": 0, "Right": -half}.get(align, half)
-        return x, place[1] - 0.3 * size + 0.6 * size * (len(lines) - 1)
+        return max(map(len, lines)) * size / 2, 1.2 * size * len(lines)
+
+    def words_side(self, text):
+        """The side words are set to."""
+        return text.get("CaptionJustification") or text.get("Justification") or self.setting("CaptionJustification") or self.setting("Justification") or "Left"
 
     def typeface(self, font):
         """A typeface by its id, where its name is one a typeface has in Meno: letters, digits, spaces and a few signs."""
@@ -560,12 +979,97 @@ class _Walk:
 
     # lines, arrows, shapes
 
+    def pair_brackets(self):
+        """The brackets of each group in brackets: a pair, or two single ones that make one. `paired` has, by the
+        graphic they are drawn as, the group and, of two, the box from the one to the other; `second`, the other."""
+        self.paired, self.second = {}, set()
+        drawn = {id(g) for g in self.on.graphics if g.get("GraphicType") == "Bracket" and g.get("BoundingBox")}
+        for group in self.on.bracketed:
+            named = {id(g): g for a in group.of("bracketattachment") if id(g := self.on.by_id.get(a.get("GraphicID"))) in drawn}
+            free = [g for i, g in named.items() if i not in self.paired and i not in self.second]
+            pairs = [g for g in free if g.get("BracketType", "RoundPair").endswith("Pair")]
+            if group.cut:
+                pairs = free = []
+            if pairs:
+                self.paired[id(pairs[0])] = (group, None)
+            elif len(free) == 2 and (box := self.joined(*free)):
+                self.paired[id(free[0])] = (group, box)
+                self.second.add(id(free[1]))
+            else:
+                self.say("groups in brackets, as a repeat unit")
+
+    def joined(self, one, other):
+        """The box between two single brackets of one kind that stand upright side by side, each given by its two ends;
+        none for any others."""
+        if one.get("BracketType") != other.get("BracketType"):
+            return None
+        (xa, ya, xb, yb), (xc, yc, xd, yd) = one.get("BoundingBox"), other.get("BoundingBox")
+        high, tall = abs(yb - ya), abs(yd - yc)
+        if abs(xb - xa) > high / 10 or abs(xd - xc) > tall / 10 or not high or not tall:
+            return None
+        if max(abs(min(ya, yb) - min(yc, yd)), abs(max(ya, yb) - max(yc, yd))) > max(high, tall) / 4:
+            return None
+        return (xa + xb) / 2, min(ya, yb, yc, yd), (xc + xd) / 2, max(ya, yb, yc, yd)
+
+    def brackets(self, graphic, box):
+        """A pair of brackets, round the atoms of its group where it has one, and what of the group they do not say."""
+        group, between = self.paired.get(id(graphic), (None, None))
+        i = len(self.shapes) + 1
+        self.box(graphic, "Bracket", between or box, bool(between))
+        if len(self.shapes) < i:
+            if group:
+                self.say("groups in brackets, as a repeat unit")
+            return
+        uses = [g.get("BracketUsage", "Unspecified") for g in (group, graphic) if g]
+        words = next(filter(None, (BRACKET_USES.get(u, POLYMER) for u in uses)), None)
+        if words:
+            self.say(words, how="nearly", as_="plain brackets", shapes=i)
+        if not group:
+            return
+        atoms, missing, others = self.held_in(group)
+        if missing:
+            # (round some of them, they would say that these are all)
+            self.say("atoms in brackets that are not in the drawing", missing, shapes=i)
+        elif atoms:
+            self.shapes[-1]["around"] = sorted(atoms)
+        if others:
+            self.say("words and shapes that brackets hold", others, shapes=i)
+
+    def held_in(self, group):
+        """The atoms a group in brackets holds, by their ids in the drawing; how many more it names that are not there;
+        and how many things of other kinds."""
+        own = {a.get("GraphicID") for g in group.walk() for a in g.of("bracketattachment")} - {None}
+        atoms, missing, others, seen = set(), 0, 0, set()
+        left = [self.on.by_id.get(i) for i in group.get("BracketedObjectIDs", ())]
+        while left:
+            thing = left.pop()
+            if thing is None:
+                missing += 1
+            elif id(thing) not in seen:
+                seen.add(id(thing))
+                if thing.kind == "n":
+                    # (one behind a label is where the label is)
+                    i = self.atom_ids.get(id(self.on.label_of.get(id(thing), thing)))
+                    atoms |= {i} - {None}
+                    missing += i is None
+                elif thing.kind in ("fragment", "group"):
+                    left += thing.children
+                elif thing.kind == "bracketedgroup":
+                    left += [self.on.by_id.get(i) for i in thing.get("BracketedObjectIDs", ())]
+                elif thing.kind != "b" and id(thing) not in self.on.twice and (thing.id is None or thing.id not in own):
+                    others += 1
+        return atoms, missing, others
+
     def graphic(self, graphic):
         kind, box = graphic.get("GraphicType", "Undefined"), graphic.get("BoundingBox")
         self.say_properties(graphic)
-        if kind == "Symbol" and box and graphic.id in self.pluses_named:
+        if id(graphic) in self.second:
+            return
+        if kind == "Symbol" and box and graphic.id in self.on.pluses_named:
             # (a symbol's first point is its middle, its second only how large it is)
             self.plus(box[:2])
+        elif kind == "Arc" and graphic.get("ArrowType"):
+            self.say("curved arrows")
         elif kind in ("Arc", "Orbital", "Symbol"):
             self.say({"Arc": "arcs", "Orbital": "orbitals", "Symbol": "symbols (charges, electrons and the like)"}[kind])
         elif kind == "Undefined":
@@ -576,42 +1080,86 @@ class _Walk:
             self.line(graphic, box[:2], box[2:])
         elif kind == "Oval":
             self.oval(graphic, box[:2], box[2:])
+        elif kind == "Bracket":
+            self.brackets(graphic, box)
         else:
             self.box(graphic, kind, box)
 
     def line(self, graphic, p1, p2):
         types, lines = graphic.get("ArrowType", frozenset()), graphic.get("LineType", frozenset())
-        if self.at(p1) == self.at(p2):
-            self.say("lines of no length", how="damaged")
-            return
-        look = {**({"dash": True} if "Dashed" in lines else {}), **self.own_colour(graphic.get("color"))}
         if not types:
             i = len(self.shapes) + 1
             (x0, y0), (x1, y1) = self.at(p1), self.at(p2)
-            self.shape({"kind": "line", "x0": x0, "y0": y0, "x1": x1, "y1": y1, **look})
+            if (x0, y0) == (x1, y1):
+                self.say("lines of no length", how="damaged")
+                return
+            self.shape({"kind": "line", "x0": x0, "y0": y0, "x1": x1, "y1": y1, **self.look(graphic)})
             self.near_lines(lines, "Bold" in lines, shapes=i)
             return
-        i = len(self.arrows) + 1
-        tail, head = self.headed(graphic, p1, p2)
-        (x0, y0), (x1, y1) = self.at(tail), self.at(head)
-        made = {
-            "id": i, "x": (x0 + x1) / 2, "y": (y0 + y1) / 2,
-            "angle": math.atan2(y1 - y0, x1 - x0), "length": math.hypot(x1 - x0, y1 - y0), **look,
-        }
+        made = self.pointing(graphic, *self.headed(graphic, p1, p2))
+        if made is None:
+            return
+        i = made["id"]
         kind = next((ARROW_KINDS[t] for t in ("NoGo", "Equilibrium", "RetroSynthetic", "Dipole") if t in types), None)
         if kind:
             made["kind"] = kind
         elif "Resonance" in types:
             made["heads"] = 2
-        if "Bold" in lines:
-            made["weight"] = "thick"
         for name, what in (("HalfHead", "half-headed arrows"), ("Hollow", "hollow arrows")):
             if name in types:
                 self.say(what, how="nearly", as_="plain arrows", arrows=i)
         if "NoGo" in types and types & {"Resonance", "Equilibrium", "RetroSynthetic", "Dipole"}:
             self.say("crossed-out arrows of another kind", how="nearly", as_="plain crossed-out arrows", arrows=i)
+
+    def look(self, thing):
+        return {**({"dash": True} if "Dashed" in thing.get("LineType", ()) else {}), **self.own_colour(thing.get("color"))}
+
+    def pointing(self, thing, tail, head):
+        """A plain arrow from tail to head, put into the drawing, as `thing` says its line is; none where it has no length."""
+        (x0, y0), (x1, y1) = self.at(tail), self.at(head)
+        length = math.hypot(x1 - x0, y1 - y0)
+        if length < SHORT:
+            self.say("lines of no length", how="damaged")
+            return None
+        if length > 2 * FAR:
+            # (from corner to corner it may be longer than a drawing is wide)
+            self.say("words, lines and shapes placed too far out for a drawing")
+            return None
+        i, lines = len(self.arrows) + 1, thing.get("LineType", frozenset())
+        made = {"id": i, "x": (x0 + x1) / 2, "y": (y0 + y1) / 2, "angle": math.atan2(y1 - y0, x1 - x0), "length": length, **self.look(thing)}
+        if "Bold" in lines:
+            made["weight"] = "thick"
         self.near_lines(lines, False, arrows=i)
         self.arrows.append(made)
+        return made
+
+    def arrow(self, arrow):
+        """An arrow of the newer kind: from its tail to its head. That it is a dipole's is told; the values that give it any
+        other kind are not in the published text, so it is a plain one, and said."""
+        self.say_properties(arrow)
+        self.gather_tags(arrow)
+        if arrow.get("AngularSize"):
+            self.say("curved arrows")
+            return
+        ends = _ends(arrow)
+        if ends is None:
+            self.say("arrows whose ends the file does not give")
+            return
+        made = self.pointing(arrow, *ends)
+        if made is None:
+            return
+        if arrow.get("Dipole"):
+            made["kind"] = "dipole"
+        if arrow.get("NoGo") not in NOTHING:
+            self.say("arrows that may be crossed out", how="nearly", as_="arrows with no cross", arrows=made["id"])
+        elif not arrow.get("Dipole"):
+            self.say("arrows whose kind is not told", how="nearly", as_="plain arrows", arrows=made["id"])
+
+    def curve(self, curve):
+        """A curve is left out whole; one with a head, at either end, is an arrow."""
+        self.say_properties(curve)
+        self.gather_tags(curve)
+        self.say({True: "curved arrows", False: "curves"}[bool(curve.get("CurveType", 0) & CURVE_HEADS)])
 
     def near_lines(self, lines, bold, **on):
         if "Wavy" in lines:
@@ -621,9 +1169,10 @@ class _Walk:
 
     def headed(self, graphic, p1, p2):
         """An arrow's two ends, its tail first. A line's two points are its start and its end, and its head is taken to
-        be at its end; where the file gives a head and a tail besides that run the other way, those say."""
-        head, tail = graphic.get("Head3D"), graphic.get("Tail3D")
-        if head and tail and (head[0] - tail[0]) * (p2[0] - p1[0]) + (head[1] - tail[1]) * (p2[1] - p1[1]) < 0:
+        be at its end; where the file gives a head and a tail besides that run the other way, on it or on its newer form,
+        those say."""
+        tail, head = _ends(graphic) or _ends(self.on.later.get(id(graphic), graphic)) or (None, None)
+        if head and (head[0] - tail[0]) * (p2[0] - p1[0]) + (head[1] - tail[1]) * (p2[1] - p1[1]) < 0:
             return p2, p1
         return p1, p2
 
@@ -638,7 +1187,7 @@ class _Walk:
         else:
             self.box(graphic, "Oval", (middle[0] - size, middle[1] - size, middle[0] + size, middle[1] + size))
 
-    def box(self, graphic, kind, box):
+    def box(self, graphic, kind, box, paired=False):
         (xa, ya), (xb, yb) = self.at(box[:2]), self.at(box[2:])
         if xa == xb or ya == yb:
             self.say("shapes and brackets given by two points on one line")
@@ -647,7 +1196,7 @@ class _Walk:
         ink = self.own_colour(graphic.get("color")).get("color")
         made = {"x0": min(xa, xb), "y0": min(ya, yb), "x1": max(xa, xb), "y1": max(ya, yb), **({"stroke": ink} if ink else {})}
         if kind == "Bracket":
-            sort = graphic.get("BracketType", "RoundPair")
+            sort = graphic.get("BracketType", "RoundPair") + ("Pair" if paired else "")
             if not sort.endswith("Pair"):
                 self.say("single brackets")
                 return

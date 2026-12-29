@@ -110,6 +110,8 @@ def read(text):
         if reader.file is None:
             raise NotRead(f"The file is no XML that reads: line {e.lineno}.") from e
         reader.file.broken = f"line {e.lineno}"
+        for thing in reader.open:
+            thing.cut = True
     except UnicodeEncodeError as e:
         raise NotRead("The file's text holds letters that are none.") from e
     return reader.file

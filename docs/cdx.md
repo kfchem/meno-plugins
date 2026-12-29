@@ -1,47 +1,96 @@
-# CDXML drawings: what the plugin reads, and what it does not
+# CDX and CDXML drawings: what the plugin reads, and what it does not
 
-The CDX plugin gives Meno the drawing in a CDXML file: its structures, words,
-arrows and shapes, where the file puts them. Opened, dropped or pasted as a
-file, the drawing is put down in the workspace's own style, its usual bond as
-long as the workspace's, and Clean-up is not run. It writes no such file. CDX,
-the same format in bytes, is not read yet.
+The CDX plugin gives Meno the drawing in a CDX file, or in a CDXML file, the
+same format written in XML. Both forms of a drawing give the same: its
+structures, words, arrows and shapes, where the file puts them. Opened, dropped
+or pasted as a file, the drawing is put down in the workspace's own style, its
+usual bond as long as the workspace's, and Clean-up is not run. It writes no
+such file.
 
 It is an independent implementation, written from the format's published
 specification alone (*CDX Format Specification*, published by CambridgeSoft),
 and tested with files written by hand
-(`tests/test_reader_cdx.py`). It uses Python alone, reads nothing but the text
-it is sent, and reaches no network: the document type a file names is not
-fetched, and a file that declares an entity of its own is refused.
+(`tests/test_reader_cdx.py`, `tests/test_reader_cdx_bytes.py`). It uses Python
+alone, reads nothing but the text or the bytes it is sent, and reaches no
+network: the document type a file names is not fetched, and a file that declares
+an entity of its own is refused.
 
 The plugin converts and says what it left; it reads no chemistry into
 anything. A label is given as its words, for Meno to read as a typed one.
+
+## The two forms
+
+A CDX file is told by its first eight bytes, a CDXML file by its document type
+or its first element. Each has a front end of its own (`from_bytes.py`,
+`from_xml.py`); both fill one model, and one walk (`to_record.py`) turns that
+into the drawing, so what is read, and what is said, does not depend on the
+form.
+
+Of a CDX file:
+
+- Every item says how long it is, so one the specification does not list, a
+  user's own among them, is passed over whole, and named by its number
+  ("thing named 0xC001").
+- A whole number is read at the length the file gives it, and every length is
+  held to the file's end.
+- A file that breaks off gives what stands before that, and says from which byte
+  the rest is missing (the first is byte 0). An atom, bond, text or graphic it
+  breaks off in is left out with the rest: without its last properties it could
+  be another one.
+- Words are read by the character set of their typeface.
 
 ## What becomes of what
 
 | In the file | In Meno |
 | --- | --- |
+| Pages | all of them, one under another: each as the file has it, its left edge kept, three usual bonds below what is on the one before. A page with nothing on it takes no room |
 | The scale | one for the whole file: the median length of the bonds between unlabelled atoms, three of them at least; else the file's own bond length; else 14.4 points |
-| An atom | its element, charge, isotope and radical; a list of elements as a list |
+| An atom | its element, charge, isotope, radical and the number of hydrogens the file states for it; a list of elements as a list |
+| An atom's group of enhanced stereo | the same group: absolute, or one of the numbered *or* and *and* groups (none given is the first). A letter for the configuration is neither read nor shown |
 | An atom with a label | the label's words, which win over the atom's properties. A charge, isotope or radical that the words do not show is said |
-| A bond | orders 1 to 4, dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
+| The structure behind a label (*Labels that stand for a structure*, below) | the label, with that structure behind it |
+| A bond | orders 1 to 4, aromatic (Meno gives the ring its single and double bonds, and says so where it cannot), dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
 | A bond to several atoms | a bond to all of them, or to any one of them |
 | Words | at the middle of their box, with bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
 | A line; a line with a head | a line; an arrow of its kind, from the line's start to its end, or as the head and tail say that the file gives besides |
+| An arrow of the newer kind, an object of its own | a plain arrow from its tail to its head, dashed or heavy as its line is, or a dipole's; what else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells |
 | Rectangles, circles, pairs of brackets | the same shapes |
+| Pairs of atoms a reaction step says are one | one atom-map number for each such atom, the same from step to step |
+| A group in brackets | its brackets, a pair or two single ones that make one, round the atoms the group holds |
 | "+" that a reaction step names | a plus sign |
 
-**Said as read nearly:** aromatic, ionic and three-centre bonds and orders Meno
-does not have (single bonds), hollow and wavy wedges, dotted lines, half and
-hollow arrow heads, curly brackets, turned, underlined and outlined words,
-words of several sizes. A bond of order 1.5 alone, an aromatic one, is drawn as a
-single bond: the double bonds of such a ring are not worked out.
+**Said as read nearly:** ionic and three-centre bonds and orders Meno does not
+have (single bonds), wedges and wavy lines on aromatic bonds (plain bonds),
+hollow and wavy wedges, dotted lines, half and hollow arrow heads, arrows of the
+newer kind (plain arrows), curly brackets, groups in brackets that are there a number of times, polymer units and
+mixtures (plain brackets: the count, the label and the use are not kept),
+turned, underlined and outlined words, words of several sizes, and in a CDX file
+words that hold a letter beyond the basic Latin ones in a character set the
+specification gives no number for.
 
-**Said as left out:** curves, arcs, orbitals, ovals that are no circles, symbols,
-single brackets, arrows of the newer kind, pictures, spectra, tables, TLC plates,
-groups in brackets, the structures behind abbreviations, alternative groups,
-enhanced stereo groups, hydrogens shown as a dot or a dash, atom maps, atom
-numbers, query limits, and every page after the first. Things and properties the
-specification does not list are passed over and named.
+**Said as left out:** curves, arcs, curved arrows (a curve or an arc with a head,
+and an arrow of the newer kind that is an arc: nothing of one is drawn), orbitals,
+ovals that are no circles, symbols, single brackets of no group, arrows whose ends
+the file does not give, pictures and other embedded objects, spectra, tables,
+TLC plates, groups in brackets whose brackets are not drawn, alternative groups
+and links to them (Meno has a place for a group's numbers, and none for the
+structures it may be; the atom keeps its label), a molecule's marks as racemic,
+absolute or relative, enhanced stereo groups with a number that is not 1 to 9999,
+hydrogens shown as a dot or a dash, a stated number of hydrogens over 20, atom
+numbers and query limits. Things and properties the specification does not list
+are passed over and named.
+
+Brackets are round all the atoms of their group or are given with none: where the
+group names an atom the drawing does not have, that is said, and so are the words
+and shapes a group holds, which brackets in Meno do not.
+
+An atom has one map number in Meno. Where the pairs a file states cannot be told by
+one - two atoms become a third, and one of them a fourth as well - or one of a
+pair is no atom of the drawing, the pairs are left out, counted and said.
+
+A number of hydrogens stated on an atom whose label is more than an element's
+symbol, or on a query atom, is passed over without a word: the label writes its
+own, and nothing of the drawing is lacking.
 
 A file of more than 20000 atoms, 40000 bonds or 10000 of another kind of thing is
 refused: a drawing in Meno holds no more.
@@ -49,14 +98,51 @@ refused: a drawing in Meno holds no more.
 A structure with an atom that has no place is left out whole: without that atom
 it would be another compound.
 
+A drawing in Meno goes 5000 units from its middle and no further, some 2800 usual
+bonds. Where a page is larger, what is too far from the thing in the midst of the
+others is left out, a structure whole, and said; the rest is kept. A page that
+would end lower than a drawing goes is left out and said too. Where nothing is
+left, the file is refused in words.
+
+## Labels that stand for a structure
+
+A label may hold the structure it stands for: atoms, bonds, and points that say
+where the bonds to the label go. That is what the file says, not what the
+label's letters are read as, and it is passed on as it is: each atom at its
+place from the label, and for each bond to the label the atom it goes to.
+
+- With one way out, that is where the bond goes. With several, to different
+  atoms, the file gives two orders, of the label's bonds and of the ways out,
+  and they go together one by one.
+- A label inside such a structure that holds a structure of its own is replaced
+  by it, to eight deep.
+- What is said of an atom or a bond in there is said on the label. Colours, the
+  weight of letters and the side of a double bond's second line are the look of
+  what is not drawn, and are passed over; a hashed bond is a plain one, and
+  said.
+
+The label is kept alone, and its structure said as left out, where the file does
+not tell the structure whole or a drawing in Meno has no place for it: no way
+out at all, several without both orders, another number of them than of bonds,
+a way out drawn as a wedge or with an order that is not the bond's, a dative
+bond, a bond to several atoms at once, an atom with no place, several
+structures behind one label, or more than 500 atoms.
+
 ## Where the specification leaves something open
 
 | What is not told | What the plugin does |
 | --- | --- |
 | Which end of a line its arrow head is at: the two points are called its start and its end, and no sentence says more | puts the head at the end. Where the file gives a head and a tail besides, those win |
+| What kind an arrow of the newer kind is, but for a dipole's: its heads, its shaft and its cross have properties, and no page gives their values | draws a plain arrow, and says so; one whose cross is given a value is said as an arrow that may be crossed out |
 | How values that go together are written (a bond of either of two orders, a crossed-out arrow of another kind) | takes names apart by spaces, or the number |
 | How wide an oval is: its two points are its middle and the end of its longer axis | draws a circle, which needs no more, and leaves out any other oval, and says so |
 | What a pair of brackets' two points are: they are called the two ends of the bracket | takes them as opposite corners of the box the pair stands around |
+| Whether two single brackets of one group are a pair: each is given by its two ends, and nothing says which way it faces | takes two of one kind that stand upright side by side, about as high as each other, as a pair |
 | In which measure the angle of turned words is | keeps such words upright, and says so |
 | Where words stand whose box is not given | puts them about their place, a letter taken as half as wide as its size, and says so |
+| Which number in a CDX file stands for which character set: only that of ISO 8859-1 is given (1252) | takes the basic Latin letters (bytes below 128) as they are in every set, and says nothing of them; reads any other byte of another set as ISO 8859-1 too, and says so; a byte that is no letter in it is shown as one that does not read |
+| In which measure the sizes of a CDX file's label and caption settings are | takes them in twentieths of a point, as a run's size is |
+| A run's size in a CDX file: the text gives twentieths of a point, and an example beside it whole points | takes twentieths |
+| The order of a head's and a tail's three numbers in a CDX file: one page gives the first to the last, another the last to the first | takes the last first, as the page of that data type says, with an example |
+| One number of the CDX form that is given to two properties of different types (0x0A38) | reads it as neither, and names it |
 | What a later version of the format added | passes it over, and names it |
