@@ -2,10 +2,10 @@
 
 The CDX plugin gives Meno the drawing in a CDX file, or in a CDXML file, the
 same format written in XML. Both forms of a drawing give the same: its
-structures, words, arrows and shapes, where the file puts them. Opened, dropped
-or pasted as a file, the drawing is put down in the workspace's own style, its
-usual bond as long as the workspace's, and Clean-up is not run. It writes no
-such file.
+structures, words, arrows, shapes and pictures, where the file puts them.
+Opened, dropped or pasted as a file, the drawing is put down in the workspace's
+own style, its usual bond as long as the workspace's, and Clean-up is not run.
+It writes no such file.
 
 It is an independent implementation, written from the format's published
 specification alone (*CDX Format Specification*, published by CambridgeSoft),
@@ -57,21 +57,25 @@ Of a CDX file:
 | Rectangles, circles, pairs of brackets | the same shapes |
 | Pairs of atoms a reaction step says are one | one atom-map number for each such atom, the same from step to step |
 | A group in brackets | its brackets, a pair or two single ones that make one, round the atoms the group holds |
-| "+" that a reaction step names | a plus sign |
+| "+" that a reaction step names | a plus sign; where the file gives words no box, at about its place, and said |
+| A symbol that is a letter: a dagger, a double dagger, a plus or a minus sign (*Symbols*, below) | words of that one letter, their middle at the symbol's |
+| A picture held as PNG or JPEG (*Pictures*, below) | that picture, its middle and its size those of its box |
 
 **Said as read nearly:** ionic and three-centre bonds and orders Meno does not
 have (single bonds), wedges and wavy lines on aromatic bonds (plain bonds),
 hollow and wavy wedges, dotted lines, half and hollow arrow heads, arrows of the
 newer kind (plain arrows), curly brackets, groups in brackets that are there a number of times, polymer units and
 mixtures (plain brackets: the count, the label and the use are not kept),
-turned, underlined and outlined words, words of several sizes, and in a CDX file
+turned, underlined and outlined words, words of several sizes, words set above,
+below, automatically or as is best (set to the left), words and plus signs whose
+place is estimated for want of a box, symbols that are a letter, and in a CDX file
 words that hold a letter beyond the basic Latin ones in a character set the
 specification gives no number for.
 
 **Said as left out:** curves, arcs, curved arrows (a curve or an arc with a head,
 and an arrow of the newer kind that is an arc: nothing of one is drawn), orbitals,
-ovals that are no circles, symbols, single brackets of no group, arrows whose ends
-the file does not give, pictures and other embedded objects, spectra, tables,
+ovals that are no circles, symbols that are no letter, single brackets of no group, arrows whose ends
+the file does not give, pictures that are not PNG or JPEG, spectra, tables,
 TLC plates, groups in brackets whose brackets are not drawn, alternative groups
 and links to them (Meno has a place for a group's numbers, and none for the
 structures it may be; the atom keeps its label), a molecule's marks as racemic,
@@ -128,6 +132,46 @@ a way out drawn as a wedge or with an order that is not the bond's, a dative
 bond, a bond to several atoms at once, an atom with no place, several
 structures behind one label, or more than 500 atoms.
 
+## Symbols
+
+| The symbol | What becomes of it |
+| --- | --- |
+| dagger, double dagger, plus, minus | words of one letter (U+2020, U+2021, "+", U+2212) in the symbol's colour, and said as nearly |
+| plus or minus in a circle | left out, and said: the typefaces that come with Meno do not have these letters (U+2295, U+2296) |
+| electron, lone pair (as two dots or as a bar, and a symbol of no type given), radical cation, radical anion | left out, and said: the file does not say here which atom it belongs to, and the nearest one would be a guess |
+| racemic, absolute, relative | left out, and said: a drawing in Meno has no such mark |
+| any that the file says stands for a property of another thing | left out, and said: an atom's charge is read from the atom, and its sign would be there twice |
+| a plus that a reaction step names | a plus sign |
+
+The letter has the size of words that are given none. The file tells a symbol's
+size by a second point, and not how a letter's size follows from it, so that size
+is not kept. A plus or a minus that is an atom's charge, but that the file does
+not mark as one, is put down as a letter beside the atom's own charge.
+
+## Pictures
+
+An embedded object may hold one picture in several forms. A PNG or a JPEG is
+handed to Meno as it is, its bytes before the drawing, in parts, as Meno asks
+for them (`takes`, in Meno's docs/PLUGINS.md, *Pictures*); where an object has
+both, the PNG. The plugin looks at how long it is and not into it: whether it is
+the picture it is called, Meno checks.
+
+| The object | What becomes of it |
+| --- | --- |
+| holds a PNG or a JPEG | a picture |
+| is turned | the picture, upright, and said as nearly |
+| holds other forms alone: PICT, a Windows or enhanced metafile, an OLE object, GIF, TIFF, BMP | left out, and said as a picture that is not PNG or JPEG |
+| holds none of these: nothing at all, or only the records of a link to another document | left out, and said as an embedded object with no picture in it |
+| holds, in a CDXML file, a PNG or a JPEG that is not written in hexadecimal digits | said as a picture that does not read; where its other form reads, that is the picture, and one value is said not to read |
+| holds more bytes than Meno takes of one picture, or than are left of what it takes of all | left out, and said as too large; a later one that fits is taken |
+| has no box, or one of no width or no height | left out, and said |
+| is past the 200th picture | left out, and said: a drawing in Meno holds no more |
+| stands behind a label | left out, and said |
+
+A Meno that does not say what it takes of pictures gets none: every embedded
+object is then said as left out. Which picture is in front of which is not kept.
+What is left out takes no room on the page, but for a picture of no size.
+
 ## Where the specification leaves something open
 
 | What is not told | What the plugin does |
@@ -139,6 +183,8 @@ structures behind one label, or more than 500 atoms.
 | What a pair of brackets' two points are: they are called the two ends of the bracket | takes them as opposite corners of the box the pair stands around |
 | Whether two single brackets of one group are a pair: each is given by its two ends, and nothing says which way it faces | takes two of one kind that stand upright side by side, about as high as each other, as a pair |
 | In which measure the angle of turned words is | keeps such words upright, and says so |
+| Which way a turned picture is turned | keeps it upright, and says so |
+| How a picture's hexadecimal digits are set out in a CDXML file: that bytes are written so is all that is told | takes letters of either case, and passes over spaces and line ends between bytes |
 | Which point of words their place is, but for words set to the left | puts such words at the middle of their box; where no box is given, about their place, a letter taken as half as wide as its size, and says so |
 | Which number in a CDX file stands for which character set: only that of ISO 8859-1 is given (1252) | takes the basic Latin letters (bytes below 128) as they are in every set, and says nothing of them; reads any other byte of another set as ISO 8859-1 too, and says so; a byte that is no letter in it is shown as one that does not read |
 | In which measure the sizes of a CDX file's label and caption settings are | takes them in twentieths of a point, as a run's size is |

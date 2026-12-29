@@ -109,7 +109,7 @@ PROPERTIES = _rows(
 000A Z integer read
 000B RegistryNumber string quiet
 000C RegistryAuthority string quiet
-000E RepresentsProperty string quiet
+000E RepresentsProperty held read
 000F IgnoreWarnings string quiet
 0010 Warning string quiet
 0011 Visible yes-no read
@@ -254,7 +254,7 @@ PROPERTIES = _rows(
 0A04 OvalType some:OvalType read
 0A05 OrbitalType string quiet
 0A06 BracketType one:BracketType read
-0A07 SymbolType string read
+0A07 SymbolType one:SymbolType read
 0A08 CurveType integer read
 0A20 HeadSize string quiet
 0A21 AngularSize number read
@@ -288,15 +288,15 @@ PROPERTIES = _rows(
 0A3D FrameType string quiet
 0A60 Edition string quiet
 0A61 EditionAlias string quiet
-0A62 MacPICT string quiet
-0A63 WindowsMetafile string quiet
-0A64 OLEObject string quiet
-0A65 EnhancedMetafile string quiet
-0A6E GIF string quiet
-0A6F TIFF string quiet
-0A70 PNG string quiet
-0A71 JPEG string quiet
-0A72 BMP string quiet
+0A62 MacPICT held read
+0A63 WindowsMetafile held read
+0A64 OLEObject held read
+0A65 EnhancedMetafile held read
+0A6E GIF held read
+0A6F TIFF held read
+0A70 PNG picture read
+0A71 JPEG picture read
+0A72 BMP held read
 0A80 XSpacing string quiet
 0A81 XLow string quiet
 0A82 XType string quiet
@@ -389,6 +389,7 @@ ONE_OF = {
     "Justification": _named("Right Left Center Full Above Below Auto Best", -1),
     "LabelAlignment": _named("Auto Left Center Right Above Below Best"),
     "GraphicType": _named("Undefined Line Arc Rectangle Oval Orbital Bracket Symbol"),
+    "SymbolType": _named("LonePair Electron RadicalCation RadicalAnion CirclePlus CircleMinus Dagger DoubleDagger Plus Minus Racemic Absolute Relative"),
     "BracketType": _named(_BRACKETS),
     "BracketUsage": _named(
         "Unspecified Unused1 Unused2 SRU Monomer Mer Copolymer CopolymerAlternating CopolymerRandom CopolymerBlock Crosslink "
@@ -396,9 +397,10 @@ ONE_OF = {
     ),
     "EnhancedStereoType": _named("Unspecified None Absolute Or And"),
 }
-# the name each number stands for (a second line put on its side by hand has 256 more)
+# the name each number stands for (a second line put on its side by hand has 256 more; a lone pair drawn as a bar is 13)
 NAMED = {what: {n: name for name, n in names.items()} for what, names in ONE_OF.items()}
 NAMED["DoublePosition"].update({n + 256: name for n, name in list(NAMED["DoublePosition"].items())})
+NAMED["SymbolType"][13] = "LonePair"
 SOME_OF = {
     "LineType": {"Solid": 0, "Dashed": 1, "Bold": 2, "Wavy": 4},
     "ArrowType": {
@@ -422,13 +424,17 @@ PROPERTY_TAGS = {tag: names[0] for tag, names in PROPERTY_TAGS.items() if len(na
 # the properties that only this form has: a text's words, the two styles in one value each, a spectrum's points
 WORDS_TAG, LABEL_STYLE_TAG, CAPTION_STYLE_TAG, POINTS_TAG = 0x0700, 0x080A, 0x080B, 0x0A86
 FONTS_TAG, COLOURS_TAG = 0x0100, 0x0300
+# what an embedded object's bytes may be: a picture that is handed over as it is, the first of these that the file holds;
+# or a form that is not
+PICTURES = {"PNG": "image/png", "JPEG": "image/jpeg"}
+OTHER_FORMS = ("MacPICT", "WindowsMetafile", "OLEObject", "EnhancedMetafile", "GIF", "TIFF", "BMP")
 # the types (decode.py) of those that are held otherwise than as an attribute of the type in the table above
 IN_BYTES = {
     **dict.fromkeys(("Comment", "Header", "Footer", "AtomNumber"), "words"),
     **dict.fromkeys(("LabelSize", "CaptionSize"), "twentieths"),
     **dict.fromkeys(("color", "LabelFont", "CaptionFont", "LabelFace", "CaptionFace", "NumHydrogens"), "unsigned"),
     **dict.fromkeys(("FreeSites", "SubstituentsUpTo", "SubstituentsExactly"), "unsigned-text"),
-    **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "SymbolType", "NoGo"), "integer-text"),
+    **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "NoGo"), "integer-text"),
     **dict.fromkeys(("ImplicitHydrogens", "HDot", "HDash", "RxnChange"), "present"),
     "WordWrapWidth": "integer",
     # (in tenths of a degree here and in degrees in XML: whether there is any is all that is asked)
@@ -530,6 +536,7 @@ ONE = {
     "underlined, outlined or shadowed words": "underlined, outlined or shadowed piece of text",
     "words in letters of a set that is not known": "piece of text in letters of a set that is not known",
     "words in several sizes": "piece of text in several sizes",
+    "words set above, below, automatically or as is best": "piece of text set above, below, automatically or as is best",
     "words longer than 200000 letters": "piece of text longer than 200000 letters",
     "words whose box the file does not give": "piece of text whose box the file does not give",
     "words with no place": "piece of text with no place",
@@ -544,6 +551,7 @@ ONE = {
     "crossed-out arrows of another kind": "crossed-out arrow of another kind",
     "curly brackets": "pair of curly brackets",
     "curved arrows": "curved arrow",
+    "daggers, plus and minus signs": "dagger, plus or minus sign",
     "graphics of no kind given": "graphic of no kind given",
     "groups in brackets, as a repeat unit": "group in brackets, as a repeat unit",
     "groups in brackets there a number of times": "group in brackets there a number of times",
@@ -555,6 +563,7 @@ ONE = {
     "lines of no length": "line of no length",
     "orbitals": "orbital",
     "ovals whose shorter axis the file does not give": "oval whose shorter axis the file does not give",
+    "plus signs whose box the file does not give": "plus sign whose box the file does not give",
     "polymer units in brackets": "polymer unit in brackets",
     "rounded corners": "shape with rounded corners",
     "shades and shadows of shapes": "shade or shadow of a shape",
@@ -564,6 +573,16 @@ ONE = {
     "wavy lines": "wavy line",
     "words, lines and shapes placed too far out for a drawing": "piece of text, line or shape placed too far out",
     "words and shapes that brackets hold": "word or shape that brackets hold",
+    # pictures
+    "embedded objects with no picture in them": "embedded object with no picture in it",
+    "pictures of no size": "picture of no size",
+    "pictures past the 200th": "picture past the 200th",
+    "pictures placed too far out for a drawing": "picture placed too far out for a drawing",
+    "pictures that are not PNG or JPEG": "picture that is not PNG or JPEG",
+    "pictures that do not read": "picture that does not read",
+    "pictures too large for Meno": "picture too large for Meno",
+    "pictures with no place": "picture with no place",
+    "turned pictures": "turned picture",
     # the whole file
     "background colours": "background colour",
     "colours the file does not list": "colour the file does not list",
@@ -577,6 +596,7 @@ ONE = {
     "dashed bonds": "a dashed bond",
     "labels in one": "a label in one",
     "Latin letters": "Latin letters",
+    "letters of the usual size": "a letter of the usual size",
     "lines of the usual width": "a line of the usual width",
     "plain arrows": "a plain arrow",
     "plain bonds": "a plain bond",
@@ -585,13 +605,16 @@ ONE = {
     "plain lines": "a plain line",
     "plain shapes": "a plain shape",
     "plain words": "plain words",
+    "plus signs at about their place": "a plus sign at about its place",
     "question marks": "a question mark",
     "single bonds": "a single bond",
     "square brackets": "a pair of square brackets",
     "straight lines": "a straight line",
+    "upright pictures": "an upright picture",
     "upright words": "upright words",
     "wavy bonds": "a wavy bond",
     "wedges": "a wedge",
     "words at about their place": "words at about their place",
     "words in one size": "words in one size",
+    "words set to the left": "words set to the left",
 }
