@@ -5,6 +5,7 @@ Every drawing is held to Meno's own table of what a drawing may hold: tests/draw
 src/lib/io/testdata/drawingContract.json in Meno.
 """
 
+import ast
 import importlib.util
 import json
 import math
@@ -26,6 +27,7 @@ try:
     worker = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(worker)
     import tables
+    import to_record
 finally:
     sys.path.remove(str(FOLDER))
 
@@ -131,6 +133,73 @@ class Protocol(Reading):
                 self.assertLessEqual(len(row.said or ""), 60, name)
 
 
+class Counts(Reading):
+    """What is not carried is said for its count."""
+
+    def test_no_phrase_is_without_its_words_for_one(self):
+        said = {row.said for table in (tables.OBJECTS, tables.PROPERTIES) for row in table.values() if row.said}
+        said |= {words for _, near in to_record.DISPLAYS.values() if near for words in near}
+        # (and those written in the walk itself: in a call of `say`, as `near`, and in a loop's list of them)
+        made = []
+
+        def take(node):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                said.add(node.value)
+            elif isinstance(node, ast.JoinedStr):
+                made.append(ast.unparse(node))
+            elif isinstance(node, ast.Tuple):
+                for part in node.elts:
+                    take(part)
+            elif isinstance(node, ast.Subscript) and isinstance(node.value, ast.Dict):
+                for part in node.value.values:
+                    take(part)
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
+                for part in node.func.value.values:
+                    take(part)
+                take(node.args[1])
+
+        for node in ast.walk(ast.parse((FOLDER / "to_record.py").read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) in ("say", "put"):
+                for part in (*node.args[:1], *(k.value for k in node.keywords if k.arg == "as_")):
+                    take(part)
+            elif isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "near" and isinstance(node.value, ast.Tuple):
+                take(node.value)
+            elif isinstance(node, ast.For) and "what" in ast.unparse(node.target) and isinstance(node.iter, ast.Tuple):
+                for row in node.iter.elts:
+                    take(row.elts[1])
+        # (the phrases made of a part: each is listed here for each part there is)
+        self.assertEqual(sorted(made), sorted(["f'{key}s out of range'", "f'bonds of order {order}'", "f'rest of the file, from {self.file.broken}'"]))
+        said |= {f"{key}s out of range" for key in ("charge", "isotope")}
+        said |= {f"bonds of order {n}" for n in tables.BOND_ORDERS - set("1234") - {"1.5", "dative", "ionic", "hydrogen", "threecenter"}}
+        said |= {"things", "properties"}
+        self.assertEqual(said - set(tables.ONE), set())
+        self.assertEqual(set(tables.ONE) - said, set())
+        for many, one in tables.ONE.items():
+            self.assertLessEqual(max(len(many), len(one)), 60, many)
+
+    def told(self, inside):
+        """What is said of a drawing that holds `inside` beside some words: each entry's words, count and `as`."""
+        notes = self.read(f'<t id="90" p="10 10" BoundingBox="0 0 20 10"><s>Xx</s></t>{inside}')[1]
+        return [(n["what"], n["count"], n.get("as")) for n in notes]
+
+    def test_one_and_two(self):
+        oval = '<graphic id="{}" GraphicType="Oval" BoundingBox="0 0 20 0"/>'
+        atom = '<fragment><n p="{} 0" NumHydrogens="2"/></fragment>'
+        bond = '<fragment><n id="{0}1" p="{0}0 0"/><n id="{0}2" p="{0}0 20"/><b B="{0}1" E="{0}2" Order="1.5"/></fragment>'
+        words = '<t id="{}" p="10 10"><s>Xx</s></t>'
+        for inside, many, single in (
+            (oval, ("ovals whose shorter axis the file does not give", None), ("oval whose shorter axis the file does not give", None)),
+            (atom, ("hydrogen counts set on atoms", None), ("hydrogen count set on an atom", None)),
+            (bond, ("aromatic bonds", "single bonds"), ("aromatic bond", "a single bond")),
+            (words, ("words whose box the file does not give", "words at about their place"), ("piece of text whose box the file does not give", "words at about their place")),
+            ('<spectrum id="{}"/>', ("spectra", None), ("spectrum", None)),
+            ('<fragment><n p="{} 0" AtomNumber="1"/></fragment>', ("atom numbers", None), ("atom number", None)),
+        ):
+            with self.subTest(single[0]):
+                self.assertEqual(self.told(inside.format(1)), [(single[0], 1, single[1])])
+                self.assertEqual(self.told(inside.format(1) + inside.format(2)), [(many[0], 2, many[1])])
+
+
 class Structures(Reading):
     def test_places_run_up_the_page_and_the_usual_bond_is_1_8(self):
         # (a chain of five bonds, each 20 points long: along, down, along, up, along)
@@ -156,7 +225,7 @@ class Structures(Reading):
         self.assertEqual(notes, [])
         d, notes = self.pair(first='Element="8.0" NumHydrogens="0"')
         self.assertEqual(d["atoms"][0]["el"], "O")
-        self.assertEqual(self.said(notes, "hydrogen counts set on atoms")["on"], {"atoms": [1]})
+        self.assertEqual(self.said(notes, "hydrogen count set on an atom")["on"], {"atoms": [1]})
 
     def test_a_list_of_elements(self):
         d, _ = self.pair(first='NodeType="ElementList" ElementList="NOT 9 17"')
@@ -176,7 +245,7 @@ class Structures(Reading):
         self.assertEqual((d["atoms"][0]["el"], notes), ("NH3+", []))
         d, notes = self.labelled('Element="7" Charge="1" Isotope="15" Radical="Doublet"', "<s>N</s>")
         self.assertNotIn("charge", d["atoms"][0])
-        self.assertEqual({n["what"] for n in notes}, {f"{w} the labels do not show" for w in ("charges", "isotopes", "radicals")})
+        self.assertEqual({n["what"] for n in notes}, {f"{w} the label does not show" for w in ("charge", "isotope", "radical")})
 
     def test_a_label_s_colour_and_weight(self):
         table = '<colortable><color r="1" g="1" b="1"/><color r="0" g="0" b="0"/><color r="1" g="0" b="0"/></colortable>'
@@ -185,12 +254,12 @@ class Structures(Reading):
         self.assertEqual((d["atoms"][0]["color"], d["atoms"][0]["weight"], notes), ("#ff0000", "bold", []))
         d, notes = self.read(text.format('<s color="4">X</s><s color="3">x</s>'), before=table)
         self.assertNotIn("color", d["atoms"][0])
-        self.assertEqual(self.said(notes, "labels in several colours or weights")["how"], "nearly")
+        self.assertEqual(self.said(notes, "label in several colours or weights")["how"], "nearly")
 
     def test_a_structure_behind_a_label_is_said_and_not_drawn(self):
         d, notes = self.read('<fragment id="1"><n id="2" p="1 1" NodeType="Fragment"><t id="5"><s>Xy</s></t><fragment id="3"><n id="4" p="1 1"/></fragment></n></fragment>')
         self.assertEqual([a["el"] for a in d["atoms"]], ["Xy"])
-        self.assertEqual(self.said(notes, "structures behind abbreviations")["count"], 1)
+        self.assertEqual(self.said(notes, "structure behind an abbreviation")["count"], 1)
 
     def test_each_order_of_a_bond(self):
         for order, looks in {
@@ -202,11 +271,11 @@ class Structures(Reading):
                 d, notes = self.pair(f'Order="{order}"')
                 self.assertEqual(d["bonds"], [{"id": 1, "a": 1, "b": 2, **looks}])
                 self.assertEqual(notes, [])
-        for order, what in {"1.5": "aromatic bonds", "0.5": "bonds of order 0.5", "ionic": "ionic bonds", "threecenter": "three-centre bonds", "2 3": "bonds of several orders"}.items():
+        for order, what in {"1.5": "aromatic bond", "0.5": "bond of order 0.5", "ionic": "ionic bond", "threecenter": "three-centre bond", "2 3": "bond of several orders"}.items():
             with self.subTest(order):
                 d, notes = self.pair(f'Order="{order}"')
                 self.assertEqual(d["bonds"][0]["order"], 1)
-                self.assertEqual(notes, [{"what": what, "count": 1, "how": "nearly", "as": "single bonds", "on": {"bonds": [1]}}])
+                self.assertEqual(notes, [{"what": what, "count": 1, "how": "nearly", "as": "a single bond", "on": {"bonds": [1]}}])
 
     def test_each_way_a_single_bond_is_drawn(self):
         up, down = {"stereo": "up"}, {"stereo": "down"}
@@ -263,21 +332,21 @@ class Structures(Reading):
     def test_charges_both_ways_and_out_of_range(self):
         self.assertEqual(self.pair(first='Charge="-2"')[0]["atoms"][0]["charge"], -2)
         self.assertNotIn("charge", self.pair(first='Charge="0" Isotope="0"')[0]["atoms"][0])
-        for first, what in (('Charge="99"', "charges out of range"), ('Isotope="-3"', "isotopes out of range")):
+        for first, what in (('Charge="99"', "charge out of range"), ('Isotope="-3"', "isotope out of range")):
             self.assertEqual(self.pair(first=first)[1], [{"what": what, "count": 1, "how": "damaged", "on": {"atoms": [1]}}])
         d, notes = self.pair(first='Element="200"')
-        self.assertEqual((d["atoms"][0]["el"], notes), ("?", [{"what": "atoms of no element", "count": 1, "how": "nearly", "as": "a question mark", "on": {"atoms": [1]}}]))
+        self.assertEqual((d["atoms"][0]["el"], notes), ("?", [{"what": "atom of no element", "count": 1, "how": "nearly", "as": "a question mark", "on": {"atoms": [1]}}]))
 
     def test_a_point_with_no_label_is_a_question_mark_and_a_link_atom_its_element(self):
         for kind in ("Unspecified", "Nickname", "Formula", "ExternalConnectionPoint"):
             d, notes = self.pair(first=f'NodeType="{kind}"')
-            self.assertEqual((d["atoms"][0]["el"], [n["what"] for n in notes]), ("?", ["points with no label"]))
+            self.assertEqual((d["atoms"][0]["el"], [n["what"] for n in notes]), ("?", ["point with no label"]))
         d, notes = self.pair(first='NodeType="LinkNode" Element="8" LinkCountLow="1" LinkCountHigh="5"')
-        self.assertEqual((d["atoms"][0]["el"], notes), ("O", [{"what": "repeat counts of link atoms", "count": 1, "how": "left-out", "on": {"atoms": [1]}}]))
+        self.assertEqual((d["atoms"][0]["el"], notes), ("O", [{"what": "repeat count of a link atom", "count": 1, "how": "left-out", "on": {"atoms": [1]}}]))
 
     def test_a_charge_spread_over_several_atoms_is_said(self):
         _, notes = self.pair(first='NodeType="MultiAttachment" Attachments="3" Charge="-1" Radical="Doublet"')
-        self.assertEqual({n["what"] for n in notes}, {"charges spread over several atoms", "radicals spread over several atoms", "bonds to several atoms"})
+        self.assertEqual({n["what"] for n in notes}, {"charge spread over several atoms", "radical spread over several atoms", "bond to several atoms"})
 
     def test_a_mass_on_a_label_that_is_no_element_has_no_meaning(self):
         self.assertEqual(self.labelled('NodeType="Fragment" Isotope="13" Radical="Doublet"', "<s>XxYy</s>")[1], [])
@@ -291,11 +360,11 @@ class Structures(Reading):
 
     def test_a_bond_of_three_lines_has_one_look_and_a_double_one_may_be_bold(self):
         d, notes = self.pair('Order="3" Display="Bold"')
-        self.assertEqual((d["bonds"][0], notes[0]["what"]), ({"id": 1, "a": 1, "b": 2, "order": 3}, "double or triple bonds drawn with wedges or broken lines"))
+        self.assertEqual((d["bonds"][0], notes[0]["what"]), ({"id": 1, "a": 1, "b": 2, "order": 3}, "double or triple bond drawn with a wedge or broken line"))
         d, notes = self.pair('Order="2" Display="Bold"')
         self.assertEqual((d["bonds"][0]["display"], notes), ("bold", []))
         _, notes = self.pair('Order="2" Display2="Dash"')
-        self.assertEqual(notes, [{"what": "second lines of bonds drawn otherwise", "count": 1, "how": "nearly", "as": "plain lines", "on": {"bonds": [1]}}])
+        self.assertEqual(notes, [{"what": "second line of a bond drawn otherwise", "count": 1, "how": "nearly", "as": "a plain line", "on": {"bonds": [1]}}])
         # (a single bond has no second line)
         self.assertEqual(self.pair('Display2="Dash"')[1], [])
 
@@ -313,10 +382,10 @@ class Structures(Reading):
         fragment = '<fragment id="9"><n id="1" p="0 0"/><n id="2"/><b id="3" B="1" E="2"/></fragment>'
         d, notes = self.read(fragment + '<t id="4" p="0 0"><s>Xx</s></t>')
         self.assertEqual(d["atoms"], [])
-        self.assertEqual(self.said(notes, "structures with atoms that have no place")["how"], "damaged")
+        self.assertEqual(self.said(notes, "structure with an atom that has no place")["how"], "damaged")
         a = answer(paper(fragment))
         self.assertFalse(a["ok"])
-        self.assertIn("structures with atoms that have no place", a["error"])
+        self.assertIn("structure with an atom that has no place", a["error"])
 
 
 class Words(Reading):
@@ -345,13 +414,13 @@ class Words(Reading):
         # (four letters of 10 points taken as 20 wide, the line's middle 3 above its foot)
         d, notes = self.read('<t id="1" p="0 3"><s size="10">Xxxx</s></t><graphic id="2" GraphicType="Line" BoundingBox="-10 -10 10 10"/>', 'BondLength="18"')
         self.assertEqual((d["captions"][0]["x"], d["captions"][0]["y"]), (1, 0))
-        self.assertEqual(self.said(notes, "words whose box the file does not give")["on"], {"captions": [1]})
+        self.assertEqual(self.said(notes, "piece of text whose box the file does not give")["on"], {"captions": [1]})
 
     def test_turned_words_are_said_in_either_measure_of_an_angle(self):
         # (45 degrees in 65536ths of one are a whole number of times 360)
         for angle, count in ((0, 0), (45, 1), (45 * 65536, 1), (-90 * 65536, 1)):
             _, notes = self.read(f'<t id="1" p="0 0" BoundingBox="0 0 9 9" RotationAngle="{angle}"><s>a</s></t>')
-            self.assertEqual([n["what"] for n in notes], ["turned words"] * count, angle)
+            self.assertEqual([n["what"] for n in notes], ["turned piece of text"] * count, angle)
 
     def test_the_sides_words_are_set_to(self):
         for said, side in (("Left", "left"), ("Right", "right"), ("Full", "justify"), ("Center", None), ("Auto", "left"), ("-1", "right")):
@@ -363,11 +432,11 @@ class Words(Reading):
 
     def test_words_of_no_place_are_said(self):
         _, notes = self.read(LeftOut.WORDS + "<t><s>lost</s></t>")
-        self.assertEqual(notes, [{"what": "words with no place", "count": 1, "how": "damaged"}])
+        self.assertEqual(notes, [{"what": "piece of text with no place", "count": 1, "how": "damaged"}])
 
     def test_what_words_cannot_hold_is_said(self):
         _, notes = self.read('<t id="1" p="0 0" BoundingBox="0 0 9 9" RotationAngle="90"><s size="10" face="4">a</s><s size="12">bc</s></t>')
-        self.assertEqual([(n["what"], n["how"]) for n in notes], [(w, "nearly") for w in ("words in several sizes", "underlined, outlined or shadowed words", "turned words")])
+        self.assertEqual([(n["what"], n["how"]) for n in notes], [(w, "nearly") for w in ("piece of text in several sizes", "underlined, outlined or shadowed piece of text", "turned piece of text")])
 
 
 class Lines(Reading):
@@ -412,11 +481,11 @@ class Lines(Reading):
 
     def test_what_a_line_or_an_arrow_is_only_near_to(self):
         for more, said in (
-            ('LineType="Wavy"', ("wavy lines", "straight lines", "shapes")),
-            ('LineType="Bold"', ("bold lines", "lines of the usual width", "shapes")),
-            ('ArrowType="HalfHead"', ("half-headed arrows", "plain arrows", "arrows")),
-            ('ArrowType="Hollow"', ("hollow arrows", "plain arrows", "arrows")),
-            ('ArrowType="NoGo Equilibrium"', ("crossed-out arrows of another kind", "plain crossed-out arrows", "arrows")),
+            ('LineType="Wavy"', ("wavy line", "a straight line", "shapes")),
+            ('LineType="Bold"', ("bold line", "a line of the usual width", "shapes")),
+            ('ArrowType="HalfHead"', ("half-headed arrow", "a plain arrow", "arrows")),
+            ('ArrowType="Hollow"', ("hollow arrow", "a plain arrow", "arrows")),
+            ('ArrowType="NoGo Equilibrium"', ("crossed-out arrow of another kind", "a plain crossed-out arrow", "arrows")),
         ):
             with self.subTest(more):
                 what, near, on = said
@@ -452,37 +521,37 @@ class Lines(Reading):
 
     def test_an_oval_that_is_no_circle_is_left_out_and_said(self):
         _, notes = self.graphic('GraphicType="Oval"', "0 0 36 0", LeftOut.WORDS)
-        self.assertEqual(notes, [{"what": "ovals whose shorter axis the file does not give", "count": 1, "how": "left-out"}])
+        self.assertEqual(notes, [{"what": "oval whose shorter axis the file does not give", "count": 1, "how": "left-out"}])
         _, notes = self.graphic('GraphicType="Oval" OvalType="Circle"', "9 9 9 9", LeftOut.WORDS)
-        self.assertEqual(notes, [{"what": "circles of no size", "count": 1, "how": "damaged"}])
+        self.assertEqual(notes, [{"what": "circle of no size", "count": 1, "how": "damaged"}])
 
     def test_what_a_shape_is_only_near_to(self):
         box = "0 0 36 18"
         for more, what, near in (
-            ('GraphicType="Rectangle" RectangleType="RoundEdge"', "rounded corners", "plain shapes"),
-            ('GraphicType="Rectangle" RectangleType="Shadow"', "shades and shadows of shapes", "plain shapes"),
-            ('GraphicType="Rectangle" RectangleType="4"', "shades and shadows of shapes", "plain shapes"),
-            ('GraphicType="Rectangle" RectangleType="Bold"', "bold lines", "plain shapes"),
-            ('GraphicType="Oval" OvalType="Circle Shadowed"', "shades and shadows of shapes", "plain shapes"),
-            ('GraphicType="Bracket" BracketType="CurlyPair"', "curly brackets", "square brackets"),
+            ('GraphicType="Rectangle" RectangleType="RoundEdge"', "shape with rounded corners", "a plain shape"),
+            ('GraphicType="Rectangle" RectangleType="Shadow"', "shade or shadow of a shape", "a plain shape"),
+            ('GraphicType="Rectangle" RectangleType="4"', "shade or shadow of a shape", "a plain shape"),
+            ('GraphicType="Rectangle" RectangleType="Bold"', "bold line", "a plain shape"),
+            ('GraphicType="Oval" OvalType="Circle Shadowed"', "shade or shadow of a shape", "a plain shape"),
+            ('GraphicType="Bracket" BracketType="CurlyPair"', "pair of curly brackets", "a pair of square brackets"),
         ):
             with self.subTest(more):
                 self.assertEqual(self.graphic(more, box)[1], [{"what": what, "count": 1, "how": "nearly", "as": near, "on": {"shapes": [1]}}])
 
     def test_graphics_that_are_not_drawn_are_said(self):
         for more, box, what, how in (
-            ('GraphicType="Arc"', "0 0 9 9", "arcs", "left-out"),
-            ('GraphicType="Orbital"', "0 0 9 9", "orbitals", "left-out"),
-            ('GraphicType="Symbol" SymbolType="Electron"', "0 0 9 9", "symbols (charges, electrons and the like)", "left-out"),
-            ("", "0 0 9 9", "graphics of no kind given", "left-out"),
-            ('GraphicType="Bracket" BracketType="Square"', "0 0 9 9", "single brackets", "left-out"),
-            ('GraphicType="Bracket" BracketType="Round"', "0 0 0 9", "shapes and brackets given by two points on one line", "left-out"),
-            ('GraphicType="Line"', "9 9 9 9", "lines of no length", "damaged"),
+            ('GraphicType="Arc"', "0 0 9 9", "arc", "left-out"),
+            ('GraphicType="Orbital"', "0 0 9 9", "orbital", "left-out"),
+            ('GraphicType="Symbol" SymbolType="Electron"', "0 0 9 9", "symbol (a charge, an electron or the like)", "left-out"),
+            ("", "0 0 9 9", "graphic of no kind given", "left-out"),
+            ('GraphicType="Bracket" BracketType="Square"', "0 0 9 9", "single bracket", "left-out"),
+            ('GraphicType="Bracket" BracketType="Round"', "0 0 0 9", "shape or bracket given by two points on one line", "left-out"),
+            ('GraphicType="Line"', "9 9 9 9", "line of no length", "damaged"),
         ):
             with self.subTest(what):
                 self.assertEqual(self.graphic(more, box, LeftOut.WORDS)[1], [{"what": what, "count": 1, "how": how}])
         _, notes = self.read(LeftOut.WORDS + '<graphic GraphicType="Rectangle"/>')
-        self.assertEqual(notes, [{"what": "lines and shapes with no place", "count": 1, "how": "damaged"}])
+        self.assertEqual(notes, [{"what": "line or shape with no place", "count": 1, "how": "damaged"}])
 
     def test_a_plus_drawn_as_a_symbol_stands_at_its_first_point(self):
         d, _ = self.read('<graphic id="3" GraphicType="Symbol" SymbolType="Plus" BoundingBox="18 0 27 9"/><graphic GraphicType="Line" BoundingBox="0 -9 36 9"/><step ReactionStepPlusses="3"/>', 'BondLength="18"')
@@ -500,7 +569,7 @@ class LeftOut(Reading):
 
     def test_things_of_kinds_not_read_are_counted_in_words(self):
         _, notes = self.read(self.WORDS + "<spectrum/><spectrum/><embeddedobject/><curve/><arrow/><tlcplate><tlclane/></tlcplate><graphic GraphicType='Orbital' BoundingBox='0 0 1 1'/>")
-        self.assertEqual({n["what"]: n["count"] for n in notes}, {"spectra": 2, "pictures and other embedded objects": 1, "curves": 1, "arrows of the newer kind": 1, "TLC plates": 1, "orbitals": 1})
+        self.assertEqual({n["what"]: n["count"] for n in notes}, {"spectra": 2, "picture or other embedded object": 1, "curve": 1, "arrow of the newer kind": 1, "TLC plate": 1, "orbital": 1})
         self.assertEqual({n["how"] for n in notes}, {"left-out"})
 
     def test_an_arrow_that_is_a_graphic_again_is_not_counted(self):
@@ -509,23 +578,23 @@ class LeftOut(Reading):
 
     def test_what_the_specification_does_not_list_is_passed_over_and_named(self):
         _, notes = self.read(self.WORDS + '<madeup><page/><n id="7" p="1 1"/></madeup><group Unheard="1"/>')
-        self.assertEqual(notes, [{"what": "things named madeup", "count": 1, "how": "left-out"}, {"what": "properties named Unheard", "count": 1, "how": "left-out"}])
+        self.assertEqual(notes, [{"what": "thing named madeup", "count": 1, "how": "left-out"}, {"what": "property named Unheard", "count": 1, "how": "left-out"}])
 
     def test_properties_with_no_place_are_said_on_their_atom(self):
         _, notes = self.pair(first='EnhancedStereoType="And" AS="R" RxnStereo="Unspecified"')
-        self.assertEqual(notes, [{"what": "enhanced stereo groups", "count": 1, "how": "left-out", "on": {"atoms": [1]}}])
+        self.assertEqual(notes, [{"what": "enhanced stereo group", "count": 1, "how": "left-out", "on": {"atoms": [1]}}])
 
     def test_each_property_that_is_not_carried_is_said_in_its_words(self):
         node, bond = {
-            'HDot="yes"': "wedged hydrogens shown as a dot", 'HDash="yes"': "hashed hydrogens shown as a dash",
-            'ImplicitHydrogens="yes"': "limits on hydrogens", 'FreeSites="0"': "limits on free sites",
-            'RingBondCount="NoRingBonds"': "limits on ring bonds", 'RingBondCount="0"': "limits on ring bonds",
-            'UnsaturatedBonds="MustBePresent"': "limits on unsaturation", 'SubstituentsUpTo="0"': "limits on substituents",
-            'SubstituentsExactly="2"': "limits on substituents", 'Translation="Broad"': "limits on translation",
-            'RxnChange="yes"': "marks of a reaction's change", 'RxnStereo="Inversion"': "marks of a reaction's stereochemistry",
-            'AtomNumber="7"': "atom numbers", 'AltGroupID="8"': "links to alternative groups", 'GenericList="Zz"': "lists of generic groups",
-            'IsotopicAbundance="Enriched"': "isotopic abundances", 'EnhancedStereoType="Or"': "enhanced stereo groups",
-        }, {'Topology="Ring"': "limits on a bond's ring", 'RxnParticipation="MakeOrBreak"': "marks of a reaction's bonds"}
+            'HDot="yes"': "wedged hydrogen shown as a dot", 'HDash="yes"': "hashed hydrogen shown as a dash",
+            'ImplicitHydrogens="yes"': "limit on hydrogens", 'FreeSites="0"': "limit on free sites",
+            'RingBondCount="NoRingBonds"': "limit on ring bonds", 'RingBondCount="0"': "limit on ring bonds",
+            'UnsaturatedBonds="MustBePresent"': "limit on unsaturation", 'SubstituentsUpTo="0"': "limit on substituents",
+            'SubstituentsExactly="2"': "limit on substituents", 'Translation="Broad"': "limit on translation",
+            'RxnChange="yes"': "mark of a reaction's change", 'RxnStereo="Inversion"': "mark of a reaction's stereochemistry",
+            'AtomNumber="7"': "atom number", 'AltGroupID="8"': "link to an alternative group", 'GenericList="Zz"': "list of generic groups",
+            'IsotopicAbundance="Enriched"': "isotopic abundance", 'EnhancedStereoType="Or"': "enhanced stereo group",
+        }, {'Topology="Ring"': "limit on a bond's ring", 'RxnParticipation="MakeOrBreak"': "mark of a reaction's bonds"}
         for given, on, table in ((node, "atoms", "first"), (bond, "bonds", "bond")):
             for more, what in given.items():
                 with self.subTest(more):
@@ -535,7 +604,7 @@ class LeftOut(Reading):
         self.assertEqual(self.pair('Topology="Unspecified" RxnParticipation="0"', first='HDot="no" ImplicitHydrogens="no" RingBondCount="-1" UnsaturatedBonds="0" Translation="Equal" EnhancedStereoType="None"')[1], [])
 
     def test_a_molecule_s_marks_are_said(self):
-        for name, what in (("Racemic", "marks of a racemate"), ("Absolute", "marks of absolute configuration"), ("Relative", "marks of relative configuration")):
+        for name, what in (("Racemic", "mark of a racemate"), ("Absolute", "mark of absolute configuration"), ("Relative", "mark of relative configuration")):
             self.assertEqual(self.read(f'<fragment {name}="yes"><n p="0 0"/></fragment>')[1], [{"what": what, "count": 1, "how": "left-out"}])
             self.assertEqual(self.read(f'<fragment {name}="no"><n p="0 0"/></fragment>')[1], [])
 
@@ -543,7 +612,7 @@ class LeftOut(Reading):
         for name, row in tables.OBJECTS.items():
             if row.said and name not in ("arrow", "curve"):
                 with self.subTest(name):
-                    self.assertEqual(self.read(f"{self.WORDS}<{name}/>")[1], [{"what": row.said, "count": 1, "how": "left-out"}])
+                    self.assertEqual(self.read(f"{self.WORDS}<{name}/>")[1], [{"what": tables.ONE[row.said], "count": 1, "how": "left-out"}])
 
     def test_further_pages_are_counted(self):
         d, notes = self.taken(paper(self.WORDS).replace("</page>", "</page><page/><page/>"))
@@ -581,7 +650,7 @@ class Damage(Reading):
     def test_a_document_type_is_not_fetched_and_what_only_it_could_say_is_damage(self):
         # (a server that does not exist: were it asked, the reading would fail)
         d, notes = self.taken('<!DOCTYPE CDXML SYSTEM "http://nowhere.invalid/none.dtd"><CDXML><page><t p="0 0" BoundingBox="0 0 9 9"><s>a&far;b</s></t></page></CDXML>')
-        self.assertEqual((d["captions"][0]["text"], notes), ("ab", [{"what": "values that do not read", "count": 1, "how": "damaged"}]))
+        self.assertEqual((d["captions"][0]["text"], notes), ("ab", [{"what": "value that does not read", "count": 1, "how": "damaged"}]))
 
     def test_an_element_left_open_gives_what_was_read_and_says_where(self):
         _, notes = self.taken(HEAD + "<CDXML><page>" + LeftOut.WORDS + "\n<group>")

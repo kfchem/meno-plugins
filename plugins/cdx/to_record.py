@@ -120,15 +120,22 @@ class _Walk:
 
     def not_carried(self):
         out = []
+
+        def put(what, count, how, as_=None, on=None, named=""):
+            # (each phrase for its count, which is known only here)
+            if count == 1:
+                what, as_ = tables.ONE.get(what, what), tables.ONE.get(as_, as_)
+            out.append({"what": (what + named)[:WORDS_MOST], "count": count, "how": how, **({"as": as_} if as_ else {}), **({"on": on} if on else {})})
+
         for (what, how, as_), (count, on) in self.said.items():
-            out.append({"what": what[:WORDS_MOST], "count": count, "how": how, **({"as": as_} if as_ else {}), **({"on": on} if on else {})})
+            put(what, count, how, as_, on)
         for names, words in ((self.file.unknown_objects, "things"), (self.file.unknown_props, "properties")):
             for name, count in names.items():
-                out.append({"what": f"{words} named {name}"[:WORDS_MOST], "count": count, "how": "left-out"})
+                put(words, count, "left-out", named=f" named {name}")
         if self.file.damaged:
-            out.append({"what": "values that do not read", "count": self.file.damaged, "how": "damaged"})
+            put("values that do not read", self.file.damaged, "damaged")
         if self.file.broken:
-            out.append({"what": f"rest of the file, from {self.file.broken}", "count": 1, "how": "damaged"})
+            put(f"rest of the file, from {self.file.broken}", 1, "damaged")
         if len(out) > SAID_MOST:
             rest = out[SAID_MOST - 1:]
             out[SAID_MOST - 1:] = [{"what": "other things, of further kinds", "count": sum(n["count"] for n in rest), "how": "left-out"}]
@@ -326,12 +333,12 @@ class _Walk:
                 self.say("radicals spread over several atoms", atoms=i)
             return {"el": "*", **out}
         if kind != "Element" and not (kind == "LinkNode" and node.get("Element")):
-            self.say("points with no label", how="nearly", as_="a question mark", atoms=i)
+            self.say("points with no label", how="nearly", as_="question marks", atoms=i)
             return {"el": "?", **out}
         try:
             out["el"] = tables.symbol(node.get("Element", 6))
         except ValueError:
-            self.say("atoms of no element", how="nearly", as_="a question mark", atoms=i)
+            self.say("atoms of no element", how="nearly", as_="question marks", atoms=i)
             return {**out, "el": "?"}
         if node.get("NumHydrogens") is not None:
             self.say("hydrogen counts set on atoms", atoms=i)
