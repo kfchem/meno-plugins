@@ -94,6 +94,9 @@ class Reading(unittest.TestCase):
         for c in d.get("captions", []):
             # (one place of the two, whole)
             self.assertIn({"x", "y", "start"} & set(c), ({"x", "y"}, {"start"}), c)
+        for a_ in (*d["atoms"], *(inner for t in d["atoms"] for inner in t.get("abbrev", {}).get("atoms", ()))):
+            # (the numbers of an R atom and its element are given together)
+            self.assertEqual("rgroups" in a_, a_["el"] == "R#", a_)
         atoms = {t["id"] for t in d["atoms"]}
         for b in d["bonds"]:
             self.assertLessEqual({b["a"], b["b"]}, atoms)
@@ -367,7 +370,7 @@ class Structures(Reading):
             "a bond twice": {"inner": one + '<b B="12" E="11"/>'},
             "several structures": {"inner": one + "</fragment><fragment>"},
             "a point of several atoms": {"inner": one + '<n id="18" p="0 0" NodeType="MultiAttachment" Attachments="11 12"/>'},
-            "a label of another kind": {"node": 'NodeType="AnonymousAlternativeGroup"'},
+            "a label of another kind": {"node": 'NodeType="NamedAlternativeGroup"'},
         }.items():
             with self.subTest(name):
                 d, notes = self.behind(**given)
@@ -916,6 +919,167 @@ class Lines(Reading):
         self.assertEqual(self.read(plus)[0]["captions"][0]["text"], "+")
 
 
+class Alternatives(Reading):
+    """Atoms that stand for a group of alternatives, and the groups: a name, and the structures it may be."""
+
+    NAME = '<t id="21"><s size="10">R1</s></t>'
+    AS_STRUCTURES = {"what": "alternative group", "count": 1, "how": "nearly", "as": "separate structures"}
+
+    def one(self, i, x, y, ways=1):
+        """A carbon, and a way out 20 points to its right; with two ways, another 20 to its left."""
+        out = f'<n id="{i + 1}" p="{x} {y}"/>'
+        for n, side in enumerate((20, -20)[:ways]):
+            out += f'<n id="{i + 2 + n}" p="{x + side} {y}" NodeType="ExternalConnectionPoint"/><b id="{i + 4 + n}" B="{i + 1}" E="{i + 2 + n}"/>'
+        return f'<fragment id="{i}">{out}</fragment>'
+
+    def group(self, inside, more='TextFrame="0 20 70 30"'):
+        return f'<altgroup id="20" {more}>{inside}</altgroup>'
+
+    def drawn(self, inside):
+        return self.read(inside, 'BondLength="20"')
+
+    def named(self, label, more="", kind="NamedAlternativeGroup"):
+        """What the atom of this label is, and what is said."""
+        d, notes = self.drawn(f'<fragment id="1"><n id="2" p="0 0"/><n id="3" p="20 0" NodeType="{kind}" {more}><t id="4">{label}</t></n><b id="5" B="2" E="3"/></fragment>')
+        return {k: v for k, v in d["atoms"][1].items() if k not in "idxy"}, notes
+
+    def test_a_name_of_r_and_a_number_is_an_r_atom_and_any_other_a_label(self):
+        for name, number in (("R1", 1), ("R12", 12), ("R999", 999)):
+            with self.subTest(name):
+                self.assertEqual(self.named(f"<s>{name}</s>"), ({"el": "R#", "rgroups": [number]}, []))
+        for name in ("R", "R0", "R01", "R1000", "R'", "R1'", "Ra", "R1a", "R 1", "r1", "G", "G1", "XR1", "R\u00b9", "R\u0661", "R1\u0661"):
+            with self.subTest(name):
+                self.assertEqual(self.named(f"<s>{name}</s>"), ({"el": name}, []))
+        # (its number raised, in a run of its own; and its colour)
+        self.assertEqual(self.named('<s>R</s><s face="64">2</s>')[0], {"el": "R#", "rgroups": [2]})
+        self.assertEqual(self.named('<s color="1">R2</s>')[0], {"el": "R#", "rgroups": [2], "color": "#ffffff"})
+        # (a label is not read for what it may mean: the file says which atoms are such ones)
+        self.assertEqual(self.named("<s>R1</s>", kind="Unspecified"), ({"el": "R1"}, []))
+        self.assertEqual(self.named("<s>R1</s>", 'Charge="1"')[1], [{"what": "charge the label does not show", "count": 1, "how": "left-out", "on": {"atoms": [2]}}])
+
+    def test_an_r_atom_behind_a_label(self):
+        inner = Structures.INNER.replace('<n id="12" p="140 100"/>', '<n id="12" p="140 100" NodeType="NamedAlternativeGroup"><t><s>R3</s></t></n>')
+        d, notes = self.read(f'<fragment id="1"><n id="2" p="100 100"/><n id="3" p="120 100" NodeType="Fragment"><t><s>OXx</s></t><fragment id="10">{inner}</fragment></n><b id="4" B="2" E="3"/></fragment>', 'BondLength="20"')
+        self.assertEqual((d["atoms"][1]["abbrev"]["atoms"], notes), ([{"el": "O", "x": 0, "y": 0}, {"el": "R#", "rgroups": [3], "x": 1.8, "y": 0}], []))
+
+    def test_three_alternatives_and_the_name_as_worked_out_by_hand(self):
+        # (the whole is 70 wide and goes from 0 to 60 down: its middle is at 35, 30, and 20 points are 1.8. The middle of
+        # the frame of the name is at 35, 25)
+        inside = self.NAME + self.one(30, 0, 60) + self.one(40, 50, 60) + self.one(50, 0, 40)
+        places = [(-3.15, 2.7), (-1.35, 2.7), (-3.15, -2.7), (-1.35, -2.7), (1.35, -2.7), (3.15, -2.7), (-3.15, -0.9), (-1.35, -0.9)]
+        for link in ('AltGroupID="20"', "", 'AltGroupID="77"', 'AltGroupID="2"', 'AltGroupID="3"'):
+            for box in (self.group(inside), f'<group id="60"><group>{self.group(inside)}</group></group>'):
+                with self.subTest(link):
+                    atom = f'<fragment id="1"><n id="2" p="0 0"/><n id="3" p="20 0" NodeType="NamedAlternativeGroup" {link}><t id="4"><s>R1</s></t></n><b id="5" B="2" E="3"/></fragment>'
+                    d, notes = self.drawn(atom + box)
+                    self.assertEqual([(a["x"], a["y"]) for a in d["atoms"]], places)
+                    self.assertEqual([a["el"] for a in d["atoms"]], ["C", "R#", "C", "*", "C", "*", "C", "*"])
+                    self.assertEqual([(b["a"], b["b"], b["order"]) for b in d["bonds"]], [(1, 2, 1), (3, 4, 1), (5, 6, 1), (7, 8, 1)])
+                    self.assertEqual(d["captions"], [{"id": 1, "x": 0, "y": 0.45, "text": "R1", "align": "left", "size": 10}])
+                    self.assertEqual(notes, [{**self.AS_STRUCTURES, "on": {"captions": [1]}}])
+
+    def test_alternatives_with_two_ways_out_whatever_their_number_is_said_to_be(self):
+        for more in ("", 'Valence="2"', 'Valence="1"', 'Valence="-7"'):
+            with self.subTest(more):
+                d, notes = self.drawn(self.group(self.NAME + self.one(30, 20, 60, 2) + self.one(40, 100, 60), f'TextFrame="0 20 70 30" {more}'))
+                self.assertEqual([a["el"] for a in d["atoms"]], ["C", "*", "*", "C", "*"])
+                self.assertEqual([(b["a"], b["b"]) for b in d["bonds"]], [(1, 2), (1, 3), (4, 5)])
+                self.assertEqual([n["what"] for n in notes], ["alternative group"])
+
+    def test_a_name_with_no_frame_is_put_over_the_topmost_and_it_is_said(self):
+        # (the name, 10 by 12 points, is over the middle of the second, its foot 10 above it: its middle at 10, 44. All of
+        # it goes from 38 to 100, and 0 to 20: the middle at 10, 69)
+        about = {"what": "piece of text whose box the file does not give", "count": 1, "how": "nearly", "as": "words at about their place", "on": {"captions": [1]}}
+        for more in ("", 'GroupFrame="0 0 5 5"', 'TextFrame="0 none"'):
+            with self.subTest(more):
+                d, notes = self.drawn(self.group(self.NAME + self.one(30, 0, 100) + self.one(40, 0, 60), more))
+                self.assertEqual([(c["x"], c["y"]) for c in d["captions"]], [(0, 2.25)])
+                self.assertEqual([a["y"] for a in d["atoms"]], [-2.79, -2.79, 0.81, 0.81])
+                self.assertEqual(notes[:2], [about, {**self.AS_STRUCTURES, "on": {"captions": [1]}}])
+                self.assertEqual(len(notes), 3 if "none" in more else 2)
+
+    def test_a_name_with_a_place_of_its_own_is_there(self):
+        # (the structure is at 60. Words that begin at 45 have their top nine tenths of their size above it, at 36: the
+        # middle of the whole is at 48. A box from 30 to 50 has its middle at 40, and that of the whole is at 45)
+        for place, at in (('p="0 45"', {"start": {"x": -0.9, "y": 0.27}}), ('BoundingBox="0 30 20 50"', {"x": 0, "y": 0.45})):
+            with self.subTest(place):
+                d, notes = self.drawn(self.group(self.NAME.replace('id="21"', f'id="21" {place}') + self.one(30, 0, 60), 'TextFrame="500 500 600 600"'))
+                self.assertEqual({k: v for k, v in d["captions"][0].items() if k in ("x", "y", "start")}, at)
+                self.assertEqual([n["what"] for n in notes], ["alternative group"])
+        # (words set to the middle and given no box are at about their place, as any others are: 10 by 12 points from 36)
+        d, notes = self.drawn(self.group(self.NAME.replace('id="21"', 'id="21" p="10 45" Justification="Center"') + self.one(30, 0, 60)))
+        self.assertEqual([(c["x"], c["y"]) for c in d["captions"]], [(0, 0.54)])
+        self.assertEqual([n["what"] for n in notes], ["piece of text whose box the file does not give", "alternative group"])
+
+    def test_a_group_that_lacks_a_part(self):
+        lone = {"what": "alternative group of which no structure is drawn", "count": 1, "how": "left-out"}
+        # (no words, or none that say anything, or hidden ones: nothing to put the mark on)
+        for words in ("", "<t/>", '<t id="21"><s> </s></t>', self.NAME.replace("<t ", '<t Visible="no" ')):
+            with self.subTest(words):
+                d, notes = self.drawn(self.group(words + self.one(30, 0, 60)))
+                self.assertEqual(([a["el"] for a in d["atoms"]], d.get("captions"), notes), (["C", "*"], None, [self.AS_STRUCTURES]))
+        # (no structures: the name alone)
+        for structures in ("", "<fragment/>", self.one(30, 0, 60).replace("<fragment ", '<fragment Visible="no" ')):
+            with self.subTest(structures):
+                d, notes = self.drawn(self.group(self.NAME + structures))
+                self.assertEqual((d["atoms"], [c["text"] for c in d["captions"]], notes), ([], ["R1"], [{**lone, "on": {"captions": [1]}}]))
+        d, notes = self.drawn(self.group(self.NAME + '<fragment><n id="31"/></fragment>'))
+        self.assertEqual((d["atoms"], [n["what"] for n in notes]), ([], ["structure with an atom that has no place", lone["what"]]))
+        # (the name goes over the topmost of those that are drawn; and it is the first words that show)
+        nowhere, hidden = '<fragment><n id="31"/></fragment>', self.NAME.replace("<t ", '<t Visible="no" ').replace("R1", "Xx")
+        d, notes = self.drawn(self.group(hidden + self.NAME + nowhere + self.one(40, 0, 60), ""))
+        self.assertEqual((len(d["atoms"]), [(c["text"], c["x"]) for c in d["captions"]]), (2, [("R1", 0)]))
+        self.assertEqual([n["what"] for n in notes], ["structure with an atom that has no place", "piece of text whose box the file does not give", "alternative group"])
+        # (neither, and a name with nothing to go over)
+        self.assertEqual(self.drawn(LeftOut.WORDS + self.group("", ""))[1], [lone])
+        d, notes = self.drawn(LeftOut.WORDS + self.group(self.NAME, ""))
+        self.assertEqual((len(d["captions"]), notes), (1, [{"what": "piece of text with no place", "count": 1, "how": "damaged"}, lone]))
+        # (one that is hidden is not there)
+        self.assertEqual(self.drawn(LeftOut.WORDS + self.group(self.NAME + self.one(30, 0, 60), 'Visible="no"')), self.drawn(LeftOut.WORDS))
+
+    def test_several_groups_are_counted_and_marked_on_each_name(self):
+        other = self.group(self.NAME.replace("R1", "G") + self.one(130, 0, 160), 'TextFrame="0 120 70 130"').replace('id="20"', 'id="120"')
+        d, notes = self.drawn(LeftOut.WORDS + self.group(self.NAME + self.one(30, 0, 60)) + other)
+        self.assertEqual(notes, [{"what": "alternative groups", "count": 2, "how": "nearly", "as": "separate structures", "on": {"captions": [2, 3]}}])
+
+    def test_alternatives_that_stand_in_groups_of_their_own(self):
+        d, notes = self.drawn(self.group(self.NAME + f"<group>{self.one(30, 0, 60)}</group>" + f"<group>{self.one(40, 50, 60)}{self.one(50, 50, 80)}</group>"))
+        self.assertEqual(([a["el"] for a in d["atoms"]], [n["what"] for n in notes]), (["C", "*"] * 3, ["alternative group"]))
+
+    def test_a_way_out_with_a_label_keeps_it(self):
+        labelled = self.one(30, 0, 60).replace('NodeType="ExternalConnectionPoint"/>', 'NodeType="ExternalConnectionPoint"><t><s>Xx</s></t></n>')
+        self.assertEqual([a["el"] for a in self.drawn(self.group(self.NAME + labelled))[0]["atoms"]], ["C", "Xx"])
+
+    def test_a_way_out_in_no_group_is_as_it_was(self):
+        d, notes = self.drawn(self.one(30, 0, 60))
+        self.assertEqual(([a["el"] for a in d["atoms"]], [n["what"] for n in notes]), (["C", "?"], ["point with no label"]))
+
+    def test_an_atom_that_holds_its_alternatives_keeps_its_label_and_they_are_said(self):
+        for count, what in ((1, "alternative behind a label"), (3, "alternatives behind labels")):
+            for label in ("Xy", "R1"):
+                held = f"<s>{label}</s></t>" + "".join(self.one(10 * n, 0, 60) for n in range(3, 3 + count)) + "<t>"
+                self.assertEqual(self.named(held, kind="AnonymousAlternativeGroup"), ({"el": label}, [{"what": what, "count": count, "how": "left-out", "on": {"atoms": [2]}}]))
+
+    def test_brackets_round_a_group_are_round_its_structures(self):
+        pair = '<graphic id="70" GraphicType="Bracket" BracketType="SquarePair" BoundingBox="-10 10 80 70"/><bracketedgroup BracketedObjectIDs="20"><bracketattachment GraphicID="70"/></bracketedgroup>'
+        d, notes = self.drawn(self.group(self.NAME + self.one(30, 0, 60)) + pair)
+        self.assertEqual(d["shapes"][0]["around"], [1, 2])
+        self.assertEqual([(n["what"], n["count"]) for n in notes], [("word or shape that brackets hold", 1), ("alternative group", 1)])
+
+    def test_a_name_too_far_out_is_left_out_and_the_structures_kept(self):
+        d, notes = self.drawn(self.group(self.NAME + self.one(30, 0, 60) + self.one(40, 50, 60), 'TextFrame="900000 0 900010 10"'))
+        self.assertEqual((len(d["atoms"]), d.get("captions")), (4, None))
+        self.assertEqual([(n["what"], n.get("on")) for n in notes], [("piece of text, line or shape placed too far out", None), ("alternative group", None)])
+
+    def test_a_group_on_a_later_page_has_its_name_there(self):
+        # (the second page begins three usual bonds, 60 points, below the first: its name's middle is 15 points lower than
+        # its top and 35 higher than its atoms, or 3.15)
+        page = self.group(self.NAME + self.one(30, 0, 60))
+        d, _ = self.taken(paper(f'{page}</page><page id="901">{page}', 'BondLength="20"'))
+        self.assertEqual([round(c["y"] - a["y"], 6) for c, a in zip(d["captions"], d["atoms"][::2])], [3.15, 3.15])
+        self.assertGreater(d["atoms"][0]["y"], d["captions"][1]["y"])
+
+
 class NewerArrows(Reading):
     ENDS = 'Head3D="36 0 0" Tail3D="0 0 0"'
     PLAIN = {"id": 1, "x": 0, "y": 0, "angle": 0, "length": 3.6}
@@ -1152,7 +1316,7 @@ class LeftOut(Reading):
             'UnsaturatedBonds="MustBePresent"': "limit on unsaturation", 'SubstituentsUpTo="0"': "limit on substituents",
             'SubstituentsExactly="2"': "limit on substituents", 'Translation="Broad"': "limit on translation",
             'RxnChange="yes"': "mark of a reaction's change", 'RxnStereo="Inversion"': "mark of a reaction's stereochemistry",
-            'AtomNumber="7"': "atom number", 'AltGroupID="8"': "link to an alternative group", 'GenericList="Zz"': "list of generic groups",
+            'AtomNumber="7"': "atom number", 'GenericList="Zz"': "list of generic groups",
             'IsotopicAbundance="Enriched"': "isotopic abundance",
         }, {'Topology="Ring"': "limit on a bond's ring", 'RxnParticipation="MakeOrBreak"': "mark of a reaction's bonds"}
         for given, on, table in ((node, "atoms", "first"), (bond, "bonds", "bond")):

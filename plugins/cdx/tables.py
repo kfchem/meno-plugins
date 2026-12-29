@@ -63,7 +63,7 @@ OBJECTS = _rows(
 8007 graphic read
 8008 curve curves
 8009 embeddedobject pictures and other embedded objects
-800A altgroup lists of alternative groups
+800A altgroup read
 800B templategrid quiet
 800C regnum registry numbers
 800D scheme read
@@ -156,7 +156,7 @@ PROPERTIES = _rows(
 0431 BondOrdering ids read
 0432 Attachments ids read
 0433 GenericNickname string quiet
-0434 AltGroupID string links to alternative groups
+0434 AltGroupID string quiet
 0435 SubstituentsUpTo string limits on substituents
 0436 SubstituentsExactly string limits on substituents
 0437 AS string quiet
@@ -315,7 +315,7 @@ PROPERTIES = _rows(
 0AB0 Rf string quiet
 0AB1 Tail string quiet
 0AB2 ShowRf string quiet
-0B00 TextFrame string quiet
+0B00 TextFrame rectangle read
 0B01 GroupFrame string quiet
 0B02 Valence string quiet
 0B80 GeometricFeature string quiet
@@ -442,7 +442,6 @@ IN_BYTES = {
     "BondLength": "coordinate",
     "RotationAngle": "coordinate",
     "Attachments": "counted-ids",
-    "AltGroupID": "id",
     "GenericList": "names",
     "EnhancedStereoGroupNum": "unsigned",
 }
@@ -476,8 +475,6 @@ ONE = {
     "limits on substituents": "limit on substituents",
     "limits on translation": "limit on translation",
     "limits on unsaturation": "limit on unsaturation",
-    "links to alternative groups": "link to an alternative group",
-    "lists of alternative groups": "list of alternative groups",
     "lists of generic groups": "list of generic groups",
     "marks of a racemate": "mark of a racemate",
     "marks of a reaction's bonds": "mark of a reaction's bonds",
@@ -496,6 +493,11 @@ ONE = {
     "TLC plates": "TLC plate",
     "wedged hydrogens shown as a dot": "wedged hydrogen shown as a dot",
     # atoms
+    "alternative groups": "alternative group",
+    "alternative groups of which no structure is drawn": "alternative group of which no structure is drawn",
+    "alternatives behind labels": "alternative behind a label",
+    # (one group has several)
+    "separate structures": "separate structures",
     "atoms of no element": "atom of no element",
     "charges out of range": "charge out of range",
     "charges spread over several atoms": "charge spread over several atoms",

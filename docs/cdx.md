@@ -49,6 +49,8 @@ Of a CDX file:
 | An atom's group of enhanced stereo | the same group: absolute, or one of the numbered *or* and *and* groups (none given is the first). A letter for the configuration is neither read nor shown |
 | An atom with a label | the label's words, which win over the atom's properties. A charge, isotope or radical that the words do not show is said |
 | The structure behind a label (*Labels that stand for a structure*, below) | the label, with that structure behind it |
+| An atom that stands for a named group of alternatives (*Groups of alternatives*, below) | Meno's R atom where the name is the letter R and a number from 1 to 999; else its label |
+| A named group of alternatives (R1 is one of these) | its name in words, and its structures, each where the file has it |
 | A bond | orders 1 to 4, aromatic (Meno gives the ring its single and double bonds, and says so where it cannot), dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
 | A bond to several atoms | a bond to all of them, or to any one of them |
 | Words | set to the left: beginning where the file begins them, at the left end of their first line's baseline. Set another way, or turned: at the middle of their box. With bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
@@ -68,7 +70,8 @@ newer kind (plain arrows), curly brackets, groups in brackets that are there a n
 mixtures (plain brackets: the count, the label and the use are not kept),
 turned, underlined and outlined words, words of several sizes, words set above,
 below, automatically or as is best (set to the left), words and plus signs whose
-place is estimated for want of a box, symbols that are a letter, and in a CDX file
+place is estimated for want of a box, symbols that are a letter, groups of
+alternatives (separate structures), and in a CDX file
 words that hold a letter beyond the basic Latin ones in a character set the
 specification gives no number for.
 
@@ -76,9 +79,9 @@ specification gives no number for.
 and an arrow of the newer kind that is an arc: nothing of one is drawn), orbitals,
 ovals that are no circles, symbols that are no letter, single brackets of no group, arrows whose ends
 the file does not give, pictures that are not PNG or JPEG, spectra, tables,
-TLC plates, groups in brackets whose brackets are not drawn, alternative groups
-and links to them (Meno has a place for a group's numbers, and none for the
-structures it may be; the atom keeps its label), a molecule's marks as racemic,
+TLC plates, groups in brackets whose brackets are not drawn, the alternatives that
+an atom holds behind its label, groups of alternatives of which no structure is
+drawn, a molecule's marks as racemic,
 absolute or relative, enhanced stereo groups with a number that is not 1 to 9999,
 hydrogens shown as a dot or a dash, a stated number of hydrogens over 20, atom
 numbers and query limits. Things and properties the specification does not list
@@ -131,6 +134,26 @@ out at all, several without both orders, another number of them than of bonds,
 a way out drawn as a wedge or with an order that is not the bond's, a dative
 bond, a bond to several atoms at once, an atom with no place, several
 structures behind one label, or more than 500 atoms.
+
+## Groups of alternatives
+
+A file may name a group of alternatives - R1, say - in two places: on an atom that
+stands for it, and on a box that holds the name and the structures it may be. Meno
+has an atom for the first, and no place for the second: which structures R1 may be
+is not kept, and the group is said as separate structures, with the mark on its
+name.
+
+| In the file | What becomes of it |
+| --- | --- |
+| an atom the file says stands for a named group | R and a number from 1 to 999, and nothing else: Meno's R atom of that number. Any other name (R', Ra, G, R01): a label |
+| an atom of another type whose label is R1 | a label: what a label means is not worked out here |
+| the name of a box | words, where the file has them; those with no place of their own in the middle of the frame the file gives for the name; with no such frame half a usual bond above the topmost of the structures, and said as words at about their place |
+| each structure of a box, those in groups in it too | a structure, where the file has it |
+| the points where such a structure is joined to the rest, one or more | an atom `*`, of no element, where the file has the point, with its bond: Meno's open end |
+| which box an atom names, how many ways out a box says its structures have, in which order the file has those, and the lines of the box | nothing: the drawing is the same with and without them, and a number that is not that of the structures is not put right |
+| a box with no name | its structures, and said |
+| a box with no structure that is drawn | its name, and the group said as left out |
+| an atom that holds its alternatives itself, behind its label | its label; the alternatives, which have no place on the page, are left out and counted |
 
 ## Symbols
 
@@ -186,6 +209,7 @@ What is left out takes no room on the page, but for a picture of no size.
 | Which way a turned picture is turned | keeps it upright, and says so |
 | How a picture's hexadecimal digits are set out in a CDXML file: that bytes are written so is all that is told | takes letters of either case, and passes over spaces and line ends between bytes |
 | Which point of words their place is, but for words set to the left | puts such words at the middle of their box; where no box is given, about their place, a letter taken as half as wide as its size, and says so |
+| Where the name of a group of alternatives stands when the file gives neither its place nor its frame: only that the frame is then worked out | puts it half a usual bond above the topmost of the group's structures, and says so |
 | Which number in a CDX file stands for which character set: only that of ISO 8859-1 is given (1252) | takes the basic Latin letters (bytes below 128) as they are in every set, and says nothing of them; reads any other byte of another set as ISO 8859-1 too, and says so; a byte that is no letter in it is shown as one that does not read |
 | In which measure the sizes of a CDX file's label and caption settings are | takes them in twentieths of a point, as a run's size is |
 | A run's size in a CDX file: the text gives twentieths of a point, and an example beside it whole points | takes twentieths |

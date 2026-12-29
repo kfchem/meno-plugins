@@ -302,13 +302,24 @@ def brackets():
 
 
 def alternatives():
-    """An atom with a named alternative group, and the list of what that may be: two structures and its name."""
-    def one(i, x):
-        return thing(FRAGMENT, "fragment", i, [], atom(i + 1, x, 60), atom(i + 2, x + 20, 60, A_WAY_OUT), link(i + 3, i + 1, i + 2))
+    """An atom named R1, and in a group the box of what that may be: a name in a frame, and two structures. An atom named
+    G, which names no box; one that holds two alternatives itself; and a box of a structure with two ways out, whose name
+    has no frame."""
+    def kind(n, name):
+        return 0x0400, i16(n), "NodeType", name
 
-    group = thing(0x800A, "altgroup", 20, [(0x0B02, i16(1), "Valence", 1)], shown(21, "R1"), one(30, 0), one(40, 50))
-    named = atom(3, 20, 0, (0x0400, i16(9), "NodeType", "NamedAlternativeGroup"), (0x0434, u32(20), "AltGroupID", 20), inside=(shown(4, "R1"),))
-    return together(thing(FRAGMENT, "fragment", 1, [], atom(2, 0, 0), named, link(5, 2, 3)), group)
+    def one(i, x, y, *more):
+        return thing(FRAGMENT, "fragment", i, [], atom(i + 1, x, y), atom(i + 2, x + 20, y, A_WAY_OUT), link(i + 3, i + 1, i + 2), *more)
+
+    frame = (0x0B00, coord(20, 0, 30, 70), "TextFrame", "0 20 70 30")
+    first = thing(0x800A, "altgroup", 20, [frame, (0x0B02, i16(1), "Valence", 1)], shown(21, "R1"), one(30, 0, 60), one(40, 50, 60))
+    second = thing(0x800A, "altgroup", 50, [(0x0B02, i16(2), "Valence", 2)], shown(51, "G"), one(60, 100, 60, atom(65, 80, 60, A_WAY_OUT), link(66, 61, 65)))
+    held = atom(8, 60, 0, kind(8, "AnonymousAlternativeGroup"), inside=(shown(9, "Xy"), one(70, 60, 0), one(80, 60, 0)))
+    chain = thing(
+        FRAGMENT, "fragment", 1, [], atom(2, 0, 0), atom(3, 20, 0, kind(9, "NamedAlternativeGroup"), (0x0434, u32(20), "AltGroupID", 20), inside=(shown(4, "R1"),)), link(5, 2, 3),
+        atom(6, 40, 0, kind(9, "NamedAlternativeGroup"), (0x0434, u32(99), "AltGroupID", 99), inside=(shown(7, "G"),)), link(10, 3, 6), held, link(11, 6, 8),
+    )
+    return together(chain, thing(GROUP, "group", 12, [], first), second)
 
 
 def pages():
@@ -489,10 +500,23 @@ class BothForms(Bytes):
             "curved arrows": (3, None), "arrow whose ends the file does not give": (1, None), "curve": (1, None), "picture or other embedded object": (1, None),
         })
 
-    def test_an_alternative_group_keeps_its_label_and_the_rest_is_said(self):
+    def test_the_alternatives_as_worked_out_by_hand(self):
+        # (all of it goes from 0 to 120 and from 0 to 60: its middle is at 60, 30, and 20 points are 1.8. The first name
+        # is in the middle of its frame, 35, 25; the second over its structure, whose middle is at 100, its foot 10 above
+        # it: words of 12 points are 14.4 high, so its own middle is at 42.8)
         d, notes = self.taken(file(alternatives()[0], document=TABLES))
-        self.assertEqual([a["el"] for a in d["atoms"]], ["C", "R1"])
-        self.assertEqual([(n["what"], n["count"], n.get("on")) for n in notes], [("list of alternative groups", 1, None), ("link to an alternative group", 1, {"atoms": [2]})])
+        self.assertEqual([(a["el"], a.get("rgroups"), a["x"], a["y"]) for a in d["atoms"]], [
+            ("C", None, -5.4, 2.7), ("R#", [1], -3.6, 2.7), ("G", None, -1.8, 2.7), ("Xy", None, 0, 2.7),
+            ("C", None, -5.4, -2.7), ("*", None, -3.6, -2.7), ("C", None, -0.9, -2.7), ("*", None, 0.9, -2.7),
+            ("C", None, 3.6, -2.7), ("*", None, 5.4, -2.7), ("*", None, 1.8, -2.7),
+        ])
+        self.assertEqual([(b["a"], b["b"]) for b in d["bonds"]], [(1, 2), (2, 3), (3, 4), (5, 6), (7, 8), (9, 10), (9, 11)])
+        self.assertEqual([(c["text"], c["x"], c["y"]) for c in d["captions"]], [("R1", -2.25, 0.45), ("G", 3.6, -1.152)])
+        self.assertEqual(notes, [
+            {"what": "alternatives behind labels", "count": 2, "how": "left-out", "on": {"atoms": [4]}},
+            {"what": "piece of text whose box the file does not give", "count": 1, "how": "nearly", "as": "words at about their place", "on": {"captions": [2]}},
+            {"what": "alternative groups", "count": 2, "how": "nearly", "as": "separate structures", "on": {"captions": [1, 2]}},
+        ])
 
     def test_what_stands_behind_the_labels_as_worked_out_by_hand(self):
         d, notes = self.taken(file(behind()[0], document=TABLES))
