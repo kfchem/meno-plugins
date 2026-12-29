@@ -227,9 +227,10 @@ def style_of(held):
 def letters(data, charset=None):
     """The words of these bytes, and whether they are surely those: they are read as ISO 8859-1, the one character set
     whose number is told, and which a text without a typeface is in. A byte that is no letter there is shown as one
-    that does not read."""
+    that does not read. Bytes below 128 alone are taken to read the same in every set: words of them are sure,
+    whatever the set of their typeface."""
     words = re.sub("[\x80-\x9f]", "\ufffd", data.decode("latin-1"))
-    return words, charset in (None, tables.LATIN) and "\ufffd" not in words
+    return words, data.isascii() or (charset in (None, tables.LATIN) and "\ufffd" not in words)
 
 
 def colours(data):

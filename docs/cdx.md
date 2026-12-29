@@ -57,7 +57,8 @@ Of a CDX file:
 have (single bonds), wedges and wavy lines on aromatic bonds (plain bonds),
 hollow and wavy wedges, dotted lines, half and hollow arrow heads, curly
 brackets, turned, underlined and outlined words, words of several sizes, and in
-a CDX file words in a character set the specification gives no number for.
+a CDX file words that hold a letter beyond the basic Latin ones in a character
+set the specification gives no number for.
 
 **Said as left out:** curves, arcs, orbitals, ovals that are no circles, symbols,
 single brackets, arrows of the newer kind, pictures, spectra, tables, TLC plates,
@@ -87,7 +88,7 @@ it would be another compound.
 | What a pair of brackets' two points are: they are called the two ends of the bracket | takes them as opposite corners of the box the pair stands around |
 | In which measure the angle of turned words is | keeps such words upright, and says so |
 | Where words stand whose box is not given | puts them about their place, a letter taken as half as wide as its size, and says so |
-| Which number in a CDX file stands for which character set: only that of ISO 8859-1 is given (1252) | reads every other as ISO 8859-1 too, and says so; a byte that is no letter in it is shown as one that does not read |
+| Which number in a CDX file stands for which character set: only that of ISO 8859-1 is given (1252) | takes the basic Latin letters (bytes below 128) as they are in every set, and says nothing of them; reads any other byte of another set as ISO 8859-1 too, and says so; a byte that is no letter in it is shown as one that does not read |
 | In which measure the sizes of a CDX file's label and caption settings are | takes them in twentieths of a point, as a run's size is |
 | A run's size in a CDX file: the text gives twentieths of a point, and an example beside it whole points | takes twentieths |
 | The order of a head's and a tail's three numbers in a CDX file: one page gives the first to the last, another the last to the first | takes the last first, as the page of that data type says, with an example |

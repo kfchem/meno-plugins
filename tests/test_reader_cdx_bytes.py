@@ -439,9 +439,17 @@ class Words(Bytes):
         self.assertEqual((made["text"], len(notes)), ("a\ufffdb", 1))
 
     def test_a_label_of_such_letters_is_said_on_its_atom(self):
-        label = obj(TEXT, 3, words((b"Zz", 6, 0, 10, 3)))
+        label = obj(TEXT, 3, words((b"Z\xe9", 6, 0, 10, 3)))
         _, notes = self.page(obj(FRAGMENT, 1, obj(NODE, 2, place(0, 0), prop(0x0400, i16(0)), label)), document=fonts((6, 2, b"Madeup")))
         self.assertEqual(notes, [{"what": "label in letters of a set that is not known", "count": 1, "how": "nearly", "as": "Latin letters", "on": {"atoms": [1]}}])
+
+    def test_letters_below_128_read_the_same_in_every_set_and_nothing_is_said(self):
+        # (a set whose number is not told: the letters every set has are taken as they are)
+        made, notes = self.caption(words((b"ab 25", 6, 0, 12, 3)), document=TABLES.replace(u16(4, 1252), u16(6, 1251)))
+        self.assertEqual((made["text"], notes), ("ab 25", []))
+        label = obj(TEXT, 3, words((b"Zz", 6, 0, 10, 3)))
+        _, notes = self.page(obj(FRAGMENT, 1, obj(NODE, 2, place(0, 0), prop(0x0400, i16(0)), label)), document=fonts((6, 2, b"Madeup")))
+        self.assertEqual(notes, [])
 
     def test_a_typeface_s_name_in_letters_that_are_not_told_is_no_name(self):
         _, notes = self.caption(words((b"ab", 6, 0, 12, 3)), document=fonts((6, 1251, b"\xc0\xc1")))
