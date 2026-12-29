@@ -39,10 +39,13 @@ brackets, turned, underlined and outlined words, words of several sizes.
 single brackets, arrows of the newer kind, pictures, spectra, tables, TLC plates,
 groups in brackets, the structures behind abbreviations, alternative groups,
 enhanced stereo groups, hydrogens shown as a dot or a dash, a stated number of
-hydrogens on an atom whose label is more than an element's symbol (the label
-writes its own), on a query atom, or over 20, atom maps, atom
-numbers, query limits, and every page after the first. Things and properties the
-specification does not list are passed over and named.
+hydrogens over 20, atom maps, atom numbers, query limits, and every page after
+the first. Things and properties the specification does not list are passed
+over and named.
+
+A number of hydrogens stated on an atom whose label is more than an element's
+symbol, or on a query atom, is passed over without a word: the label writes its
+own, and nothing of the drawing is lacking.
 
 A file of more than 20000 atoms, 40000 bonds or 10000 of another kind of thing is
 refused: a drawing in Meno holds no more.

@@ -305,7 +305,6 @@ class _Walk:
         if node.of("fragment"):
             self.say("structures behind abbreviations", atoms=i)
         if kind == "ElementList" and node.get("ElementList"):
-            self.hydrogens(node, i)
             return {"el": "L", "list": node.get("ElementList"), **self.own_colour(node.get("color"))}
         if kind == "LinkNode":
             self.say("repeat counts of link atoms", atoms=i)
@@ -333,17 +332,14 @@ class _Walk:
                 self.say("charges spread over several atoms", atoms=i)
             if node.get("Radical", "None") != "None":
                 self.say("radicals spread over several atoms", atoms=i)
-            self.hydrogens(node, i)
             return {"el": "*", **out}
         if kind != "Element" and not (kind == "LinkNode" and node.get("Element")):
             self.say("points with no label", how="nearly", as_="question marks", atoms=i)
-            self.hydrogens(node, i)
             return {"el": "?", **out}
         try:
             out["el"] = tables.symbol(node.get("Element", 6))
         except ValueError:
             self.say("atoms of no element", how="nearly", as_="question marks", atoms=i)
-            self.hydrogens(node, i)
             return {**out, "el": "?"}
         self.hydrogens(node, i, out)
         for name, key, least, most in (("Charge", "charge", -15, 15), ("Isotope", "isotope", 1, 400)):
@@ -356,14 +352,14 @@ class _Walk:
             out["radical"] = node.get("Radical").lower()
         return out
 
-    def hydrogens(self, node, i, element=None):
-        """A stated count of hydrogens is passed on to `element`, an atom given by an element's symbol alone. There is
-        none such where the atom is a group's label, which writes its own, or a query atom: the count is said then, as
-        is one the drawing cannot hold."""
+    def hydrogens(self, node, i, element):
+        """A stated count of hydrogens is passed on to `element`, an atom given by an element's symbol alone; one the
+        drawing cannot hold is said. On a group's label, which writes its own hydrogens, and on a query atom the count
+        says nothing the drawing lacks: it is passed over, and nothing is said."""
         count = node.get("NumHydrogens")
-        if count is None:
+        if count is None or element is None:
             return
-        if element is not None and 0 <= count <= 20:
+        if 0 <= count <= 20:
             element["hydrogens"] = count
         else:
             self.say("hydrogen counts set on atoms", atoms=i)

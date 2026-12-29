@@ -308,21 +308,25 @@ class Structures(Reading):
         d, notes = self.labelled('Element="7" NumHydrogens="1"', "<s>N</s>")
         self.assertEqual((d["atoms"][0]["el"], d["atoms"][0]["hydrogens"], notes), ("N", 1, []))
 
-    def test_a_stated_count_that_cannot_be_passed_on_is_said(self):
+    def test_a_stated_count_the_drawing_cannot_hold_is_said(self):
         said = [{"what": "hydrogen count set on an atom", "count": 1, "how": "left-out", "on": {"atoms": [1]}}]
-        for node, words in (("", "XxYy"), ('Element="8"', "OH"), ('NodeType="Nickname"', "Ac")):
-            with self.subTest(words):
-                d, notes = self.labelled(f'{node} NumHydrogens="1"', f"<s>{words}</s>")
-                self.assertEqual((d["atoms"][0]["el"], "hydrogens" in d["atoms"][0], notes), (words, False, said))
-        for first in ('NumHydrogens="21"', 'NumHydrogens="-1"', 'NodeType="ElementList" ElementList="9 17" NumHydrogens="1"'):
+        for first in ('NumHydrogens="21"', 'NumHydrogens="-1"'):
             with self.subTest(first):
                 d, notes = self.pair(first=first)
                 self.assertEqual(("hydrogens" in d["atoms"][0], notes), (False, said))
-        for first in ('NodeType="Unspecified"', 'Element="200"'):
+
+    def test_a_stated_count_on_a_label_or_a_query_atom_is_passed_over(self):
+        # (a group's label writes its own hydrogens, a query atom has none to carry: nothing of the drawing is lacking)
+        for node, words in (("", "XxYy"), ('Element="8"', "OH"), ('NodeType="Nickname"', "Ac")):
+            with self.subTest(words):
+                d, notes = self.labelled(f'{node} NumHydrogens="1"', f"<s>{words}</s>")
+                self.assertEqual((d["atoms"][0]["el"], "hydrogens" in d["atoms"][0]), (words, False))
+                self.assertEqual([n for n in notes if "hydrogen" in n["what"]], [])
+        for first in ('NodeType="ElementList" ElementList="9 17"', 'NodeType="Unspecified"', 'Element="200"'):
             with self.subTest(first):
                 d, notes = self.pair(first=f'{first} NumHydrogens="1"')
                 self.assertNotIn("hydrogens", d["atoms"][0])
-                self.assertEqual(self.said(notes, "hydrogen count set on an atom"), said[0])
+                self.assertEqual([n for n in notes if "hydrogen" in n["what"]], [])
 
     def test_each_way_a_single_bond_is_drawn(self):
         up, down = {"stereo": "up"}, {"stereo": "down"}
