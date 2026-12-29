@@ -704,6 +704,7 @@ class Words(Reading):
         self.assertEqual(first["marks"], [
             {"from": 6, "to": 8, "bold": True, "italic": True}, {"from": 8, "to": 9, "script": "sub"},
             {"from": 9, "to": 10, "script": "sup"}, {"from": 10, "to": 12, "font": "Made Serif"},
+            {"from": 13, "to": 14, "script": "sub"},
         ])
         self.assertEqual((first["size"], d["labelPt"]), (12, 10))
         self.assertNotIn("align", first)
@@ -712,6 +713,28 @@ class Words(Reading):
 
     # words about a middle that a line of 40 by 40 points sets: a point is 0.1
     ROUND = '<t id="1" {}><s size="10">{}</s></t><graphic id="2" GraphicType="Line" BoundingBox="-20 -20 20 20"/>'
+
+    def test_the_counts_of_a_formula_are_lowered(self):
+        def low(*runs):
+            """The words, with those that are lowered in brackets like <this>."""
+            inside = "".join(f'<s face="{face}">{words}</s>' for words, face in runs)
+            d, notes = self.read(f'<t p="0 0" BoundingBox="0 0 40 12">{inside}</t>')
+            self.assertEqual(notes, [])
+            c, out = d["captions"][0], []
+            for n, letter in enumerate(c["text"]):
+                its = [m for m in c.get("marks", ()) if m["from"] <= n < m["to"] and m.get("script") == "sub"]
+                out.append(f"<{letter}>" if its else letter)
+            return "".join(out).replace("><", "")
+
+        for runs, shown in (
+            ([("CH3OH", 96)], "CH<3>OH"), ([("R = N", 0), ("3", 96)], "R = N<3>"), ([("Ca(OH)2, 2 h", 96)], "Ca(OH)<2>, 2 h"), ([("[Fe]10", 96)], "[Fe]<10>"),
+            ([("3 H2O", 96)], "3 H<2>O"), ([("C", 0), ("1", 96), ("2H26", 96)], "C<12>H<26>"), ([("CH", 96), ("3", 0)], "CH3"), ([("N3", 0)], "N3"), ([("N\n3 1.5", 96)], "N\n3 1.5"),
+        ):
+            with self.subTest(shown):
+                self.assertEqual(low(*runs), shown)
+        # (a bold formula is bold all through)
+        d, _ = self.read('<t p="0 0" BoundingBox="0 0 40 12"><s face="97">CO2</s></t>')
+        self.assertEqual(d["captions"][0]["marks"], [{"from": 0, "to": 2, "bold": True}, {"from": 2, "to": 3, "bold": True, "script": "sub"}])
 
     def test_words_set_to_the_left_begin_at_their_place(self):
         for more in ("", 'Justification="Left"', 'BoundingBox="1 -5 19 5"', 'BoundingBox="1 -5 19 5" WordWrapWidth="50"'):

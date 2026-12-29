@@ -6,6 +6,7 @@ made 1.8 units long. What the drawing cannot hold, or this plugin does not read 
 never guessed at: no label is read for its chemistry, and nothing is moved.
 """
 
+import itertools
 import math
 import re
 import statistics
@@ -86,6 +87,8 @@ HEADS_GIVEN = {**dict.fromkeys(("", "none", "unspecified", "0", "1"), "none"), *
 # the side of its atom a label runs to, by how the file says it is aligned there: one aligned at its left end runs to the
 # right
 LABEL_SIDES = {"Left": "right", "Right": "left", "Above": "above", "Below": "below"}
+# both bits of a run's face at once: a formula
+FORMULA = tables.LOW | tables.HIGH
 # how far from the middle a drawing goes
 FAR = 5000
 # the shortest an arrow is, and the least width of words
@@ -1119,14 +1122,26 @@ class _Walk:
         return {"font": name}
 
     def marks(self, runs, font):
-        out, start = [], 0
+        """The marks of the runs of words. In a run whose face says it is a formula the counts are lowered: the digits after
+        a letter or a closing bracket, whichever run that is in."""
+        whole = "".join(words for words, *_ in runs)
+        counts = {n for m in re.finditer(r"(?<=[^\W\d_])[0-9]+|(?<=[)\]}])[0-9]+", whole) for n in range(*m.span())}
+        out, start, first = [], 0, 0
+        pieces = []
         for words, _, its, face, colour in runs:
+            if face & FORMULA == FORMULA:
+                for low, held in itertools.groupby(range(len(words)), lambda n: first + n in counts):
+                    held = list(held)
+                    pieces.append((words[held[0]:held[-1] + 1], its, face & ~FORMULA | (tables.LOW if low else 0), colour))
+            else:
+                pieces.append((words, its, face, colour))
+            first += len(words)
+        for words, its, face, colour in pieces:
             end = start + utf16(words)
             mark = {
                 **({"bold": True} if face & tables.BOLD else {}),
                 **({"italic": True} if face & tables.ITALIC else {}),
-                # (both bits: a formula, whose counts Meno lowers itself)
-                **({"script": "sub"} if face & 96 == tables.LOW else {"script": "sup"} if face & 96 == tables.HIGH else {}),
+                **({"script": "sub"} if face & tables.LOW else {"script": "sup"} if face & tables.HIGH else {}),
                 **self.own_colour(colour),
                 **(self.typeface(its) if its != font else {}),
             }
