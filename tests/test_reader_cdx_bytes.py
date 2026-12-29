@@ -227,7 +227,8 @@ def query():
 def thing(tag, name, i, given, *inside):
     """One object in both forms: `given`, its properties, each a tag, its bytes, its XML name and its XML text."""
     held = obj(tag, i, *(prop(t, data) for t, data, _, _ in given), *(b for b, _ in inside))
-    return held, f"<{name} id=\"{i}\" {' '.join(f'{n}="{text}"' for _, _, n, text in given)}>{''.join(x for _, x in inside)}</{name}>"
+    says = " ".join(f'{n}="{text}"' for _, _, n, text in given)
+    return held, f'<{name} id="{i}" {says}>' + "".join(x for _, x in inside) + f"</{name}>"
 
 
 def atom(i, x, y, *given, inside=()):
