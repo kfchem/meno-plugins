@@ -22,6 +22,8 @@
   "bondsAtAtom": 24,
   "rings": 100,
   "things": 10000,
+  "groups": 500,
+  "grouped": 100000,
   "words": 200000,
   "points": 200000,
   "lines": 500000
@@ -1569,6 +1571,79 @@
     }
    }
   },
+  "groups": {
+   "is": "object",
+   "must": {
+    "id": {
+     "is": "id"
+    },
+    "atoms": {
+     "is": "list",
+     "of": {
+      "is": "atom"
+     },
+     "most": 20000,
+     "least": 1,
+     "whole": true
+    },
+    "kind": {
+     "is": "one-of",
+     "of": [
+      "unit",
+      "times",
+      "monomer",
+      "mer",
+      "copolymer",
+      "alternating",
+      "random",
+      "block",
+      "crosslink",
+      "graft",
+      "modification",
+      "component",
+      "mixture",
+      "formulation",
+      "generic",
+      "anyPolymer"
+     ]
+    }
+   },
+   "may": {
+    "count": {
+     "is": "text",
+     "most": 20
+    },
+    "joined": {
+     "is": "one-of",
+     "of": [
+      "head-to-head",
+      "either"
+     ]
+    },
+    "order": {
+     "is": "integer",
+     "least": 1,
+     "most": 999
+    },
+    "round": {
+     "is": "true"
+    },
+    "in": {
+     "is": "integer",
+     "least": 1,
+     "most": 1000000000
+    },
+    "shapes": {
+     "is": "list",
+     "of": {
+      "is": "integer",
+      "least": 1,
+      "most": 1000000000
+     },
+     "most": 8
+    }
+   }
+  },
   "aromaticRings": {
    "is": "rings",
    "of": {
@@ -1600,6 +1675,10 @@
   "Only an arrow of no kind with one head has branches.",
   "An orbital on an atom is of an atom's form, on a bond of a bond's; on neither, it has a place (at).",
   "A curved arrow (curvedArrows) says a look: its line's two ends, which of them have a head (heads; unsaid, the one at to), half a head or a whole one, a point its line passes about halfway (through). One whose heads do not read, or are none, is left out. Meno ties its ends to the atoms and bonds under them, or leaves it out and says so.",
+  "A group (groups) says what the file states of atoms it has in brackets, and no more: what follows from it is Meno's. It names the drawing's own atoms, each once, one with a label standing in it with all the label stands for; one that names an atom the drawing has not, or one twice, is left out alone, and its brackets stay as they are drawn.",
+  "A group's count is as the file has it, with the kinds unit and times, and is not given where the file gives none; order, a component's place among the others, goes with component. A whole number is how many times what is drawn is there; of a unit with any other count, or none, Meno states no formula. joined unsaid is head to tail.",
+  "A group that lies in another names it (in): its atoms are that one's too, listed there or not. None lies in itself, by however many others, and no more than 16 lie in one another: else in is dropped.",
+  "Meno draws a group's brackets itself, with its count: the shapes of kind brackets it names (shapes) are taken away, but one whose word is not the count.",
   "A ring's atoms are joined in it: each to two others of it at least.",
   "An entry of notCarried whose how is nearly may say which things of the drawing it is of, by their ids (on: a list for each kind, of those in notCarried.on): Meno marks them. An id that is none of the drawing's is let go.",
   "A picture (pictures) is given where the question says Meno takes them (takes), its bytes before the answer, in parts. One that is not as its fields say, or past a limit, is left out alone and counted as damaged."
