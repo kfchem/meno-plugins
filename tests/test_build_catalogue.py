@@ -116,6 +116,21 @@ class MadeUp(unittest.TestCase):
             self.assertNotEqual(done.returncode, 0, bad)
             self.assertIn("not an id, a name and why", done.stderr)
 
+    def test_a_kind_that_gives_a_drawing_says_so_and_that_its_files_are_bytes_from_contract_2_alone(self):
+        def kind(id: str, **said) -> dict:
+            return {"id": id, "name": "Made-up file", "extensions": [".mdp"], "marks": [{"text": "MADE-UP"}], **said}
+
+        kinds = [kind("text-drawing", gives="drawing"), kind("byte-drawing", gives="drawing", bytes=True), kind("not-bytes", gives="drawing", bytes=False),
+                 kind("ordinary"), kind("bytes-alone", bytes=True), kind("something-else", gives="calculation", bytes=True)]
+        made = {"name": "Made-up reader", "version": "1.0.0", "licence": "Apache-2.0", "kinds": kinds, "reads": [k["id"] for k in kinds]}
+        done = self.build([{**made, "id": "newer", "contract": 2}, {**made, "id": "older", "contract": 1}, {**made, "id": "unsaid"}])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        said = {e["id"]: {k["id"]: {key: k[key] for key in ("gives", "bytes") if key in k} for k in e["fileKinds"]} for e in json.loads(done.stdout)["plugins"]}
+        self.assertEqual(said["newer"], {"text-drawing": {"gives": "drawing"}, "byte-drawing": {"gives": "drawing", "bytes": True}, "not-bytes": {"gives": "drawing"},
+                                         "ordinary": {}, "bytes-alone": {}, "something-else": {}})
+        for old in ("older", "unsaid"):
+            self.assertEqual(said[old], {k["id"]: {} for k in kinds}, old)
+
     def test_an_entry_meno_s_reader_would_refuse_makes_no_catalogue(self):
         """Each field Meno's catalogue reader (`entryOf`) bounds: one past its bound would refuse the whole list for everyone."""
         ok = {"id": "nikk", "name": "Nikk", "version": "0.1.1", "licence": "Apache-2.0", "description": "D" * 300, "terms": "T" * 2000, "cite": "C" * 2000}
