@@ -51,6 +51,11 @@ def _rows(text, typed):
     return out
 
 
+# the objects whose unlisted properties are settings of the file, of which nothing is said; and the unlisted objects of which
+# nothing is said: words a program keeps with a drawing, which show nothing
+SETTINGS_OF = ("CDXML", "page", "colortable", "color", "fonttable", "font")
+QUIET_UNLISTED = ("annotation",)
+
 OBJECTS = _rows(
     """
 8000 CDXML read
@@ -629,7 +634,7 @@ ONE = {
     "background colours": "background colour",
     "colours the file does not list": "colour the file does not list",
     "pages past the last that a drawing has room for": "page past the last that a drawing has room for",
-    "properties": "property",
+    "settings this reader does not know": "setting this reader does not know",
     "things": "thing",
     "values that do not read": "value that does not read",
     # what a thing is drawn as (`as`)

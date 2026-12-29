@@ -33,7 +33,7 @@ Of a CDX file:
   is in the document, whether the document's own tag comes first there, stands in
   the last six of the 28 bytes, or is nowhere.
 - Every item says how long it is, so one the specification does not list, a
-  user's own among them, is passed over whole, and named by its number
+  user's own among them, is passed over whole; a thing is named by its number
   ("thing named 0xC001").
 - A whole number is read at the length the file gives it, and every length is
   held to the file's end.
@@ -93,8 +93,12 @@ an atom holds behind its label, groups of alternatives of which no structure is
 drawn, a molecule's marks as racemic,
 absolute or relative, enhanced stereo groups with a number that is not 1 to 9999,
 hydrogens shown as a dot or a dash, a stated number of hydrogens over 20, atom
-numbers and query limits. Things and properties the specification does not list
-are passed over and named.
+numbers and query limits. Things the specification does not list are passed over
+and named, but for an `annotation`, words kept with a drawing that show nothing.
+Properties it does not list are settings: they are said together, as one, for how
+many kinds of them there are, and those of the document, a page and the tables of
+colours and typefaces are not said. What is left out or damaged is said first, then
+what is there in another look, and the settings last.
 
 Brackets are round all the atoms of their group or are given with none: where the
 group names an atom the drawing does not have, that is said, and so are the words
@@ -276,5 +280,5 @@ What is left out takes no room on the page, but for a picture of no size.
 | In which measure the sizes of a CDX file's label and caption settings are | takes them in twentieths of a point, as a run's size is |
 | A run's size in a CDX file: the text gives twentieths of a point, and an example beside it whole points | takes twentieths |
 | The order of a head's and a tail's three numbers in a CDX file: one page gives the first to the last, another the last to the first | takes the last first, as the page of that data type says, with an example |
-| One number of the CDX form that is given to two properties of different types (0x0A38) | reads it as neither, and names it |
-| What a later version of the format added | passes it over, and names it |
+| One number of the CDX form that is given to two properties of different types (0x0A38) | reads it as neither, a setting that is not known |
+| What a later version of the format added | passes it over, and says so |

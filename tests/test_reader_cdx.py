@@ -191,7 +191,7 @@ class Counts(Reading):
         self.assertEqual(sorted(made), sorted(["f'{key}s out of range'", "f'bonds of order {order}'", "f'rest of the file, from {self.file.broken}'"]))
         said |= {f"{key}s out of range" for key in ("charge", "isotope")}
         said |= {f"bonds of order {n}" for n in tables.BOND_ORDERS - set("1234") - {"1.5", "dative", "ionic", "hydrogen", "threecenter"}}
-        said |= {"things", "properties"}
+        said |= {"things"}
         self.assertEqual(said - set(tables.ONE), set())
         self.assertEqual(set(tables.ONE) - said, set())
         for many, one in tables.ONE.items():
@@ -594,7 +594,7 @@ class Structures(Reading):
         for kind, els in (('NodeType="Unspecified"', "?"), ('NodeType="Nickname"', "?"), ('NodeType="ExternalConnectionPoint"', "?"), ('Element="200"', "?")):
             with self.subTest(kind):
                 d, notes = self.pair(first=f"{kind} {given}")
-                self.assertEqual((d["atoms"][0], notes[1:]), ({"id": 1, "x": d["atoms"][0]["x"], "y": d["atoms"][0]["y"], "el": els}, three))
+                self.assertEqual((d["atoms"][0], [n for n in notes if n["how"] == "left-out"]), ({"id": 1, "x": d["atoms"][0]["x"], "y": d["atoms"][0]["y"], "el": els}, three))
                 self.assertEqual(len(self.pair(first=f'{kind} Charge="0" Isotope="0" Radical="None"')[1]), 1)
         # (where a structure of a group of alternatives is joined to the rest)
         d, notes = self.read(f'<altgroup><t p="0 -9"><s>R1</s></t><fragment><n id="2" p="0 0" NodeType="ExternalConnectionPoint" {given}/><n id="3" p="20 0"/><b B="2" E="3"/></fragment></altgroup>')
@@ -1084,7 +1084,7 @@ class Alternatives(Reading):
                 d, notes = self.drawn(self.group(self.NAME + self.one(30, 0, 100) + self.one(40, 0, 60), more))
                 self.assertEqual([(c["x"], c["y"]) for c in d["captions"]], [(0, 2.25)])
                 self.assertEqual([a["y"] for a in d["atoms"]], [-2.79, -2.79, 0.81, 0.81])
-                self.assertEqual(notes[:2], [about, {**self.AS_STRUCTURES, "on": {"captions": [1]}}])
+                self.assertEqual(notes[-2:], [about, {**self.AS_STRUCTURES, "on": {"captions": [1]}}])
                 self.assertEqual(len(notes), 3 if "none" in more else 2)
 
     def test_a_name_with_a_place_of_its_own_is_there(self):
@@ -1389,7 +1389,7 @@ class Curves(Reading):
 
     def test_a_type_there_is_none_of_does_not_read(self):
         inks, arrows, notes = self.curve("1024")
-        self.assertEqual((len(inks), arrows, notes), (1, [], [self.NEAR, {"what": "value that does not read", "count": 1, "how": "damaged"}]))
+        self.assertEqual((len(inks), arrows, notes), (1, [], [{"what": "value that does not read", "count": 1, "how": "damaged"}, self.NEAR]))
 
     def test_colours_are_the_file_s(self):
         table = '<colortable><color r="1" g="1" b="1"/><color r="0" g="0" b="0"/><color r="1" g="0" b="0"/></colortable>'
@@ -1643,7 +1643,17 @@ class LeftOut(Reading):
 
     def test_what_the_specification_does_not_list_is_passed_over_and_named(self):
         _, notes = self.read(self.WORDS + '<madeup><page/><n id="7" p="1 1"/></madeup><group Unheard="1"/>')
-        self.assertEqual(notes, [{"what": "thing named madeup", "count": 1, "how": "left-out"}, {"what": "property named Unheard", "count": 1, "how": "left-out"}])
+        self.assertEqual(notes, [{"what": "thing named madeup", "count": 1, "how": "left-out"}, {"what": "setting this reader does not know", "count": 1, "how": "left-out"}])
+        # (words a program keeps with a drawing show nothing)
+        self.assertEqual(self.read(self.WORDS + '<annotation Keyword="a"><s>b</s></annotation>')[1], [])
+
+    def test_settings_the_specification_does_not_list_are_one_at_the_end(self):
+        # (three kinds of them, one of them met twice; and what is lost first, then what is there in another look)
+        _, notes = self.read(self.WORDS + '<group One="1" Two="2"/><group One="1" Three="3"/><graphic GraphicType="Line" LineType="Wavy" BoundingBox="0 0 9 0"/><graphic GraphicType="Arc" BoundingBox="0 0 9 0"/>')
+        self.assertEqual([(n["what"], n["count"], n["how"]) for n in notes], [("arc", 1, "left-out"), ("wavy line", 1, "nearly"), ("settings this reader does not know", 3, "left-out")])
+        # (those of the document, a page, a colour and a typeface are not said)
+        table = '<colortable Own="1"><color r="1" g="1" b="1" Own="2"/></colortable><fonttable Own="3"><font id="3" name="Made Sans" Own="4"/></fonttable>'
+        self.assertEqual(answer(f'{HEAD}<CDXML Own="5">{table}<page id="900" Own="6">{self.WORDS}</page></CDXML>')["result"]["notCarried"], [])
 
     def test_properties_with_no_place_are_said_on_their_atom(self):
         _, notes = self.pair(first='AtomNumber="7" AS="R" RxnStereo="Unspecified"')
@@ -1678,6 +1688,10 @@ class LeftOut(Reading):
             if row.said:
                 with self.subTest(name):
                     self.assertEqual(self.read(f"{self.WORDS}<{name}/>")[1], [{"what": tables.ONE[row.said], "count": 1, "how": "left-out"}])
+
+    def test_the_settings_keep_their_place_among_no_more_kinds_than_meno_reads(self):
+        _, notes = self.read(self.WORDS + "".join(f"<made{n}/>" for n in range(200)) + '<group Own="1"/>')
+        self.assertEqual((len(notes), notes[-2]["what"], notes[-2]["count"], notes[-1]["what"]), (200, "other things, of further kinds", 2, "setting this reader does not know"))
 
     def test_no_more_kinds_are_said_than_meno_reads(self):
         _, notes = self.read(self.WORDS + "".join(f"<made{i}/>" for i in range(300)))

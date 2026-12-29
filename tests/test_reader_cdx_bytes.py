@@ -7,6 +7,7 @@ A drawing written in both forms must give one record, and the same words of what
 
 import base64
 import json
+import math
 import pathlib
 import random
 import struct
@@ -384,6 +385,34 @@ def far_out():
     return together(chain, thing(FRAGMENT, "fragment", 20, [], atom(21, 30000, 0)), thing(GRAPHIC, "graphic", 30, line), words)
 
 
+def ordinary():
+    """A small scheme as one is usually drawn: a methoxy group on a bold bond, with its structure, whose way out is bold too;
+    R with a number; two double bonds, one with its side set by hand; an arrow the older form gives as a line, with its
+    head at the newer one's tail; one known by its two points alone; one with no head; and words with a formula in them."""
+    bold, double = (0x0601, i16(5), "Display", "Bold"), (0x0600, i16(2), "Order", "2")
+    label = thing(TEXT, "t", 30, [(0x0705, i8(1), "LabelAlignment", "Left")], (plain(b"OMe"), "<s>OMe</s>"))
+    methoxy = thing(
+        FRAGMENT, "fragment", 31, [], atom(32, 0, 0, A_WAY_OUT), atom(33, 20, 0, (0x0402, i16(8), "Element", 8)), atom(34, 40, 0), link(35, 32, 33, bold), link(36, 33, 34),
+    )
+    generic = (0x0400, i16(7), "NodeType", "GenericNickname"), (0x0433, u16(0) + b"R", "GenericNickname", "R")
+
+    def line(i, y, *given):
+        return thing(GRAPHIC, "graphic", i, [(0x0A00, i16(1), "GraphicType", "Line"), (0x0204, coord(y, 60, y, 100), "BoundingBox", f"60 {y} 100 {y}"), *given])
+
+    def arrow(i, y, *given):
+        return thing(0x8027, "arrow", i, [(0x0207, coord(0, y, 60), "Head3D", f"60 {y} 0"), (0x0208, coord(0, y, 100), "Tail3D", f"100 {y} 0"), *given])
+
+    return together(
+        thing(
+            FRAGMENT, "fragment", 1, [], atom(2, 0, 0), atom(3, 20, 0, A_FRAGMENT, inside=(label, methoxy)), atom(4, 0, 20, *generic, inside=(shown(37, "R2"),)), atom(5, 0, -20),
+            link(6, 2, 3, bold), link(7, 2, 4, double, (0x0603, i16(1), "DoublePosition", 1)), link(8, 2, 5, double, (0x0603, i16(258), "DoublePosition", "Left")),
+        ),
+        line(10, 0, (0x0012, u32(11), "SupersededBy", 11)), arrow(11, 0, (0x0A35, i16(1), "ArrowheadHead", "None"), (0x0A36, i16(2), "ArrowheadTail", "Full")),
+        line(12, 20, (0x0A02, i16(2), "ArrowType", "FullHead")), arrow(13, -20, (0x0A35, i16(1), "ArrowheadHead", "None")),
+        thing(TEXT, "t", 14, [(0x0200, coord(20, 0), "p", "0 20")], (words((b"R = N", 3, 0, 12, 3), (b"3", 3, 96, 12, 3)), '<s font="3" size="12" face="0" color="3">R = N</s><s font="3" size="12" face="96" color="3">3</s>')),
+    )
+
+
 def sides():
     """Words set to each side, of one line and of two, with a box and without, and turned ones; 100 points by 100."""
     left, right, centre, full = ([(0x080C, i8(n), "CaptionJustification", name)] for n, name in ((0, "Left"), (-1, "Right"), (1, "Center"), (2, "Full")))
@@ -400,7 +429,7 @@ def sides():
     )
 
 
-DRAWINGS = {"words to each side": sides, "newer arrows": newer, "curves": curves, "far out": far_out, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
+DRAWINGS = {"words to each side": sides, "newer arrows": newer, "curves": curves, "far out": far_out, "an ordinary scheme": ordinary, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
 
 
 def to_xml(text):
@@ -480,6 +509,23 @@ class BothForms(Bytes):
         self.assertEqual((chlorine["el"], chlorine["isotope"]), ("Cl", 37))
         self.assertEqual([b.get("doubleMode") for b in d["bonds"]], ["right", None, "left", None, None, None, None])
         self.assertEqual(d["bonds"][6], {"id": 7, "a": 2, "b": 7, "order": 1, "stereo": "up", "narrow": 2, "color": "#ff0000"})
+
+    def test_the_ordinary_scheme_as_worked_out_by_hand(self):
+        held, _ = ordinary()
+        d, notes = self.taken(file(held, document=TABLES))
+        # (nothing of it is lost, and nothing is said)
+        self.assertEqual(notes, [])
+        self.assertEqual([(a["el"], a.get("labelSide"), a.get("rgroups")) for a in d["atoms"]], [("C", None, None), ("OMe", "right", None), ("R#", None, [2]), ("C", None, None)])
+        self.assertEqual([a["el"] for a in d["atoms"][1]["abbrev"]["atoms"]], ["O", "C"])
+        self.assertEqual(d["atoms"][1]["abbrev"]["attach"], [0])
+        self.assertEqual([(b["order"], b.get("display"), b.get("doubleMode")) for b in d["bonds"]], [(1, "bold", None), (2, None, None), (2, None, "left")])
+        # (to its tail, at the right; and to its first point, at the left)
+        self.assertEqual([(a["angle"], a["length"], a.get("heads")) for a in d["arrows"]], [(0, 3.6, None), (math.pi, 3.6, None)])
+        self.assertEqual([s["kind"] for s in d["shapes"]], ["line"])
+        self.assertEqual([(c["text"], c["marks"]) for c in d["captions"]], [("R = N3", [{"from": 5, "to": 6, "script": "sub"}])])
+        # (the same with the document's tag in the header, and with none)
+        for head in (HEADER, HEADER[:22] + u16(0x8000) + u32(1)):
+            self.assertEqual(self.taken(head + TABLES + obj(PAGE, 900, held) + END), (d, notes))
 
     def test_the_scheme_s_mapped_atoms(self):
         d, _ = self.taken(file(scheme()[0], document=TABLES))
@@ -906,7 +952,9 @@ class Framing(Bytes):
         own = obj(0xC001, 5, prop(0x0200, b"?"), obj(TEXT, 6, plain(b"no")), obj(0xC002, 7)) + obj(0x8ABC, 8)
         d, notes = self.page(XX, own, obj(GROUP, 9, prop(0x4001, b"abc"), prop(0x4001), prop(0x0A38, i8(1))))
         self.assertEqual(len(d["captions"]), 1)
-        self.assertEqual([(n["what"], n["count"], n["how"]) for n in notes], [("thing named 0xC001", 1, "left-out"), ("thing named 0x8ABC", 1, "left-out"), ("properties named 0x4001", 2, "left-out"), ("property named 0x0A38", 1, "left-out")])
+        self.assertEqual([(n["what"], n["count"], n["how"]) for n in notes], [("thing named 0xC001", 1, "left-out"), ("thing named 0x8ABC", 1, "left-out"), ("settings this reader does not know", 2, "left-out")])
+        # (those of the document and of a page are not said)
+        self.assertEqual(self.page(XX, prop(0x4001), document=BOND_LENGTH + prop(0x4002, b"x"))[1], [])
 
     def test_what_nothing_is_said_of_is_not_looked_into(self):
         self.assertEqual(self.page(XX, obj(GROUP, 2, prop(0x0008, b"\1"), prop(0x0504, b"xyz")))[1], [])
@@ -1078,7 +1126,7 @@ class Damage(Bytes):
             for n in range(len(whole)):
                 a = raw(whole[:n])
                 if a["ok"]:
-                    note = a["result"]["notCarried"][-1]
+                    note = next((note for note in a["result"]["notCarried"] if note["what"].startswith("rest")), {"what": "nothing"})
                     self.assertRegex(note["what"], r"^rest of the file, from byte \d+$", (name, n))
                     self.assertLessEqual(int(note["what"].split()[-1]), n)
                 else:

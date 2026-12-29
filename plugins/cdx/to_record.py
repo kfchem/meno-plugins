@@ -257,16 +257,21 @@ class _Walk:
 
         for (what, how, as_), (count, on) in self.said.items():
             put(what, count, how, as_, on)
-        for names, words in ((self.file.unknown_objects, "things"), (self.file.unknown_props, "properties")):
-            for name, count in names.items():
-                put(words, count, "left-out", named=f" named {name}")
+        for name, count in self.file.unknown_objects.items():
+            put("things", count, "left-out", named=f" named {name}")
         if self.file.damaged:
             put("values that do not read", self.file.damaged, "damaged")
         if self.file.broken:
             put(f"rest of the file, from {self.file.broken}", 1, "damaged")
-        if len(out) > SAID_MOST:
-            rest = out[SAID_MOST - 1:]
-            out[SAID_MOST - 1:] = [{"what": "other things, of further kinds", "count": sum(n["count"] for n in rest), "how": "left-out"}]
+        # (what is lost comes before what is there in another look; and last, as one, the kinds of settings not known)
+        out.sort(key=lambda n: n["how"] == "nearly")
+        settings = len(self.file.unknown_props)
+        most = SAID_MOST - bool(settings)
+        if len(out) > most:
+            rest = out[most - 1:]
+            out[most - 1:] = [{"what": "other things, of further kinds", "count": sum(n["count"] for n in rest), "how": "left-out"}]
+        if settings:
+            put("settings this reader does not know", settings, "left-out")
         return out
 
     # the file's objects, each where it is read

@@ -147,7 +147,8 @@ class _Reader:
     def value(self, made, tag, data):
         name = tables.PROPERTY_TAGS.get(tag)
         if name is None:
-            self.unknown(self.file.unknown_props, tag)
+            if made.kind not in tables.SETTINGS_OF:
+                self.unknown(self.file.unknown_props, tag)
             return
         row = tables.PROPERTIES[name]
         # (what nothing is said of is not looked into)
