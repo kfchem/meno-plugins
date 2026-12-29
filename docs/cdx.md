@@ -51,7 +51,7 @@ Of a CDX file:
 | The structure behind a label (*Labels that stand for a structure*, below) | the label, with that structure behind it |
 | A bond | orders 1 to 4, aromatic (Meno gives the ring its single and double bonds, and says so where it cannot), dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
 | A bond to several atoms | a bond to all of them, or to any one of them |
-| Words | at the middle of their box, with bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
+| Words | set to the left: beginning where the file begins them, at the left end of their first line's baseline. Set another way, or turned: at the middle of their box. With bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
 | A line; a line with a head | a line; an arrow of its kind, from the line's start to its end, or as the head and tail say that the file gives besides |
 | An arrow of the newer kind, an object of its own | a plain arrow from its tail to its head, dashed or heavy as its line is, or a dipole's; what else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells |
 | Rectangles, circles, pairs of brackets | the same shapes |
@@ -139,7 +139,7 @@ structures behind one label, or more than 500 atoms.
 | What a pair of brackets' two points are: they are called the two ends of the bracket | takes them as opposite corners of the box the pair stands around |
 | Whether two single brackets of one group are a pair: each is given by its two ends, and nothing says which way it faces | takes two of one kind that stand upright side by side, about as high as each other, as a pair |
 | In which measure the angle of turned words is | keeps such words upright, and says so |
-| Where words stand whose box is not given | puts them about their place, a letter taken as half as wide as its size, and says so |
+| Which point of words their place is, but for words set to the left | puts such words at the middle of their box; where no box is given, about their place, a letter taken as half as wide as its size, and says so |
 | Which number in a CDX file stands for which character set: only that of ISO 8859-1 is given (1252) | takes the basic Latin letters (bytes below 128) as they are in every set, and says nothing of them; reads any other byte of another set as ISO 8859-1 too, and says so; a byte that is no letter in it is shown as one that does not read |
 | In which measure the sizes of a CDX file's label and caption settings are | takes them in twentieths of a point, as a run's size is |
 | A run's size in a CDX file: the text gives twentieths of a point, and an example beside it whole points | takes twentieths |

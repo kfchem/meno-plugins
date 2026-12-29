@@ -350,7 +350,23 @@ def far_out():
     return together(chain, thing(FRAGMENT, "fragment", 20, [], atom(21, 30000, 0)), thing(GRAPHIC, "graphic", 30, line), words)
 
 
-DRAWINGS = {"newer arrows": newer, "far out": far_out, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
+def sides():
+    """Words set to each side, of one line and of two, with a box and without, and turned ones; 100 points by 100."""
+    left, right, centre, full = ([(0x080C, i8(n), "CaptionJustification", name)] for n, name in ((0, "Left"), (-1, "Right"), (1, "Center"), (2, "Full")))
+    turned = [*left, (0x0205, coord(90), "RotationAngle", 90 * 65536)]
+
+    def piece(i, x, y, letters, side, *box):
+        at = [(0x0204, coord(box[1], box[0], box[3], box[2]), "BoundingBox", " ".join(map(str, box)))] if box else []
+        return thing(TEXT, "t", i, [(0x0200, coord(y, x), "p", f"{x} {y}"), *at, *side], (plain(letters.encode().replace(b"\n", b"\r")), f"<s>{letters}</s>"))
+
+    return together(
+        piece(1, 0, 10, "ab", left, 0, 0, 40, 12), piece(2, 0, 30, "ab\ncdef", left, 0, 20, 40, 44), piece(3, 20, 60, "ab\ncdef", centre, 0, 50, 40, 74),
+        piece(4, 100, 10, "ab\ncdef", right, 60, 0, 100, 24), piece(5, 60, 40, "abcd", left), piece(6, 80, 60, "abcd", centre),
+        piece(7, 60, 64, "ab", turned, 60, 64, 100, 100), piece(8, 0, 90, "ab\ncdef", full, 0, 84, 40, 100), piece(9, 100, 60, "ab\ncd", right),
+    )
+
+
+DRAWINGS = {"words to each side": sides, "newer arrows": newer, "far out": far_out, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
 
 
 def raw(data, kind="cdx"):
@@ -444,6 +460,15 @@ class BothForms(Bytes):
     def test_the_pages_as_worked_out_by_hand(self):
         d, notes = self.taken(file(pages()[0], document=TABLES))
         self.assertEqual(([(a["x"], a["y"], a["map"]) for a in d["atoms"]], notes), ([(-0.9, 3.6, 1), (0.9, 3.6, 1), (-0.9, -3.6, 2), (0.9, -3.6, 2)], []))
+
+    def test_the_words_to_each_side_as_worked_out_by_hand(self):
+        d, notes = self.taken(file(sides()[0], document=TABLES))
+        # (a point is 0.09, and the drawing's middle 50 along and 50 down)
+        self.assertEqual([(c["start"]["x"], c["start"]["y"]) if "start" in c else None for c in d["captions"]], [(-4.5, 3.6), (-4.5, 1.8), None, None, (0.9, 0.9), None, None, None, None])
+        # (without a box: letters of 12 points taken as 6 wide, a line's middle 3.6 above its foot, two lines' 3.6 below the first's)
+        self.assertEqual([(c["x"], c["y"]) for c in d["captions"] if "x" in c], [(-2.7, -1.08), (2.7, 3.42), (2.7, -0.576), (2.7, -2.88), (-2.7, -3.78), (3.96, -1.224)])
+        self.assertEqual([c.get("align") for c in d["captions"]], ["left", "left", None, "right", "left", None, "left", "justify", "right"])
+        self.assertEqual([(n["what"], n["count"], n["on"]) for n in notes], [("words whose box the file does not give", 2, {"captions": [6, 9]}), ("turned piece of text", 1, {"captions": [7]})])
 
     def test_what_is_far_out_as_worked_out_by_hand(self):
         d, notes = self.taken(file(far_out()[0], document=TABLES))

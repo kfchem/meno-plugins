@@ -410,7 +410,9 @@ class _Walk:
             size = math.dist(box[:2], box[2:])
             return box[0] - size, box[1] - size, box[0] + size, box[1] + size
         if box:
-            return _around([(*box[:2], *box[:2]), (*box[2:], *box[2:])])
+            # (words are put down by their start, which may lie outside their box)
+            start = thing.kind == "t" and self.begins(thing)
+            return _around([(*p, *p) for p in (box[:2], box[2:], *([start] if start else []))])
         if place and thing.kind == "t":
             words, _, size, _ = self.runs(thing)
             if not words.strip():
@@ -892,9 +894,10 @@ class _Walk:
         if text.id in self.on.pluses_named and whole.strip() == "+":
             self.plus(at)
             return
-        x, y = self.at(at)
-        made = {"id": i, "x": x, "y": y, "text": whole}
-        if not box:
+        start = self.begins(text)
+        x, y = self.at(start or at)
+        made = {"id": i, **({"start": {"x": x, "y": y}} if start else {"x": x, "y": y}), "text": whole}
+        if not start and not box:
             self.say("words whose box the file does not give", how="nearly", as_="words at about their place", captions=i)
         if align != "Center":
             made["align"] = {"Right": "right", "Full": "justify"}.get(align, "left")
@@ -930,9 +933,17 @@ class _Walk:
             _, size, font, *_ = max(runs, key=lambda r: len(r[0]))
         return "".join(r[0] for r in runs), runs, size, font
 
+    def begins(self, text):
+        """Where words begin, the left end of their first line's baseline, where the file tells it; else none. Of words
+        set to the left alone is their place told to be that. Turned words, drawn upright, stand about the middle of
+        their box where they have one."""
+        if self.words_side(text) != "Left" or text.get("RotationAngle") and text.get("BoundingBox"):
+            return None
+        return text.get("p")
+
     def about(self, words, place, size, align):
-        """The middle of words of which only the start of their first line is known: a letter taken as half as wide as
-        its size, a line as 1.2 times as high."""
+        """The middle of words whose box the file does not give, by their place on their first line's baseline: a letter
+        taken as half as wide as its size, a line as 1.2 times as high."""
         wide, high = self.rough(words, size)
         x = place[0] + {"Center": 0, "Right": -wide / 2}.get(align, wide / 2)
         return x, place[1] - 0.9 * size + high / 2
