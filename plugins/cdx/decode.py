@@ -183,6 +183,11 @@ def whole(signed):
 signed, unsigned = whole(True), whole(False)
 
 
+def double(data):
+    v = struct.unpack("<d", data)[0] if len(data) == 8 else math.nan
+    return v if math.isfinite(v) else _no("a number")
+
+
 def coordinates(*order):
     """Numbers held in 65536ths, four bytes each: `order` says which of them comes where in the value."""
 
@@ -310,6 +315,7 @@ BYTES = {
     "unsigned-text": lambda data: str(unsigned(data)),
     "twentieths": lambda data: signed(data) / 20,
     "tenths": lambda data: signed(data) / 10,
+    "double": double,
     "coordinate": lambda data: coordinates(0)(data)[0],
     # (down the page first, then along it; of three, along it, down it and out of it; top, left, bottom, right)
     "point": coordinates(1, 0),

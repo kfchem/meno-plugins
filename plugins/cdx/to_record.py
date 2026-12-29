@@ -11,9 +11,11 @@ import math
 import re
 import statistics
 import unicodedata
+from dataclasses import dataclass, field
+from decimal import Decimal
 
 import tables
-from model import NotRead
+from model import NotRead, Obj
 
 FORM = 6
 BOND = 1.8
@@ -59,6 +61,18 @@ BRACKET_USES = {
     **dict.fromkeys(("Component", "MixtureUnordered", "MixtureOrdered"), "mixtures and their parts in brackets"),
 }
 POLYMER = "polymer units in brackets"
+# what a group is to Meno, by its use; one of any other use is its brackets alone
+GROUP_KINDS = {
+    "SRU": "unit", "MultipleGroup": "times", "Monomer": "monomer", "Mer": "mer", "Copolymer": "copolymer", "CopolymerAlternating": "alternating",
+    "CopolymerRandom": "random", "CopolymerBlock": "block", "Crosslink": "crosslink", "Graft": "graft", "Modification": "modification",
+    "Component": "component", "MixtureUnordered": "mixture", "MixtureOrdered": "formulation", "Generic": "generic", "Anypolymer": "anyPolymer",
+}
+# how its copies are joined, where that is not head to tail
+JOINED = {"HeadToHead": "head-to-head", "EitherUnknown": "either"}
+# the most groups Meno takes in one drawing, and the most atoms in all of them, one in several counted in each: past either it
+# refuses the whole drawing; how many lie in one another; the longest count, the last place of a component, the most brackets
+GROUPS_MOST, GROUPED_MOST, GROUPS_DEEP = 500, 100_000, 16
+COUNT_MOST, ORDER_MOST, SHAPES_MOST = 20, 999, 8
 # the symbols that are a letter
 LETTERS = {"Dagger": "\u2020", "DoubleDagger": "\u2021", "Plus": "+", "Minus": "\u2212"}
 # the sides words are set to that a drawing does not have
@@ -103,7 +117,7 @@ PAGES_APART = 3
 PAIRS_MOST = 3_000_000
 # the most of each kind of thing that Meno takes in one drawing
 # (a picture past the last is left out alone)
-MOST = {"atoms": 20_000, "bonds": 40_000, "captions": 10_000, "arrows": 10_000, "pluses": 10_000, "shapes": 10_000, "inks": 10_000, "curvedArrows": 10_000, "pictures": 200}
+MOST = {"atoms": 20_000, "bonds": 40_000, "captions": 10_000, "arrows": 10_000, "pluses": 10_000, "shapes": 10_000, "inks": 10_000, "curvedArrows": 10_000, "groups": GROUPS_MOST, "pictures": 200}
 
 
 def drawing_of(file, takes=None, hand=None):
@@ -193,6 +207,39 @@ def _cross(p, q, r, s):
     return side(p, q, r) * side(p, q, s) < 0 and side(r, s, p) * side(r, s, q) < 0
 
 
+@dataclass
+class _Bracketed:
+    """A group in brackets: the file's own object, and the graphics it names as its brackets, seen or not. What it is for and
+    how its copies are joined; whether its brackets say different things of that, and whether some of what tells it, or what
+    it holds, does not read. The atoms it holds, by their ids in the drawing; how many more it names that are not there; how
+    many things of other kinds; and whether it holds some of what stands behind a label, and not all. The brackets it is drawn
+    with, by their ids in the drawing; and those that are no pair. Its number among the groups handed over, none for one that
+    is not."""
+
+    thing: Obj
+    graphics: list
+    use: str = "Unspecified"
+    pattern: str | None = None
+    differs: bool = False
+    unread: bool = False
+    atoms: set = field(default_factory=set)
+    missing: int = 0
+    others: int = 0
+    partly: bool = False
+    shapes: list = field(default_factory=list)
+    single: list = field(default_factory=list)
+    number: int | None = None
+
+    @property
+    def kind(self):
+        return None if self.differs else GROUP_KINDS.get(self.use)
+
+    @property
+    def whole(self):
+        """Whether the drawing has all that it is round, and so may be told what it is."""
+        return bool(self.kind and self.atoms) and not (self.missing or self.partly or self.unread)
+
+
 class _Page:
     """What is on one page, by kind: its ids are its own, and so is where it stands."""
 
@@ -200,6 +247,8 @@ class _Page:
         self.page = page
         self.fragments, self.texts, self.graphics, self.steps, self.newer = [], [], [], [], []
         self.nested, self.bracketed = [], []
+        # its groups in brackets again, as they are read; and the tags on its brackets, each with the brackets
+        self.groups, self.bracket_tags = [], []
         # its embedded objects, where Meno takes pictures; and those of them that are one it takes
         self.embedded, self.pictures = [], []
         self.by_id = {}
@@ -236,12 +285,16 @@ class _Walk:
         self.atoms, self.bonds, self.captions, self.arrows, self.pluses, self.shapes = [], [], [], [], [], []
         # the pen strokes and the curved arrows of the drawing, and how many points of strokes there is still room for
         self.inks, self.curved_arrows, self.stroke_room = [], [], STROKES_MOST
+        # the groups in brackets of the drawing, how many atoms they hold, and whether Meno takes no more of them
+        self.groups, self.grouped, self.too_many = [], 0, False
         # the pictures of the drawing, and the bytes of each
         self.pictures, self.handed = [], []
         # each atom's id in the drawing, by its node
         self.atom_ids = {}
         # each atom of the drawing by its node, those behind labels too
         self.made = {}
+        # the atoms each node stands for, once they are looked for
+        self.leaves_of = {}
         # the last number of mapped atoms, and how many pairs of bonds were looked at
         self.mapped, self.looked = 0, 0
         self.pages = []
@@ -336,6 +389,9 @@ class _Walk:
                             self.on.by_id.setdefault(group.id, group)
             elif thing.kind == "embeddedobject" and self.takes:
                 self.on.embedded.append(thing)
+            elif thing.kind == "objecttag" and holder.kind == "graphic" and holder.get("GraphicType") == "Bracket":
+                # (whether it is their count is known only once their group is)
+                self.on.bracket_tags.append((holder, thing))
             elif row.said:
                 self.say(row.said)
             if thing.kind == "altgroup":
@@ -391,10 +447,15 @@ class _Walk:
         self.choose_pictures()
         self.measure()
         for self.on in self.pages:
+            self.meet_groups()
+        self.too_many = sum(held.kind is not None for on in self.pages for held in on.groups) > GROUPS_MOST
+        for self.on in self.pages:
             self.draw()
+        for self.on in self.pages:
+            self.hand_groups_over()
         lists = {
             "captions": self.captions, "arrows": self.arrows, "pluses": self.pluses, "shapes": self.shapes, "inks": self.inks,
-            "curvedArrows": self.curved_arrows, "pictures": self.pictures,
+            "curvedArrows": self.curved_arrows, "groups": self.groups, "pictures": self.pictures,
         }
         if not self.atoms and not any(things for name, things in lists.items() if name != "curvedArrows"):
             # (curved arrows alone have nothing to be tied to)
@@ -1207,24 +1268,51 @@ class _Walk:
 
     # lines, arrows, shapes
 
+    def meet_groups(self):
+        """The groups in brackets of the page, each with what it is for. That and how its copies are joined stand on the
+        brackets and on the group: the published text reads them from the brackets. Only of brackets that say nothing, or
+        are not in the file, does the group itself tell."""
+        for thing in self.on.bracketed:
+            graphics = {id(g): g for a in thing.of("bracketattachment") if (g := self.on.by_id.get(a.get("GraphicID"))) and g.kind == "graphic"}
+            held = _Bracketed(thing, list(graphics.values()))
+            uses, patterns = self.stated(held, "BracketUsage"), self.stated(held, "PolymerRepeatPattern")
+            held.unread = thing.cut or any(t.unread & {"BracketUsage", "PolymerRepeatPattern"} for t in (thing, *held.graphics))
+            held.differs = len(uses) > 1 or len(patterns) > 1
+            held.use, held.pattern = next(iter(uses), "Unspecified"), next(iter(patterns), None)
+            self.on.groups.append(held)
+
+    def stated(self, held, name):
+        """What is said of a group under `name`, by its brackets or, where they say nothing, by itself: one value, none, or
+        those of brackets that say different things."""
+        says = {g.get(name) for g in held.graphics} - {None}
+        if len(says) > 1:
+            # (of two brackets the one may say it, and the other that it says nothing)
+            says.discard("Unspecified")
+        return says or {held.thing.get(name)} - {None}
+
     def pair_brackets(self):
-        """The brackets of each group in brackets: a pair, or two single ones that make one. `paired` has, by the
-        graphic they are drawn as, the group and, of two, the box from the one to the other; `second`, the other."""
-        self.paired, self.second = {}, set()
+        """The brackets of each group in brackets: pairs, or two single ones that make one; and the atoms it holds.
+        `paired` has, by the graphic they are drawn as, the group and, of two, the box from the one to the other; `second`,
+        the other; `single`, by each bracket of a group that makes no pair, the group."""
+        self.paired, self.second, self.single = {}, set(), {}
         drawn = {id(g) for g in self.on.graphics if g.get("GraphicType") == "Bracket" and g.get("BoundingBox")}
-        for group in self.on.bracketed:
-            named = {id(g): g for a in group.of("bracketattachment") if id(g := self.on.by_id.get(a.get("GraphicID"))) in drawn}
-            free = [g for i, g in named.items() if i not in self.paired and i not in self.second]
+        for held in self.on.groups:
+            free = [g for g in held.graphics if id(g) in drawn and id(g) not in self.paired and id(g) not in self.second and id(g) not in self.single]
             pairs = [g for g in free if g.get("BracketType", "RoundPair").endswith("Pair")]
-            if group.cut:
-                pairs = free = []
-            if pairs:
-                self.paired[id(pairs[0])] = (group, None)
-            elif len(free) == 2 and (box := self.joined(*free)):
-                self.paired[id(free[0])] = (group, box)
-                self.second.add(id(free[1]))
-            else:
-                self.say("groups in brackets, as a repeat unit")
+            alone = [g for g in free if not g.get("BracketType", "RoundPair").endswith("Pair")]
+            for graphic in pairs:
+                self.paired[id(graphic)] = (held, None)
+            if not pairs and len(alone) == 2 and (box := self.joined(*alone)):
+                self.paired[id(alone[0])] = (held, box)
+                self.second.add(id(alone[1]))
+                pairs, alone = alone, []
+            for graphic in alone:
+                self.single[id(graphic)] = held
+            # (of one that the file breaks off in, what it holds is not known)
+            if not held.thing.cut and (pairs or held.kind and not self.too_many):
+                self.hold(held)
+                self.grouped += len(held.atoms) if held.whole else 0
+                self.too_many = self.too_many or self.grouped > GROUPED_MOST
 
     def joined(self, one, other):
         """The box between two single brackets of one kind that stand upright side by side, each given by its two ends;
@@ -1240,53 +1328,177 @@ class _Walk:
         return (xa + xb) / 2, min(ya, yb, yc, yd), (xc + xd) / 2, max(ya, yb, yc, yd)
 
     def brackets(self, graphic, box):
-        """A pair of brackets, round the atoms of its group where it has one, and what of the group they do not say."""
-        group, between = self.paired.get(id(graphic), (None, None))
+        """A pair of brackets, round the atoms of its group where it has one. What of the group they do not say is said once
+        it is known whether the group is handed over."""
+        if group := self.single.get(id(graphic)):
+            group.single.append(graphic)
+            return
+        held, between = self.paired.get(id(graphic), (None, None))
         i = len(self.shapes) + 1
         self.box(graphic, "Bracket", between or box, bool(between))
         if len(self.shapes) < i:
-            if group:
-                self.say("groups in brackets, as a repeat unit")
             return
-        uses = [g.get("BracketUsage", "Unspecified") for g in (group, graphic) if g]
-        words = next(filter(None, (BRACKET_USES.get(u, POLYMER) for u in uses)), None)
-        if words:
-            self.say(words, how="nearly", as_="plain brackets", shapes=i)
-        if not group:
-            return
-        atoms, missing, others = self.held_in(group)
-        if missing:
+        if held:
+            held.shapes.append(i)
             # (round some of them, they would say that these are all)
-            self.say("atoms in brackets that are not in the drawing", missing, shapes=i)
-        elif atoms:
-            self.shapes[-1]["around"] = sorted(atoms)
-        if others:
-            self.say("words and shapes that brackets hold", others, shapes=i)
+            if held.atoms and not held.missing:
+                self.shapes[-1]["around"] = sorted(held.atoms)
+        elif words := BRACKET_USES.get(graphic.get("BracketUsage", "Unspecified"), POLYMER):
+            self.say(words, how="nearly", as_="plain brackets", shapes=i)
 
-    def held_in(self, group):
-        """The atoms a group in brackets holds, by their ids in the drawing; how many more it names that are not there;
-        and how many things of other kinds."""
-        own = {a.get("GraphicID") for g in group.walk() for a in g.of("bracketattachment")} - {None}
-        atoms, missing, others, seen = set(), 0, 0, set()
-        left = [self.on.by_id.get(i) for i in group.get("BracketedObjectIDs", ())]
+    def hold(self, held):
+        """What a group in brackets holds: the objects it lists, and those of the groups in it, which the published text says
+        it holds whole. A label is held where it is listed itself, or all the atoms behind it are."""
+        own = {a.get("GraphicID") for g in held.thing.walk() for a in g.of("bracketattachment")} - {None}
+        seen, behind, left = set(), {}, [held.thing]
         while left:
             thing = left.pop()
             if thing is None:
-                missing += 1
+                held.missing += 1
             elif id(thing) not in seen:
                 seen.add(id(thing))
+                # (of a list that does not read, or a thing the file breaks off in, not all is there)
+                held.unread = held.unread or thing.cut or "BracketedObjectIDs" in thing.unread
                 if thing.kind == "n":
-                    # (one behind a label is where the label is)
-                    i = self.atom_ids.get(id(self.on.label_of.get(id(thing), thing)))
-                    atoms |= {i} - {None}
-                    missing += i is None
+                    label = self.on.label_of.get(id(thing), thing)
+                    if label is not thing:
+                        behind.setdefault(id(label), (label, set()))[1].update(self.leaves(thing))
+                    i = self.atom_ids.get(id(label))
+                    held.atoms |= {i} - {None}
+                    held.missing += i is None
                 elif thing.kind in ("fragment", "group", "altgroup"):
                     left += thing.children
                 elif thing.kind == "bracketedgroup":
-                    left += [self.on.by_id.get(i) for i in thing.get("BracketedObjectIDs", ())]
+                    left += [*(self.on.by_id.get(i) for i in thing.get("BracketedObjectIDs", ())), *thing.of("bracketedgroup")]
                 elif thing.kind != "b" and id(thing) not in self.on.twice and (thing.id is None or thing.id not in own):
-                    others += 1
-        return atoms, missing, others
+                    held.others += 1
+        held.partly = any(id(label) not in seen and its != self.leaves(label) for label, its in behind.values())
+
+    def leaves(self, node):
+        """The atoms a node stands for: itself, or those behind it, at any depth, but the points where they are joined on."""
+        if id(node) not in self.leaves_of:
+            self.leaves_of[id(node)] = {id(n) for n in node.walk() if n.kind == "n" and not n.of("fragment") and n.get("NodeType") != "ExternalConnectionPoint"}
+        return self.leaves_of[id(node)]
+
+    def hand_groups_over(self):
+        """The groups in brackets of the page, into the drawing; of each other one, its brackets alone, and why."""
+        for held in self.on.groups:
+            if held.whole and not self.too_many:
+                held.number = len(self.groups) + 1
+                self.groups.append({"id": held.number, "atoms": sorted(held.atoms), "kind": held.kind})
+        outer = self.lying_in()
+        for held in self.on.groups:
+            if held.number:
+                self.group(held, outer.get(held.number))
+            else:
+                self.plain(held)
+        counts = {id(g): self.groups[held.number - 1].get("count") for held in self.on.groups if held.number for g in held.graphics}
+        for graphic, tag in self.on.bracket_tags:
+            # (words in a tag on a group's brackets, which are its count, letter for letter: Meno draws that itself)
+            words = [self.runs(t)[0].strip() for t in tag.of("t")]
+            if len(words) != 1 or not words[0] or words[0] != counts.get(id(graphic)):
+                self.say(tables.OBJECTS["objecttag"].said)
+
+    def lying_in(self):
+        """By the number of each group handed over that lies in another, the innermost of those it lies in. A group lies in the
+        one it is an object of in the file, and in those that list it; and so in all that those lie in."""
+        groups = {id(held.thing): held for held in self.on.groups}
+        holders = {i: set() for i in groups}
+        for i, held in groups.items():
+            for thing in (*held.thing.of("bracketedgroup"), *(self.on.by_id.get(n) for n in held.thing.get("BracketedObjectIDs", ()))):
+                if id(thing) in groups and id(thing) != i:
+                    holders[id(thing)].add(i)
+        above = {}
+        for i, held in groups.items():
+            if held.number:
+                met, left = set(), [i]
+                while left:
+                    new = holders[left.pop()] - met
+                    met |= new
+                    left += new
+                above[held.number] = {groups[j].number for j in met} - {None}
+        out, deep = {}, {}
+        for n, over in sorted(above.items(), key=lambda row: len(row[1])):
+            # (the innermost lies in all the others: there is one at most, and none for a group that lies in itself)
+            first = next((o for o in over if o not in above[o] and len(above[o]) == len(over) - 1), None)
+            deep[n] = 1
+            if first and deep[first] < GROUPS_DEEP:
+                out[n], deep[n] = first, deep[first] + 1
+            elif over:
+                self.say("how groups in brackets lie in one another", atoms=self.groups[n - 1]["atoms"][0])
+        return out
+
+    def group(self, held, outer):
+        """The rest of a group that is handed over, and what of it Meno has no place for."""
+        made, on = self.groups[held.number - 1], {"shapes": held.shapes[0]} if held.shapes else {"atoms": min(held.atoms)}
+        if held.kind in ("unit", "times") and (count := self.count_of(held, on)):
+            made["count"] = count
+        if held.pattern in JOINED:
+            made["joined"] = JOINED[held.pattern]
+        if held.kind == "component" and (order := held.thing.get("ComponentOrder", 0)):
+            if 1 <= order <= ORDER_MOST:
+                made["order"] = order
+            else:
+                self.say("places of components in a mixture", **on)
+        seen = [g for g in held.graphics if g.get("GraphicType") == "Bracket" and g.get("Visible") is not False]
+        if seen and all(g.get("BracketType", "RoundPair") in ("Round", "RoundPair") for g in seen):
+            made["round"] = True
+        if outer:
+            made["in"] = outer
+        if held.shapes:
+            made["shapes"] = held.shapes[:SHAPES_MOST]
+        if self.stated(held, "PolymerFlipType") & {"NoFlip", "Flip"}:
+            self.say("how the units of ladder polymers are turned", **on)
+        if held.others:
+            self.say("words and shapes that brackets hold", held.others, **on)
+        # (Meno draws the brackets itself, for each group it takes)
+        if any(g.get("BracketType") == "Curly" for g in held.single):
+            self.say("curly brackets", how="nearly", as_="square brackets", **on)
+        if any(self.colour_of(g.get("color")) not in (None, self.colour_of(FOREGROUND)) for g in seen):
+            self.say("coloured brackets", how="nearly", as_="brackets of the usual colour", **on)
+        if any(g.get("Visible") is False for g in held.graphics):
+            self.say("hidden brackets", how="nearly", as_="brackets that are seen", **on)
+
+    def count_of(self, held, on):
+        """How many times a group is there, as the file has it: a repeating unit's label, which the published text takes as n
+        where there is none; or a number, for which it takes one that it calls arbitrary, and so none is given here."""
+        if held.kind == "unit":
+            count = clean(held.thing.get("SRULabel", "" if "SRULabel" in held.thing.unread else "n")).strip()
+        else:
+            n = held.thing.get("RepeatCount", 0)
+            count = "" if n <= 0 else str(int(n)) if n == int(n) else format(Decimal(repr(n)), "f")
+        if not count:
+            self.say("groups in brackets whose count the file does not give", how="nearly", as_="groups with no count", **on)
+        elif "\n" in count or utf16(count) > COUNT_MOST:
+            self.say("groups in brackets whose count is too long", how="nearly", as_="groups with no count", **on)
+        else:
+            return count
+        return None
+
+    def plain(self, held):
+        """What is said of a group in brackets that is not handed over: what it is for, and why its brackets alone are drawn."""
+        on = {"shapes": held.shapes[0]} if held.shapes else {}
+        for graphic in held.single:
+            self.box(graphic, "Bracket", graphic.get("BoundingBox"))
+        words = None if held.differs else BRACKET_USES.get(held.use, POLYMER)
+        if held.differs:
+            self.say("groups whose brackets say different things of them", **on)
+        elif words and held.shapes:
+            self.say(words, how="nearly", as_="plain brackets", **on)
+        elif words:
+            self.say(words)
+        elif not held.shapes:
+            self.say("groups whose brackets are not drawn")
+        if held.missing and (held.kind or held.shapes):
+            self.say("atoms in brackets that are not in the drawing", held.missing, **on)
+        if held.kind and self.too_many:
+            self.say("groups in brackets past what a drawing holds", **on)
+        elif held.kind and held.partly:
+            self.say("groups in brackets round a part of a label", **on)
+        elif held.kind and not (held.atoms or held.missing or held.unread):
+            self.say("groups in brackets that name no atom", **on)
+        if held.others and held.shapes:
+            self.say("words and shapes that brackets hold", held.others, **on)
 
     def graphic(self, graphic):
         kind, box = graphic.get("GraphicType", "Undefined"), graphic.get("BoundingBox")
