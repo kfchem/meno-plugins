@@ -412,16 +412,18 @@ class Structures(Reading):
             with self.subTest(look):
                 self.assertEqual(one(f'Display="{look}"', f'Display="{look}"'), kept)
                 self.assertEqual(one(f'Display="{look}"', f'Display="{other}"', turned=True), kept)
-                self.assertEqual(one("", f'Display="{look}"'), left)
+                self.assertEqual(one("", f'Display="{look}"'), kept if look in ("Bold", "Hash") else left)
                 self.assertEqual(one(f'Display="{look}"', ""), kept)
                 if other != look:
                     self.assertEqual(one(f'Display="{look}"', f'Display="{other}"'), left)
         # (with no bond to the label there is none it is drawn as)
         alone = '<n id="12" p="0 0" NodeType="ExternalConnectionPoint"/><n id="13" p="20 0" Element="8"/><b B="12" E="13" {}/>'
-        for look, there in (("", True), ('Display="Bold"', False)):
+        for look, there in (("", True), ('Display="Bold"', True), ('Display="Hash"', True), ('Display="WedgeBegin"', False)):
             d, _ = self.read(f'<fragment><n id="2" p="20 0" NodeType="Fragment"><t><s>OH</s></t><fragment>{alone.format(look)}</fragment></n></fragment>')
             self.assertEqual("abbrev" in d["atoms"][0], there)
-        self.assertEqual((one('Display="Bold"', 'Display="Hash"'), one('Display="WedgeBegin"', 'Display="WedgedHashBegin"')), (left, left))
+        # (a line of one width says nothing of either end: the bond on the page is the one that counts)
+        self.assertEqual((one('Display="Bold"', 'Display="Hash"'), one('Display="WedgeBegin"', 'Display="Hash"')), (kept, kept))
+        self.assertEqual(one('Display="WedgeBegin"', 'Display="WedgedHashBegin"'), left)
 
     def test_a_way_out_of_the_order_of_the_bond_to_the_label(self):
         inner = self.INNER.replace('B="13" E="11"', 'B="13" E="11" Order="2"')

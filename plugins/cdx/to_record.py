@@ -81,6 +81,8 @@ STEREO_MOST = 9999
 # how deep in one another the structures behind labels are read, and the most atoms, bonds and ways out behind one
 BEHIND_DEEP = 8
 BEHIND_ATOMS, BEHIND_BONDS, BEHIND_WAYS = 500, 1000, 24
+# how a bond is drawn that says nothing of either end (`drawn_from`)
+EVEN = ("Solid", None), ("Bold", None), ("Hash", None)
 # what the words and the numbers of an arrow's newer properties say there is at an end of it: of half a head there are
 # several words, each with "half" in it, and of any other word or number it is not told
 HEADS_GIVEN = {**dict.fromkeys(("", "none", "unspecified", "0", "1"), "none"), **dict.fromkeys(("full", "2"), "whole")}
@@ -690,7 +692,7 @@ class _Walk:
         if not ways or len(bonds) != len(ways) and (bonds or depth > 1):
             return None
         if not bonds:
-            return None if any(drawn != ("Solid", None) for *_, drawn in leaves.values()) else [leaves[id(n)][0] for n in ways]
+            return None if any(drawn not in EVEN for *_, drawn in leaves.values()) else [leaves[id(n)][0] for n in ways]
         order = [leaves[id(n)] for n in ways]
         if len(set(order)) > 1:
             outer, inner = node.get("BondOrdering", ()), fragment.get("ConnectionOrder", ())
@@ -702,9 +704,10 @@ class _Walk:
         # (a way out is drawn single as a rule, whatever the bond to the label is; another order must be that bond's)
         if any(says not in (frozenset("1"), b.get("Order", frozenset("1"))) for b, (_, says, _) in zip(bonds, order)):
             return None
-        # (so it is drawn plain; one drawn as the bond to the label is, that bond again, says nothing more either)
+        # (so it is drawn plain; one of one width all along says nothing of either end, and the bond on the page is the one that
+        # counts; one drawn as the bond to the label is, that bond again, says nothing more either)
         far = [next((n for n in (b.get("B"), b.get("E")) if n != node.id), None) for b in bonds]
-        if any(drawn not in (("Solid", None), self.drawn_from(b, end)) for b, (*_, drawn), end in zip(bonds, order, far)):
+        if any(drawn not in (*EVEN, self.drawn_from(b, end)) for b, (*_, drawn), end in zip(bonds, order, far)):
             return None
         return [place for place, *_ in order]
 
