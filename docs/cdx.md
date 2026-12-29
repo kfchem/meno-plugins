@@ -43,6 +43,7 @@ Of a CDX file:
 
 | In the file | In Meno |
 | --- | --- |
+| Pages | all of them, one under another: each as the file has it, its left edge kept, three usual bonds below what is on the one before. A page with nothing on it takes no room |
 | The scale | one for the whole file: the median length of the bonds between unlabelled atoms, three of them at least; else the file's own bond length; else 14.4 points |
 | An atom | its element, charge, isotope, radical and the number of hydrogens the file states for it; a list of elements as a list |
 | An atom's group of enhanced stereo | the same group: absolute, or one of the numbered *or* and *and* groups (none given is the first). A letter for the configuration is neither read nor shown |
@@ -73,8 +74,8 @@ and links to them (Meno has a place for a group's numbers, and none for the
 structures it may be; the atom keeps its label), a molecule's marks as racemic,
 absolute or relative, enhanced stereo groups with a number that is not 1 to 9999,
 hydrogens shown as a dot or a dash, a stated number of hydrogens over 20, atom
-numbers, query limits, and every page after the first. Things and properties the
-specification does not list are passed over and named.
+numbers and query limits. Things and properties the specification does not list
+are passed over and named.
 
 Brackets are round all the atoms of their group or are given with none: where the
 group names an atom the drawing does not have, that is said, and so are the words

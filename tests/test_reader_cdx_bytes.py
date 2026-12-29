@@ -306,7 +306,16 @@ def alternatives():
     return together(thing(FRAGMENT, "fragment", 1, [], atom(2, 0, 0), named, link(5, 2, 3)), group)
 
 
-DRAWINGS = {"a ring": ring, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
+def pages():
+    """Three pages, the middle one with nothing on it: a mapped pair of atoms on each of the others, by the same ids, and on
+    the last a line of words above it. (Whoever takes this puts the first page's start before it, and an end after.)"""
+    (a, a_xml), step = pair(20, 0), thing(STEP, "step", 9, [id_list(0x0C00, "ReactionStepAtomMap", 21, 22)])
+    above = obj(TEXT, 5, box(0, 30, 20, 40), plain(b"Xx")), '<t id="5" BoundingBox="0 30 20 40"><s>Xx</s></t>'
+    between = END + u16(PAGE) + u32(901) + END + u16(PAGE) + u32(902), '</page><page id="901"></page><page id="902">'
+    return together((a, a_xml), step, between, above, (a, a_xml), step)
+
+
+DRAWINGS = {"a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
 
 
 def raw(data, kind="cdx"):
@@ -396,6 +405,10 @@ class BothForms(Bytes):
         self.assertEqual([(n["what"], n["count"], n.get("on")) for n in notes], [
             ("group in brackets, as a repeat unit", 1, None), ("group in brackets there a number of times", 1, {"shapes": [1]}), ("polymer unit in brackets", 1, {"shapes": [2]}),
         ])
+
+    def test_the_pages_as_worked_out_by_hand(self):
+        d, notes = self.taken(file(pages()[0], document=TABLES))
+        self.assertEqual(([(a["x"], a["y"], a["map"]) for a in d["atoms"]], notes), ([(-0.9, 3.6, 1), (0.9, 3.6, 1), (-0.9, -3.6, 2), (0.9, -3.6, 2)], []))
 
     def test_an_alternative_group_keeps_its_label_and_the_rest_is_said(self):
         d, notes = self.taken(file(alternatives()[0], document=TABLES))

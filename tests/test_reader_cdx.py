@@ -646,7 +646,7 @@ class Words(Reading):
 
     def test_words_with_no_box_are_put_about_their_place_and_it_is_said(self):
         # (four letters of 10 points taken as 20 wide, the line's middle 3 above its foot)
-        d, notes = self.read('<t id="1" p="0 3"><s size="10">Xxxx</s></t><graphic id="2" GraphicType="Line" BoundingBox="-10 -10 10 10"/>', 'BondLength="18"')
+        d, notes = self.read('<t id="1" p="0 3"><s size="10">Xxxx</s></t><graphic id="2" GraphicType="Line" BoundingBox="-20 -10 20 10"/>', 'BondLength="18"')
         self.assertEqual((d["captions"][0]["x"], d["captions"][0]["y"]), (1, 0))
         self.assertEqual(self.said(notes, "piece of text whose box the file does not give")["on"], {"captions": [1]})
 
@@ -853,6 +853,54 @@ class Lines(Reading):
         self.assertEqual(self.read(plus)[0]["captions"][0]["text"], "+")
 
 
+class Pages(Reading):
+    def pages(self, *insides, document='BondLength="20"'):
+        return self.taken(f"{HEAD}<CDXML {document}>" + "".join(f"<page>{i}</page>" for i in insides) + "</CDXML>")
+
+    # two atoms 50 points down the page, 20 apart, and a step that says they are one
+    PAIR = '<fragment id="1"><n id="2" p="0 50"/><n id="3" p="20 50"/><b id="4" B="2" E="3"/></fragment><step ReactionStepAtomMap="2 3"/>'
+
+    def test_each_page_stands_below_the_one_before(self):
+        d, notes = self.pages(self.PAIR, "", '<t id="9" BoundingBox="0 30 20 40"><s>Xx</s></t>' + self.PAIR)
+        # (a point is 0.09. The last page's top, at 30, goes three bonds of 20 below the first one's foot, at 50: all of
+        # it 80 further down. The whole runs from 50 to 130, and the empty page takes no room and is not spoken of)
+        self.assertEqual([(a["id"], a["x"], a["y"]) for a in d["atoms"]], [(1, -0.9, 3.6), (2, 0.9, 3.6), (3, -0.9, -3.6), (4, 0.9, -3.6)])
+        self.assertEqual([(b["id"], b["a"], b["b"]) for b in d["bonds"]], [(1, 1, 2), (2, 3, 4)])
+        self.assertEqual(([(c["x"], c["y"]) for c in d["captions"]], notes), ([(0, -2.25)], []))
+        # (atoms of two pages are not one, whatever their ids)
+        self.assertEqual([a["map"] for a in d["atoms"]], [1, 1, 2, 2])
+
+    def test_pages_keep_their_left_edge(self):
+        d, _ = self.pages(self.PAIR, self.PAIR.replace('p="0 50"', 'p="40 50"').replace('p="20 50"', 'p="60 50"'))
+        self.assertEqual([a["x"] for a in d["atoms"]], [-2.7, -0.9, 0.9, 2.7])
+
+    def test_what_a_page_names_is_on_it(self):
+        # (the bond's second atom is on the page before)
+        d, notes = self.pages(self.PAIR, '<fragment><n id="7" p="0 0"/><b B="7" E="3"/></fragment>')
+        self.assertEqual((len(d["bonds"]), notes), (1, [{"what": "bond that does not join two atoms of its own", "count": 1, "how": "damaged"}]))
+
+    def test_words_and_circles_with_no_box_of_their_own_keep_the_pages_apart(self):
+        # (three lines of 10 points, 36 high, from 9 above their place; a circle of 30 about its middle)
+        for inside, top, foot in (('<t p="0 9"><s size="10">a\nb\nc</s></t>', 0, 36), ('<graphic GraphicType="Oval" OvalType="Circle" BoundingBox="0 0 30 0"/>', -30, 30)):
+            with self.subTest(inside):
+                d, _ = self.pages(inside, self.PAIR)
+                self.assertAlmostEqual(d["atoms"][0]["y"], -0.09 * (foot + 60 - top) / 2)
+
+    def test_the_scale_and_the_size_of_labels_are_one_for_all_pages(self):
+        long = '<fragment id="1"><n id="2" p="0 0"/><n id="3" p="30 0"/><n id="4" p="60 0"/><b B="2" E="3"/><b B="3" E="4"/></fragment>'
+        self.assertEqual(self.pages(long, long)[0]["bondPt"], 30)
+        d, _ = self.taken(f'{HEAD}<CDXML CaptionSize="12"><page LabelSize="10">{self.WORDS}</page><page LabelSize="12">{self.WORDS}</page></CDXML>')
+        self.assertEqual((d["labelPt"], [c["size"] for c in d["captions"]]), (10, [12, 12]))
+
+    WORDS = '<t id="1" p="0 0" BoundingBox="0 0 9 9"><s>Xx</s></t>'
+
+    def test_a_ground_is_said_for_each_page_that_has_one_and_once_for_the_file(self):
+        table = '<colortable><color r="1" g="1" b="1"/><color r="0" g="0" b="0"/><color r="0" g="0" b="1"/></colortable>'
+        for document, page, count in (('bgcolor="4"', "", 1), ("", 'bgcolor="4"', 2)):
+            _, notes = self.taken(f"{HEAD}<CDXML {document}>{table}<page {page}>{self.WORDS}</page><page {page}>{self.WORDS}</page></CDXML>")
+            self.assertEqual([n["count"] for n in notes], [count])
+
+
 class LeftOut(Reading):
     WORDS = '<t id="1" p="0 0" BoundingBox="0 0 9 9"><s>Xx</s></t>'
 
@@ -902,10 +950,6 @@ class LeftOut(Reading):
             if row.said and name not in ("arrow", "curve"):
                 with self.subTest(name):
                     self.assertEqual(self.read(f"{self.WORDS}<{name}/>")[1], [{"what": tables.ONE[row.said], "count": 1, "how": "left-out"}])
-
-    def test_further_pages_are_counted(self):
-        d, notes = self.taken(paper(self.WORDS).replace("</page>", "</page><page/><page/>"))
-        self.assertEqual((len(d["captions"]), notes), (1, [{"what": "further pages", "count": 2, "how": "left-out"}]))
 
     def test_no_more_kinds_are_said_than_meno_reads(self):
         _, notes = self.read(self.WORDS + "".join(f"<made{i}/>" for i in range(300)))

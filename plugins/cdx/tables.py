@@ -560,7 +560,6 @@ ONE = {
     # the whole file
     "background colours": "background colour",
     "colours the file does not list": "colour the file does not list",
-    "further pages": "further page",
     "properties": "property",
     "things": "thing",
     "values that do not read": "value that does not read",
