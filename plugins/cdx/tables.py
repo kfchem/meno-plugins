@@ -467,7 +467,7 @@ ONE = {
     "structures behind abbreviations": "structure behind an abbreviation",
     "structures with atoms that have no place": "structure with an atom that has no place",
     # bonds
-    "aromatic bonds": "aromatic bond",
+    "aromatic bonds drawn as wedges or wavy bonds": "aromatic bond drawn as a wedge or wavy bond",
     "bonds of several orders": "bond of several orders",
     **{f"bonds of order {n}": f"bond of order {n}" for n in ("0.5", "2.5", "3.5", "4.5", "5", "5.5", "6")},
     "bonds that do not join two atoms of their own": "bond that does not join two atoms of its own",

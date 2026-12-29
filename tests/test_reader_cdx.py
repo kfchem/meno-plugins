@@ -184,13 +184,13 @@ class Counts(Reading):
 
     def test_one_and_two(self):
         oval = '<graphic id="{}" GraphicType="Oval" BoundingBox="0 0 20 0"/>'
-        atom = '<fragment><n p="{} 0" NumHydrogens="2"/></fragment>'
-        bond = '<fragment><n id="{0}1" p="{0}0 0"/><n id="{0}2" p="{0}0 20"/><b B="{0}1" E="{0}2" Order="1.5"/></fragment>'
+        atom = '<fragment><n p="{} 0" NumHydrogens="21"/></fragment>'
+        bond = '<fragment><n id="{0}1" p="{0}0 0"/><n id="{0}2" p="{0}0 20"/><b B="{0}1" E="{0}2" Order="ionic"/></fragment>'
         words = '<t id="{}" p="10 10"><s>Xx</s></t>'
         for inside, many, single in (
             (oval, ("ovals whose shorter axis the file does not give", None), ("oval whose shorter axis the file does not give", None)),
             (atom, ("hydrogen counts set on atoms", None), ("hydrogen count set on an atom", None)),
-            (bond, ("aromatic bonds", "single bonds"), ("aromatic bond", "a single bond")),
+            (bond, ("ionic bonds", "single bonds"), ("ionic bond", "a single bond")),
             (words, ("words whose box the file does not give", "words at about their place"), ("piece of text whose box the file does not give", "words at about their place")),
             ('<spectrum id="{}"/>', ("spectra", None), ("spectrum", None)),
             ('<fragment><n p="{} 0" AtomNumber="1"/></fragment>', ("atom numbers", None), ("atom number", None)),
@@ -224,8 +224,7 @@ class Structures(Reading):
         self.assertEqual((b["el"], b["radical"]), ("O", "doublet"))
         self.assertEqual(notes, [])
         d, notes = self.pair(first='Element="8.0" NumHydrogens="0"')
-        self.assertEqual(d["atoms"][0]["el"], "O")
-        self.assertEqual(self.said(notes, "hydrogen count set on an atom")["on"], {"atoms": [1]})
+        self.assertEqual((d["atoms"][0]["el"], d["atoms"][0]["hydrogens"], notes), ("O", 0, []))
 
     def test_a_list_of_elements(self):
         d, _ = self.pair(first='NodeType="ElementList" ElementList="NOT 9 17"')
@@ -266,16 +265,64 @@ class Structures(Reading):
             "1": {"order": 1}, "2": {"order": 2}, "3": {"order": 3}, "4": {"order": 3, "quadruple": True},
             "dative": {"order": 1, "dative": True}, "hydrogen": {"order": 1, "hydrogen": True},
             "1 2": {"order": 1, "query": "single-or-double"}, "2 1.5": {"order": 2, "query": "double-or-aromatic"},
+            "1.5": {"order": 4},
         }.items():
             with self.subTest(order):
                 d, notes = self.pair(f'Order="{order}"')
                 self.assertEqual(d["bonds"], [{"id": 1, "a": 1, "b": 2, **looks}])
                 self.assertEqual(notes, [])
-        for order, what in {"1.5": "aromatic bond", "0.5": "bond of order 0.5", "ionic": "ionic bond", "threecenter": "three-centre bond", "2 3": "bond of several orders"}.items():
+        for order, what in {"0.5": "bond of order 0.5", "ionic": "ionic bond", "threecenter": "three-centre bond", "2 3": "bond of several orders"}.items():
             with self.subTest(order):
                 d, notes = self.pair(f'Order="{order}"')
                 self.assertEqual(d["bonds"][0]["order"], 1)
                 self.assertEqual(notes, [{"what": what, "count": 1, "how": "nearly", "as": "a single bond", "on": {"bonds": [1]}}])
+
+    def test_a_ring_of_six_aromatic_bonds_is_passed_on_as_such(self):
+        points = [(0, 10), (17, 0), (34, 10), (34, 30), (17, 40), (0, 30)]
+        nodes = "".join(f'<n id="{i + 1}" p="{x} {y}"/>' for i, (x, y) in enumerate(points))
+        bonds = "".join(f'<b id="{i + 11}" B="{i + 1}" E="{(i + 1) % 6 + 1}" Order="1.5" Display2="Dash"/>' for i in range(6))
+        d, notes = self.read(f'<fragment id="50">{nodes}{bonds}</fragment>')
+        self.assertEqual(([b["order"] for b in d["bonds"]], notes), ([4] * 6, []))
+
+    def test_an_aromatic_bond_takes_no_wedge(self):
+        for display in ("WedgeBegin", "WedgedHashEnd", "Wavy"):
+            with self.subTest(display):
+                d, notes = self.pair(f'Order="1.5" Display="{display}"')
+                self.assertEqual(d["bonds"][0], {"id": 1, "a": 1, "b": 2, "order": 4})
+                self.assertEqual(notes, [{"what": "aromatic bond drawn as a wedge or wavy bond", "count": 1, "how": "nearly", "as": "a plain bond", "on": {"bonds": [1]}}])
+        d, notes = self.pair('Order="1.5" Display="Bold"')
+        self.assertEqual((d["bonds"][0]["display"], notes), ("bold", []))
+
+    def test_a_stated_count_of_hydrogens_is_passed_on_with_an_element(self):
+        for first, atom in (
+            ('Element="8" NumHydrogens="1"', {"el": "O", "hydrogens": 1}),
+            ('NumHydrogens="1"', {"el": "C", "hydrogens": 1}),
+            ('Element="7" NumHydrogens="4" Charge="1"', {"el": "N", "hydrogens": 4, "charge": 1}),
+            ('NumHydrogens="20"', {"el": "C", "hydrogens": 20}),
+        ):
+            with self.subTest(first):
+                d, notes = self.pair(first=first)
+                made = d["atoms"][0]
+                self.assertEqual(({k: made[k] for k in made if k not in ("id", "x", "y")}, notes), (atom, []))
+        # (a label that is an element's symbol and nothing more is that element)
+        d, notes = self.labelled('Element="7" NumHydrogens="1"', "<s>N</s>")
+        self.assertEqual((d["atoms"][0]["el"], d["atoms"][0]["hydrogens"], notes), ("N", 1, []))
+
+    def test_a_stated_count_that_cannot_be_passed_on_is_said(self):
+        said = [{"what": "hydrogen count set on an atom", "count": 1, "how": "left-out", "on": {"atoms": [1]}}]
+        for node, words in (("", "XxYy"), ('Element="8"', "OH"), ('NodeType="Nickname"', "Ac")):
+            with self.subTest(words):
+                d, notes = self.labelled(f'{node} NumHydrogens="1"', f"<s>{words}</s>")
+                self.assertEqual((d["atoms"][0]["el"], "hydrogens" in d["atoms"][0], notes), (words, False, said))
+        for first in ('NumHydrogens="21"', 'NumHydrogens="-1"', 'NodeType="ElementList" ElementList="9 17" NumHydrogens="1"'):
+            with self.subTest(first):
+                d, notes = self.pair(first=first)
+                self.assertEqual(("hydrogens" in d["atoms"][0], notes), (False, said))
+        for first in ('NodeType="Unspecified"', 'Element="200"'):
+            with self.subTest(first):
+                d, notes = self.pair(first=f'{first} NumHydrogens="1"')
+                self.assertNotIn("hydrogens", d["atoms"][0])
+                self.assertEqual(self.said(notes, "hydrogen count set on an atom"), said[0])
 
     def test_each_way_a_single_bond_is_drawn(self):
         up, down = {"stereo": "up"}, {"stereo": "down"}

@@ -305,6 +305,7 @@ class _Walk:
         if node.of("fragment"):
             self.say("structures behind abbreviations", atoms=i)
         if kind == "ElementList" and node.get("ElementList"):
+            self.hydrogens(node, i)
             return {"el": "L", "list": node.get("ElementList"), **self.own_colour(node.get("color"))}
         if kind == "LinkNode":
             self.say("repeat counts of link atoms", atoms=i)
@@ -321,6 +322,7 @@ class _Walk:
                 self.say("isotopes the labels do not show", atoms=i)
             if (kind == "Element" or several) and node.get("Radical", "None") != "None":
                 self.say("radicals the labels do not show", atoms=i)
+            self.hydrogens(node, i, words if kind == "Element" and shown in tables.SYMBOLS else None)
             if "color" not in words:
                 words.update(self.own_colour(node.get("color")))
             return words
@@ -331,17 +333,19 @@ class _Walk:
                 self.say("charges spread over several atoms", atoms=i)
             if node.get("Radical", "None") != "None":
                 self.say("radicals spread over several atoms", atoms=i)
+            self.hydrogens(node, i)
             return {"el": "*", **out}
         if kind != "Element" and not (kind == "LinkNode" and node.get("Element")):
             self.say("points with no label", how="nearly", as_="question marks", atoms=i)
+            self.hydrogens(node, i)
             return {"el": "?", **out}
         try:
             out["el"] = tables.symbol(node.get("Element", 6))
         except ValueError:
             self.say("atoms of no element", how="nearly", as_="question marks", atoms=i)
+            self.hydrogens(node, i)
             return {**out, "el": "?"}
-        if node.get("NumHydrogens") is not None:
-            self.say("hydrogen counts set on atoms", atoms=i)
+        self.hydrogens(node, i, out)
         for name, key, least, most in (("Charge", "charge", -15, 15), ("Isotope", "isotope", 1, 400)):
             value = node.get(name)
             if value and least <= value <= most:
@@ -351,6 +355,18 @@ class _Walk:
         if node.get("Radical", "None") != "None":
             out["radical"] = node.get("Radical").lower()
         return out
+
+    def hydrogens(self, node, i, element=None):
+        """A stated count of hydrogens is passed on to `element`, an atom given by an element's symbol alone. There is
+        none such where the atom is a group's label, which writes its own, or a query atom: the count is said then, as
+        is one the drawing cannot hold."""
+        count = node.get("NumHydrogens")
+        if count is None:
+            return
+        if element is not None and 0 <= count <= 20:
+            element["hydrogens"] = count
+        else:
+            self.say("hydrogen counts set on atoms", atoms=i)
 
     def face(self, run, setting, holders):
         """How a run's letters are drawn. One that says anything of its look and not this is plain; one that says
@@ -398,8 +414,11 @@ class _Walk:
                 out = {"order": 3, "quadruple": True}
             elif order in ("dative", "hydrogen"):
                 out = {"order": 1, order: True}
+            elif order == "1.5":
+                # (aromatic: which of its ring's bonds are double is Meno's to settle)
+                out = {"order": 4}
             else:
-                near = ({"1.5": "aromatic bonds", "ionic": "ionic bonds", "threecenter": "three-centre bonds"}.get(order, f"bonds of order {order}"), "single bonds")
+                near = ({"ionic": "ionic bonds", "threecenter": "three-centre bonds"}.get(order, f"bonds of order {order}"), "single bonds")
                 out = {"order": 1}
         if near:
             self.say(near[0], how="nearly", as_=near[1], bonds=i)
@@ -421,6 +440,9 @@ class _Walk:
             out["stereo"] = "either"
         elif out["order"] == 3 or out["order"] == 2 and display != "Bold":
             self.say("double or triple bonds drawn with wedges or broken lines", how="nearly", as_="plain bonds", bonds=i)
+        elif out["order"] == 4 and "stereo" in looks:
+            # (a wedge or a wavy line is a single bond's alone)
+            self.say("aromatic bonds drawn as wedges or wavy bonds", how="nearly", as_="plain bonds", bonds=i)
         else:
             out.update(looks)
             if out.get("stereo") in ("up", "down"):

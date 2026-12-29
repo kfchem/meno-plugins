@@ -21,25 +21,26 @@ anything. A label is given as its words, for Meno to read as a typed one.
 | In the file | In Meno |
 | --- | --- |
 | The scale | one for the whole file: the median length of the bonds between unlabelled atoms, three of them at least; else the file's own bond length; else 14.4 points |
-| An atom | its element, charge, isotope and radical; a list of elements as a list |
+| An atom | its element, charge, isotope, radical and the number of hydrogens the file states for it; a list of elements as a list |
 | An atom with a label | the label's words, which win over the atom's properties. A charge, isotope or radical that the words do not show is said |
-| A bond | orders 1 to 4, dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
+| A bond | orders 1 to 4, aromatic (Meno gives the ring its single and double bonds, and says so where it cannot), dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
 | A bond to several atoms | a bond to all of them, or to any one of them |
 | Words | at the middle of their box, with bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
 | A line; a line with a head | a line; an arrow of its kind, from the line's start to its end, or as the head and tail say that the file gives besides |
 | Rectangles, circles, pairs of brackets | the same shapes |
 | "+" that a reaction step names | a plus sign |
 
-**Said as read nearly:** aromatic, ionic and three-centre bonds and orders Meno
-does not have (single bonds), hollow and wavy wedges, dotted lines, half and
-hollow arrow heads, curly brackets, turned, underlined and outlined words,
-words of several sizes. A bond of order 1.5 alone, an aromatic one, is drawn as a
-single bond: the double bonds of such a ring are not worked out.
+**Said as read nearly:** ionic and three-centre bonds and orders Meno does not
+have (single bonds), wedges and wavy lines on aromatic bonds (plain bonds),
+hollow and wavy wedges, dotted lines, half and hollow arrow heads, curly
+brackets, turned, underlined and outlined words, words of several sizes.
 
 **Said as left out:** curves, arcs, orbitals, ovals that are no circles, symbols,
 single brackets, arrows of the newer kind, pictures, spectra, tables, TLC plates,
 groups in brackets, the structures behind abbreviations, alternative groups,
-enhanced stereo groups, hydrogens shown as a dot or a dash, atom maps, atom
+enhanced stereo groups, hydrogens shown as a dot or a dash, a stated number of
+hydrogens on an atom whose label is more than an element's symbol (the label
+writes its own), on a query atom, or over 20, atom maps, atom
 numbers, query limits, and every page after the first. Things and properties the
 specification does not list are passed over and named.
 
