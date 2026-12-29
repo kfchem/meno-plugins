@@ -57,7 +57,8 @@ Of a CDX file:
 | The scale | one for the whole file: the median length of the bonds between unlabelled atoms, three of them at least; else the file's own bond length; else 14.4 points |
 | An atom | its element, charge, isotope, radical and the number of hydrogens the file states for it; a list of elements as a list |
 | An atom's group of enhanced stereo | the same group: absolute, or one of the numbered *or* and *and* groups (none given is the first). A letter for the configuration is neither read nor shown |
-| An atom with a label | the label's words, which win over the atom's properties. A charge, isotope or radical that the words do not show is said |
+| An atom with a label | the label's words, which win over the atom's properties. A charge, isotope or radical that the words do not show is said; not a charge that the atoms of the structure behind the label have between them |
+| A label that holds R and a number beside other letters | the label, with `^` before the number where the file raises it straight after the R: `R^2N`, as Meno writes the number of an R atom there, and draws it raised (Meno's docs/PLUGINS.md, *An R atom's number in a label*). A figure that is not raised is a count, and stays as it is; one raised with a sign after it is a charge. Raised figures with lowered ones straight behind them stay as they are too, and that is said |
 | A point with no label that is no atom of an element | a question mark, or `*` where it stands for several atoms or is where an alternative is joined to the rest. A charge, isotope or radical the file gives it is said |
 | The structure behind a label (*Labels that stand for a structure*, below) | the label, with that structure behind it |
 | An atom that stands for a named group of alternatives (*Groups of alternatives*, below) | Meno's R atom where the name is the letter R and a number from 1 to 999; else its label |
@@ -65,7 +66,7 @@ Of a CDX file:
 | A bond | orders 1 to 4, aromatic (Meno gives the ring its single and double bonds, and says so where it cannot), dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line where it was put there by hand; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
 | A bond to several atoms | a bond to all of them, or to any one of them |
 | The side a label runs to, where the file gives it | the label's side: one aligned at its left end runs to the right, one aligned at its right end to the left; above and below as they are. One aligned automatically, in the middle or as is best gives none. Meno draws a side only where it can (Meno's docs/EDITOR-2D.md, *A label's side, set by hand*) |
-| Words | set to the left: beginning where the file begins them, at the left end of their first line's baseline. Set another way, or turned: at the middle of their box. With bold, italic, raised and lowered letters (in letters the file says are a formula, the digits after a letter or a closing bracket), colours, typefaces, size and alignment |
+| Words | set to the left, or automatically: beginning where the file begins them, at the left end of their first line's baseline. Set another way, or turned: at the middle of their box. With bold, italic, raised and lowered letters (in letters the file says are a formula, the digits after a letter or a closing bracket), colours, typefaces, size and alignment |
 | A line; a line with a head | a line; an arrow of its kind, with its head at the first of the line's two points, or as the head and tail say that the file gives besides |
 | An arrow of the newer kind, an object of its own | by the heads it is given: an arrow from its tail to its head, one the other way where the head is at its tail alone, one with two heads, or a line where it has none; dashed or heavy as its line is, or a dipole's. Half a head is a whole one, and said. What else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells; where the line tells no head, with the heads of the newer form. The two are one where the line names the arrow as its newer form, or where they have the same two ends, either way round and each within a hundredth of a point: one line is then one arrow's, and where that line tells no head it stays a line, unless the arrow tells one, or is a dipole's, or may have a cross or a shaft of two lines. Lines with the same ends and no arrow there stay as many as they are |
 | A curve with no head (*Curves*, below) | a stroke of a pen, Meno's handwriting, along it |
@@ -84,9 +85,10 @@ newer kind (plain arrows), curves with no head (handwriting), bold curved arrows
 coloured brackets of a group (of the usual colour), its hidden brackets (seen), groups whose count
 the file does not give (with no count), groups in brackets that cannot be handed over (plain
 brackets: the count, the label and the use are not kept),
-turned, underlined and outlined words, words of several sizes, words set above,
-below, automatically or as is best (set to the left), words and plus signs whose
-place is estimated for want of a box, symbols that are a letter, groups of
+turned, underlined and outlined words, words of several sizes, words of several
+lines, or wrapped to a width, that are set above, below or as is best (set to the
+left), words and plus signs whose place is estimated for want of a box, a number
+raised behind an R with lowered figures behind it (lowered), symbols that are a letter, groups of
 alternatives (separate structures), and in a CDX file
 words that hold a letter beyond the basic Latin ones in a character set the
 specification gives no number for.
@@ -129,7 +131,9 @@ it would be another compound.
 
 A drawing in Meno goes 5000 units from its middle and no further, some 2800 usual
 bonds. Where a page is larger, what is too far from the thing in the midst of the
-others is left out, a structure whole, and said; the rest is kept. A page that
+others is left out, a structure whole, and said; the rest is kept. A structure with
+one atom that far from its others is left out so too, for without that atom it would
+be another compound, and is said as one with atoms too far apart. A page that
 would end lower than a drawing goes is left out and said too. Where nothing is
 left, the file is refused in words.
 
@@ -323,6 +327,8 @@ and a unit there "n" times has none.
 | How wide an oval is: its two points are its middle and the end of its longer axis | draws a circle, which needs no more, and leaves out any other oval, and says so |
 | What a pair of brackets' two points are: they are called the two ends of the bracket | takes them as opposite corners of the box the pair stands around |
 | Whether two single brackets of one group are a pair: each is given by its two ends, and nothing says which way it faces | takes two of one kind that stand upright side by side, about as high as each other, as a pair |
+| How the lines of words are aligned that are set above, below or as is best: the first two are said to be stacked, and the last to be set, when it is made, whichever way suits | sets them to the left, and says so where there are several lines or a width they are wrapped to; one line looks the same whichever way it is set |
+| How words are set that are said to be set automatically: that is said to be for the labels of atoms alone | sets them as words that say nothing are set, to the left, from their place |
 | In which measure the angle of turned words is | keeps such words upright, and says so |
 | Which way a turned picture is turned | keeps it upright, and says so |
 | How a picture's hexadecimal digits are set out in a CDXML file: that bytes are written so is all that is told | takes letters of either case, and passes over spaces and line ends between bytes |

@@ -264,7 +264,8 @@ A_FRAGMENT, A_NICKNAME, A_WAY_OUT = ((0x0400, i16(n), "NodeType", name) for n, n
 
 def behind():
     """A label between two atoms, and behind it a chain whose ways out are named from the right to the left, with a label
-    of its own that stands for two atoms and a wedge; and a label whose structure tells no way out."""
+    of its own that stands for two atoms and a wedge; and a label whose structure tells no way out. In a structure of its own
+    a label with a charge that the atom behind it has, and one of an R with a raised number beside another letter."""
     deeper = thing(
         FRAGMENT, "fragment", 60, [], atom(61, 120, 80, (0x0402, i16(16), "Element", 16)), atom(62, 120, 60, (0x0402, i16(9), "Element", 9)),
         atom(63, 120, 100, A_WAY_OUT), link(64, 61, 63), link(65, 61, 62, (0x0601, i16(6), "Display", "WedgeBegin")),
@@ -275,10 +276,17 @@ def behind():
         atom(44, 90, 100, A_WAY_OUT), atom(45, 150, 100, A_WAY_OUT), link(51, 44, 41), link(52, 41, 42), link(53, 42, 45), link(54, 41, 43),
     )
     lost = thing(FRAGMENT, "fragment", 70, [], atom(71, 0, 0))
-    return thing(
+    charge = 0x0421, i8(-1), "Charge", -1
+    ion = thing(FRAGMENT, "fragment", 84, [], atom(85, 110, 140, (0x0402, i16(8), "Element", 8), charge), atom(86, 90, 140, A_WAY_OUT), link(87, 85, 86))
+    raised = obj(TEXT, 89, words(*((letters, 3, face, 10, 3) for letters, face in ((b"R", 0), (b"2", 64), (b"N", 0))))), '<t id="89"><s face="0">R</s><s face="64">2</s><s face="0">N</s></t>'
+    other = thing(
+        FRAGMENT, "fragment", 80, [], atom(81, 90, 140), atom(82, 110, 140, A_FRAGMENT, charge, inside=(shown(83, "Yy"), ion)), atom(88, 90, 160, A_NICKNAME, inside=(raised,)),
+        link(90, 81, 82), link(91, 81, 88),
+    )
+    return together(thing(
         FRAGMENT, "fragment", 1, [], atom(2, 90, 100), atom(3, 120, 100, A_FRAGMENT, id_list(0x0431, "BondOrdering", 6, 5), inside=(shown(7, "Xy"), chain)), atom(4, 150, 100),
         link(5, 2, 3), link(6, 3, 4), atom(8, 150, 80, A_FRAGMENT, inside=(shown(9, "Qq"), lost)), link(10, 4, 8),
-    )
+    ), other)
 
 
 def bracket(i, sort, name, left, top, right, bottom, *given, inside=()):
@@ -433,11 +441,13 @@ def curves():
 
 
 def far_out():
-    """A chain of bonds 2 points long, and a structure, a line and words 30000 points from it, one way or another."""
+    """A chain of bonds 2 points long, and a structure, a line and words 30000 points from it, one way or another; and a
+    structure beside the chain with one atom as far away."""
     chain = thing(FRAGMENT, "fragment", 1, [], *(atom(n, 2 * n, 0) for n in (2, 3, 4, 5)), *(link(n + 10, n, n + 1) for n in (2, 3, 4)))
     line = (0x0204, coord(0, 0, -30000, 0), "BoundingBox", "0 0 0 -30000"), (0x0A00, i16(1), "GraphicType", "Line")
     words = obj(TEXT, 40, box(0, 30000, 9, 30009), plain(b"Xx")), '<t id="40" BoundingBox="0 30000 9 30009"><s>Xx</s></t>'
-    return together(chain, thing(FRAGMENT, "fragment", 20, [], atom(21, 30000, 0)), thing(GRAPHIC, "graphic", 30, line), words)
+    stretched = thing(FRAGMENT, "fragment", 50, [], atom(51, 4, 4), atom(52, 6, 4), atom(53, 30000, 4), link(54, 51, 52), link(55, 52, 53))
+    return together(chain, thing(FRAGMENT, "fragment", 20, [], atom(21, 30000, 0)), stretched, thing(GRAPHIC, "graphic", 30, line), words)
 
 
 def ordinary():
@@ -469,8 +479,11 @@ def ordinary():
 
 
 def sides():
-    """Words set to each side, of one line and of two, with a box and without, and turned ones; 100 points by 100."""
-    left, right, centre, full = ([(0x080C, i8(n), "CaptionJustification", name)] for n, name in ((0, "Left"), (-1, "Right"), (1, "Center"), (2, "Full")))
+    """Words set to each side, of one line and of two, with a box and without, turned ones, and some set as is best or
+    automatically; 100 points by 100."""
+    left, right, centre, full, best, auto = (
+        [(0x080C, i8(n), "CaptionJustification", name)] for n, name in ((0, "Left"), (-1, "Right"), (1, "Center"), (2, "Full"), (6, "Best"), (5, "Auto"))
+    )
     turned = [*left, (0x0205, coord(90), "RotationAngle", 90 * 65536)]
 
     def piece(i, x, y, letters, side, *box):
@@ -481,6 +494,7 @@ def sides():
         piece(1, 0, 10, "ab", left, 0, 0, 40, 12), piece(2, 0, 30, "ab\ncdef", left, 0, 20, 40, 44), piece(3, 20, 60, "ab\ncdef", centre, 0, 50, 40, 74),
         piece(4, 100, 10, "ab\ncdef", right, 60, 0, 100, 24), piece(5, 60, 40, "abcd", left), piece(6, 80, 60, "abcd", centre),
         piece(7, 60, 64, "ab", turned, 60, 64, 100, 100), piece(8, 0, 90, "ab\ncdef", full, 0, 84, 40, 100), piece(9, 100, 60, "ab\ncd", right),
+        piece(10, 45, 90, "ab\ncd", best, 44, 80, 58, 100), piece(11, 60, 80, "ab\ncd", auto), piece(12, 80, 95, "ab", best, 80, 84, 94, 98),
     )
 
 
@@ -623,16 +637,17 @@ class BothForms(Bytes):
     def test_the_words_to_each_side_as_worked_out_by_hand(self):
         d, notes = self.taken(file(sides()[0], document=TABLES))
         # (a point is 0.09, and the drawing's middle 50 along and 50 down)
-        self.assertEqual([(c["start"]["x"], c["start"]["y"]) if "start" in c else None for c in d["captions"]], [(-4.5, 3.6), (-4.5, 1.8), None, None, (0.9, 0.9), None, None, None, None])
+        self.assertEqual([(c["start"]["x"], c["start"]["y"]) if "start" in c else None for c in d["captions"]], [(-4.5, 3.6), (-4.5, 1.8), None, None, (0.9, 0.9), None, None, None, None, None, (0.9, -2.7), None])
         # (without a box: letters of 12 points taken as 6 wide, a line's middle 3.6 above its foot, two lines' 3.6 below the first's)
-        self.assertEqual([(c["x"], c["y"]) for c in d["captions"] if "x" in c], [(-2.7, -1.08), (2.7, 3.42), (2.7, -0.576), (2.7, -2.88), (-2.7, -3.78), (3.96, -1.224)])
-        self.assertEqual([c.get("align") for c in d["captions"]], ["left", "left", None, "right", "left", None, "left", "justify", "right"])
-        self.assertEqual([(n["what"], n["count"], n["on"]) for n in notes], [("words whose box the file does not give", 2, {"captions": [6, 9]}), ("turned piece of text", 1, {"captions": [7]})])
+        self.assertEqual([(c["x"], c["y"]) for c in d["captions"] if "x" in c], [(-2.7, -1.08), (2.7, 3.42), (2.7, -0.576), (2.7, -2.88), (-2.7, -3.78), (3.96, -1.224), (0.09, -3.6), (3.33, -3.69)])
+        self.assertEqual([c.get("align") for c in d["captions"]], ["left", "left", None, "right", "left", None, "left", "justify", "right", "left", "left", "left"])
+        # (of words set as is best their two lines may have been set another way; one line looks the same)
+        self.assertEqual([(n["what"], n["count"], n["on"]) for n in notes], [("words whose exact place the file does not give", 2, {"captions": [6, 9]}), ("turned piece of text", 1, {"captions": [7]}), ("piece of text in lines whose alignment is not told", 1, {"captions": [10]})])
 
     def test_what_is_far_out_as_worked_out_by_hand(self):
         d, notes = self.taken(file(far_out()[0], document=TABLES))
         self.assertEqual(([a["x"] for a in d["atoms"]], "shapes" in d, "captions" in d), ([-2.7, -0.9, 0.9, 2.7], False, False))
-        self.assertEqual([(n["what"], n["count"], n["how"]) for n in notes], [("structure placed too far out for a drawing", 1, "left-out"), ("words, lines and shapes placed too far out for a drawing", 2, "left-out")])
+        self.assertEqual([(n["what"], n["count"], n["how"]) for n in notes], [("structure placed too far out for a drawing", 1, "left-out"), ("structure with atoms too far apart for a drawing", 1, "left-out"), ("words, lines and shapes placed too far out for a drawing", 2, "left-out")])
 
     def test_the_newer_arrows_as_worked_out_by_hand(self):
         d, notes = self.taken(file(newer()[0], document=TABLES))
@@ -687,13 +702,15 @@ class BothForms(Bytes):
         self.assertEqual([(c["text"], c["x"], c["y"]) for c in d["captions"]], [("R1", -2.25, 0.45), ("G", 3.6, -1.152)])
         self.assertEqual(notes, [
             {"what": "alternatives behind labels", "count": 2, "how": "left-out", "on": {"atoms": [4]}},
-            {"what": "piece of text whose box the file does not give", "count": 1, "how": "nearly", "as": "words at about their place", "on": {"captions": [2]}},
+            {"what": "piece of text whose exact place the file does not give", "count": 1, "how": "nearly", "as": "words at about their place", "on": {"captions": [2]}},
             {"what": "alternative groups", "count": 2, "how": "nearly", "as": "separate structures", "on": {"captions": [1, 2]}},
         ])
 
     def test_what_stands_behind_the_labels_as_worked_out_by_hand(self):
         d, notes = self.taken(file(behind()[0], document=TABLES))
-        self.assertEqual([a["el"] for a in d["atoms"]], ["C", "Xy", "C", "Qq"])
+        self.assertEqual([a["el"] for a in d["atoms"]], ["C", "Xy", "C", "Qq", "C", "Yy", "R^2N"])
+        # (the charge is the oxygen's, and nothing is said of it on the label)
+        self.assertEqual(d["atoms"][5]["abbrev"]["atoms"], [{"el": "O", "charge": -1, "x": 0, "y": 0}])
         held = d["atoms"][1]["abbrev"]
         self.assertEqual([(a["el"], a["x"], a["y"]) for a in held["atoms"]], [("C", -0.9, 0), ("O", 0.9, 0), ("S", 0, 1.8), ("F", 0, 3.6)])
         # (the label's bonds are named the right one first, and so are the ways out: the left bond goes to the carbon)
@@ -977,15 +994,15 @@ class Symbols(Bytes):
     def test_what_was_not_said_is_said_alike_in_both_forms(self):
         plus = thing(TEXT, "t", 3, [(0x0200, coord(50, 20), "p", "20 50")], (plain(b"+"), "<s>+</s>"))
         step = thing(STEP, "step", 4, [id_list(0x0C03, "ReactionStepPlusses", 3)])
-        for value, name in ((3, "Above"), (4, "Below"), (5, "Auto"), (6, "Best")):
-            words = thing(TEXT, "t", 5, [(0x0204, coord(20, 20, 40, 60), "BoundingBox", "20 20 60 40"), (0x080C, i8(value), "CaptionJustification", name)], (plain(b"Xx"), "<s>Xx</s>"))
+        for value, name in ((3, "Above"), (4, "Below"), (6, "Best")):
+            words = thing(TEXT, "t", 5, [(0x0204, coord(20, 20, 40, 60), "BoundingBox", "20 20 60 40"), (0x080C, i8(value), "CaptionJustification", name)], (plain(b"Xx\rX"), "<s>Xx\nX</s>"))
             made, notes = self.both((0x0A07, i16(9), "SymbolType", "Minus"), beside=together(plus, step, words))
             # (the box's middle is 10 points left of the drawing's and 20 above it)
-            self.assertEqual(made, [{"id": 1, "x": 1.8, "y": 0, "text": "\u2212"}, {"id": 2, "x": -0.9, "y": 1.8, "text": "Xx", "align": "left", "size": 12}])
+            self.assertEqual(made, [{"id": 1, "x": 1.8, "y": 0, "text": "\u2212"}, {"id": 2, "x": -0.9, "y": 1.8, "text": "Xx\nX", "align": "left", "size": 12}])
             self.assertEqual(notes, [
                 self.LETTER,
-                {"what": "plus sign whose box the file does not give", "count": 1, "how": "nearly", "as": "a plus sign at about its place"},
-                {"what": "piece of text set above, below, automatically or as is best", "count": 1, "how": "nearly", "as": "words set to the left", "on": {"captions": [2]}},
+                {"what": "plus sign whose exact place the file does not give", "count": 1, "how": "nearly", "as": "a plus sign at about its place"},
+                {"what": "piece of text in lines whose alignment is not told", "count": 1, "how": "nearly", "as": "words set to the left", "on": {"captions": [2]}},
             ])
 
 

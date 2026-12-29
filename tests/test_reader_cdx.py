@@ -230,7 +230,7 @@ class Counts(Reading):
             (oval, ("ovals whose shorter axis the file does not give", None), ("oval whose shorter axis the file does not give", None)),
             (atom, ("hydrogen counts set on atoms", None), ("hydrogen count set on an atom", None)),
             (bond, ("ionic bonds", "single bonds"), ("ionic bond", "a single bond")),
-            (words, ("words whose box the file does not give", "words at about their place"), ("piece of text whose box the file does not give", "words at about their place")),
+            (words, ("words whose exact place the file does not give", "words at about their place"), ("piece of text whose exact place the file does not give", "words at about their place")),
             ('<spectrum id="{}"/>', ("spectra", None), ("spectrum", None)),
             ('<fragment><n p="{} 0" AtomNumber="1"/></fragment>', ("atom numbers", None), ("atom number", None)),
         ):
@@ -284,6 +284,65 @@ class Structures(Reading):
         d, notes = self.labelled('Element="7" Charge="1" Isotope="15" Radical="Doublet"', "<s>N</s>")
         self.assertNotIn("charge", d["atoms"][0])
         self.assertEqual({n["what"] for n in notes}, {f"{w} the label does not show" for w in ("charge", "isotope", "radical")})
+
+    def test_a_charge_the_label_does_not_show_is_said_where_no_atom_behind_it_has_it(self):
+        """Behind the label an oxygen at its place, and a carbon."""
+        charge = {"what": "charge the label does not show", "count": 1, "how": "left-out", "on": {"atoms": [2]}}
+        for stated, oxygen, carbon, said in (
+            (-1, -1, 0, []), (1, 2, -1, []), (-1, 0, 0, [charge]), (1, -1, 0, [charge]), (-1, -1, -1, [charge]), (0, -1, 0, []),
+        ):
+            with self.subTest(stated=stated, oxygen=oxygen, carbon=carbon):
+                inner = self.INNER.replace('Element="8"', f'Element="8" Charge="{oxygen}"').replace('p="140 100"', f'p="140 100" Charge="{carbon}"')
+                d, notes = self.behind(inner, node=f'NodeType="Fragment" Charge="{stated}"')
+                self.assertEqual([a.get("charge", 0) for a in d["atoms"][1]["abbrev"]["atoms"]], [oxygen, carbon])
+                self.assertEqual(notes, said)
+        # (a sign in the label says it; and one with a structure that is left out, or with none, has it nowhere)
+        self.assertEqual(self.behind(node='NodeType="Fragment" Charge="-1"', label="<t><s>Xy-</s></t>")[1], [])
+        lost = self.INNER.replace('NodeType="ExternalConnectionPoint"', "").replace('Element="8"', 'Element="8" Charge="-1"')
+        self.assertEqual([n["what"] for n in self.behind(lost, node='NodeType="Fragment" Charge="-1"')[1]], ["structure behind an abbreviation", "charge the label does not show"])
+        self.assertEqual([n["what"] for n in self.labelled('NodeType="Nickname" Charge="-1"', "<s>Xy</s>")[1]], ["charge the label does not show"])
+
+    def test_a_charge_of_a_label_behind_a_label(self):
+        # (the inner label is not drawn, but its atoms are: a charge they have is there for both labels, one they lack for neither)
+        way = 'NodeType="ExternalConnectionPoint"'
+        deeper = f'<fragment id="20"><n id="21" p="120 100" Element="7" {{}}/><n id="22" p="100 100" {way}/><b id="23" B="22" E="21"/></fragment>'
+        inner = f'<n id="11" p="120 100" NodeType="Fragment" Charge="1"><t><s>Zz</s></t>{deeper}</n><n id="13" p="100 100" {way}/><b id="14" B="13" E="11"/>'
+        for given, said in (('Charge="1"', []), ("", [("charges the labels do not show", 2)])):
+            _, notes = self.behind(inner.format(given), node='NodeType="Fragment" Charge="1"')
+            self.assertEqual([(n["what"], n["count"]) for n in notes], said)
+
+    def test_a_number_raised_straight_after_an_r_beside_other_letters_is_an_r_atom_s(self):
+        """Runs of a label, each its words and its face: 64 raised, 32 lowered, 96 a formula, whose counts are lowered."""
+        for runs, el in (
+            ([("R", 0), ("2", 64), ("N", 0)], "R^2N"), ([("(R", 0), ("1", 64), ("O)", 0), ("2", 32), ("CH", 0)], "(R^1O)2CH"), ([("CR", 0), ("1", 64), ("R", 0), ("2", 64), ("R", 0), ("13", 64)], "CR^1R^2R^13"),
+            ([("NR", 0), ("1", 64), (",", 64), ("2", 64)], "NR^1,2"), ([("NR", 0), ("1", 64), (",", 0), ("R", 0), ("2", 64)], "NR^1,R^2"), ([("N\nR", 0), ("2", 64)], "NR^2"), ([("OR", 0), ("1'", 64)], "OR^1'"),
+            # (a figure that is not raised is a count, and stays as it is)
+            ([("R", 0), ("2", 32), ("N", 0)], "R2N"), ([("R2N", 0)], "R2N"), ([("R2N", 96)], "R2N"), ([("R", 0), ("2", 32), ("NR", 0), ("1", 64)], "R2NR^1"),
+            # (a charge, a mass, a number of no R, and an R with its number and no more)
+            ([("NR", 0), ("2+", 64)], "NR2+"), ([("R", 0), ("2", 64), ("-N", 0)], "R^2-N"), ([("13", 64), ("CR", 0)], "13CR"), ([("SO4", 0), ("2-", 64)], "SO42-"), ([("Xx", 0), ("2", 64)], "Xx2"), ([("R", 0), ("2", 64)], "R2"), ([("R", 0), ("1,2", 64)], "R1,2"),
+        ):
+            with self.subTest(el):
+                d, notes = self.labelled('NodeType="Nickname"', "".join(f'<s face="{face}">{words}</s>' for words, face in runs))
+                self.assertEqual((d["atoms"][0]["el"], notes), (el, []))
+        # (the letters' look where a run says nothing of its own is the setting's)
+        self.assertEqual(self.labelled("", '<s face="0">R</s><s>2</s><s face="0">N</s>', 'LabelFace="64"')[0]["atoms"][0]["el"], "R^2N")
+        # (an R's number and a count behind it in one: with ^ before them they would be one number)
+        for behind, el in (('<s face="32">2</s><s>N</s>', "R12N"), ("<s>,2-N</s>", "R1,2-N")):
+            d, notes = self.labelled("", f'<s>R</s><s face="64">1</s>{behind}')
+            self.assertEqual(d["atoms"][0]["el"], el)
+            self.assertEqual(notes, [{"what": "raised number of an R with a lowered figure behind it", "count": 1, "how": "nearly", "as": "lowered figures", "on": {"atoms": [1]}}])
+        # (no longer than a label may be)
+        for more, el in ((196, "R^2N" + "x" * 196), (197, "R2N" + "x" * 197)):
+            d, notes = self.labelled("", f'<s>R</s><s face="64">2</s><s>N{"x" * more}</s>')
+            self.assertEqual((d["atoms"][0]["el"], notes), (el, []))
+
+    def test_an_r_s_number_in_a_label_with_and_without_the_structure_behind_it(self):
+        runs = '<t><s>R</s><s face="64">2</s><s>N</s></t>'
+        d, notes = self.behind(label=runs)
+        self.assertEqual((d["atoms"][1]["el"], len(d["atoms"][1]["abbrev"]["atoms"]), notes), ("R^2N", 2, []))
+        self.assertEqual(self.behind(self.INNER.replace('Element="8"/>', f'NodeType="Nickname">{runs}</n>', 1))[0]["atoms"][1]["abbrev"]["atoms"][0]["el"], "R^2N")
+        # (an atom of the group R2 is that, however its number is written)
+        self.assertEqual(self.labelled('NodeType="NamedAlternativeGroup"', '<s>R</s><s face="64">2</s>')[0]["atoms"][0]["rgroups"], [2])
 
     def test_the_side_a_label_runs_to(self):
         # (one aligned at its left end has that at the atom, and runs to the right)
@@ -788,7 +847,7 @@ class Words(Reading):
                 with self.subTest(side=side, letters=letters):
                     d, notes = self.read(self.ROUND.format(f'p="0 3" Justification="{side}"', letters), 'BondLength="18"')
                     self.assertEqual((d["captions"][0]["x"], d["captions"][0]["y"]), (x, y))
-                    self.assertEqual(notes, [{"what": "piece of text whose box the file does not give", "count": 1, "how": "nearly", "as": "words at about their place", "on": {"captions": [1]}}])
+                    self.assertEqual(notes, [{"what": "piece of text whose exact place the file does not give", "count": 1, "how": "nearly", "as": "words at about their place", "on": {"captions": [1]}}])
 
     def test_turned_words_stand_at_the_middle_of_their_box_and_with_none_begin_at_their_place(self):
         for box, place in (('BoundingBox="0 -6 20 10"', {"x": 1, "y": -0.2}), ("", {"start": {"x": 0, "y": -0.3}})):
@@ -810,18 +869,33 @@ class Words(Reading):
         d, _ = self.read('<t id="1" p="0 0" BoundingBox="0 0 18 9" WordWrapWidth="50"><s>a</s></t>', 'BondLength="18" CaptionJustification="Right"')
         self.assertEqual((d["captions"][0]["align"], d["captions"][0]["width"]), ("right", 1.8))
 
-    def test_words_set_to_a_side_a_drawing_does_not_have_are_set_to_the_left_and_it_is_said(self):
-        many, one = "words set above, below, automatically or as is best", "piece of text set above, below, automatically or as is best"
-        for side in ("Above", "Below", "Auto", "Best", "3", "4", "5", "6"):
-            with self.subTest(side):
-                d, notes = self.read(self.ROUND.format(f'p="0 3" Justification="{side}" BoundingBox="0 -6 20 10"', "Xxxx"), 'BondLength="18"')
-                self.assertEqual((d["captions"][0]["x"], d["captions"][0]["y"], d["captions"][0]["align"]), (1, -0.2, "left"))
-                self.assertEqual(notes, [{"what": one, "count": 1, "how": "nearly", "as": "words set to the left", "on": {"captions": [1]}}])
+    def test_words_whose_lines_may_have_been_set_another_way_are_set_to_the_left_and_it_is_said(self):
+        many, one = "words in lines whose alignment is not told", "piece of text in lines whose alignment is not told"
+        for side in ("Above", "Below", "Best", "3", "4", "6"):
+            for letters, more in (("Xxxx\nx", ""), ("Xxxx", 'WordWrapWidth="50"')):
+                with self.subTest(side, letters=letters):
+                    d, notes = self.read(self.ROUND.format(f'p="0 3" Justification="{side}" BoundingBox="0 -6 20 10" {more}', letters), 'BondLength="18"')
+                    self.assertEqual((d["captions"][0]["x"], d["captions"][0]["y"], d["captions"][0]["align"]), (1, -0.2, "left"))
+                    self.assertEqual(notes, [{"what": one, "count": 1, "how": "nearly", "as": "words set to the left", "on": {"captions": [1]}}])
+            # (one line is at the middle of its box, and looks the same whichever side it was set to)
+            for letters in ("Xxxx", "Xxxx\n"):
+                d, notes = self.read(self.ROUND.format(f'p="0 3" Justification="{side}" BoundingBox="0 -6 20 10"', letters), 'BondLength="18"')
+                self.assertEqual((d["captions"][0]["x"], d["captions"][0]["y"], notes), (1, -0.2, []))
         # (the page's setting, for two; and of one with no box both things are said)
-        words = '<t p="0 0" BoundingBox="0 0 9 9"><s>a</s></t>'
+        words = '<t p="0 0" BoundingBox="0 0 9 9"><s>a\nb</s></t>'
         self.assertEqual(self.read(words + words, 'CaptionJustification="Best"')[1], [{"what": many, "count": 2, "how": "nearly", "as": "words set to the left", "on": {"captions": [1, 2]}}])
-        _, notes = self.read('<t p="0 0" Justification="Auto"><s>a</s></t>')
-        self.assertEqual([n["what"] for n in notes], ["piece of text whose box the file does not give", one])
+        _, notes = self.read('<t p="0 0" Justification="Below"><s>a\nb</s></t>')
+        self.assertEqual([n["what"] for n in notes], ["piece of text whose exact place the file does not give", one])
+
+    def test_words_set_automatically_are_set_as_those_that_say_nothing(self):
+        # (only an atom's label can be set so)
+        for name in ("Justification", "CaptionJustification"):
+            for said in ("Auto", "5"):
+                for letters in ("Xxxx", "Xxxx\nx"):
+                    for box in ("", 'BoundingBox="1 -5 19 5"'):
+                        with self.subTest(name, said=said, letters=letters, box=box):
+                            d, notes = self.read(self.ROUND.format(f'p="0 3" {name}="{said}" {box}', letters), 'BondLength="18"')
+                            self.assertEqual((d["captions"][0]["start"], d["captions"][0]["align"], notes), ({"x": 0, "y": -0.3}, "left", []))
 
     def test_a_box_of_next_to_no_width_is_as_narrow_as_a_drawing_has(self):
         d, _ = self.read('<t WordWrapWidth="9" BoundingBox="0 0 0.001 9"><s>Xx</s></t>')
@@ -1011,7 +1085,7 @@ class Lines(Reading):
         plus = '<t id="3" p="0 3" {}><s size="10">+</s></t><graphic GraphicType="Line" BoundingBox="-20 -20 20 20"/><step ReactionStepPlusses="3"/>'
         d, notes = self.read(plus.format(""), 'BondLength="18"')
         self.assertEqual((d["pluses"], d.get("captions")), ([{"id": 1, "x": 0.25, "y": 0}], None))
-        self.assertEqual(notes, [{"what": "plus sign whose box the file does not give", "count": 1, "how": "nearly", "as": "a plus sign at about its place"}])
+        self.assertEqual(notes, [{"what": "plus sign whose exact place the file does not give", "count": 1, "how": "nearly", "as": "a plus sign at about its place"}])
         # (it is a sign, and has no side)
         d, notes = self.read(plus.format('BoundingBox="0 -5 10 5" Justification="Auto"'), 'BondLength="18"')
         self.assertEqual((d["pluses"], notes), ([{"id": 1, "x": 0.5, "y": 0}], []))
@@ -1382,7 +1456,7 @@ class Alternatives(Reading):
     def test_a_name_with_no_frame_is_put_over_the_topmost_and_it_is_said(self):
         # (the name, 10 by 12 points, is over the middle of the second, its foot 10 above it: its middle at 10, 44. All of
         # it goes from 38 to 100, and 0 to 20: the middle at 10, 69)
-        about = {"what": "piece of text whose box the file does not give", "count": 1, "how": "nearly", "as": "words at about their place", "on": {"captions": [1]}}
+        about = {"what": "piece of text whose exact place the file does not give", "count": 1, "how": "nearly", "as": "words at about their place", "on": {"captions": [1]}}
         for more in ("", 'GroupFrame="0 0 5 5"', 'TextFrame="0 none"'):
             with self.subTest(more):
                 d, notes = self.drawn(self.group(self.NAME + self.one(30, 0, 100) + self.one(40, 0, 60), more))
@@ -1402,7 +1476,7 @@ class Alternatives(Reading):
         # (words set to the middle and given no box are at about their place, as any others are: 10 by 12 points from 36)
         d, notes = self.drawn(self.group(self.NAME.replace('id="21"', 'id="21" p="10 45" Justification="Center"') + self.one(30, 0, 60)))
         self.assertEqual([(c["x"], c["y"]) for c in d["captions"]], [(0, 0.54)])
-        self.assertEqual([n["what"] for n in notes], ["piece of text whose box the file does not give", "alternative group"])
+        self.assertEqual([n["what"] for n in notes], ["piece of text whose exact place the file does not give", "alternative group"])
 
     def test_a_group_that_lacks_a_part(self):
         lone = {"what": "alternative group of which no structure is drawn", "count": 1, "how": "left-out"}
@@ -1422,7 +1496,7 @@ class Alternatives(Reading):
         nowhere, hidden = '<fragment><n id="31"/></fragment>', self.NAME.replace("<t ", '<t Visible="no" ').replace("R1", "Xx")
         d, notes = self.drawn(self.group(hidden + self.NAME + nowhere + self.one(40, 0, 60), ""))
         self.assertEqual((len(d["atoms"]), [(c["text"], c["x"]) for c in d["captions"]]), (2, [("R1", 0)]))
-        self.assertEqual([n["what"] for n in notes], ["structure with an atom that has no place", "piece of text whose box the file does not give", "alternative group"])
+        self.assertEqual([n["what"] for n in notes], ["structure with an atom that has no place", "piece of text whose exact place the file does not give", "alternative group"])
         # (neither, and a name with nothing to go over)
         self.assertEqual(self.drawn(LeftOut.WORDS + self.group("", ""))[1], [lone])
         d, notes = self.drawn(LeftOut.WORDS + self.group(self.NAME, ""))
@@ -1969,8 +2043,16 @@ class FarOut(Reading):
     def test_a_structure_too_large_is_left_out_whole_and_where_nothing_is_left_the_file_is_refused(self):
         long = '<fragment><n id="1" p="0 0"/><n id="2" p="10001 0"/><b B="1" E="2"/></fragment>'
         d, said = self.spread(LeftOut.WORDS + long)
-        self.assertEqual((d["atoms"], len(d["captions"]), said), ([], 1, {"structure placed too far out for a drawing": 1}))
-        self.assertEqual(answer(paper(long, 'BondLength="1.8"'))["error"], "The file holds no drawing that is read here. Left out: 1 structure placed too far out for a drawing.")
+        self.assertEqual((d["atoms"], len(d["captions"]), said), ([], 1, {"structure with atoms too far apart for a drawing": 1}))
+        self.assertEqual(answer(paper(long, 'BondLength="1.8"'))["error"], "The file holds no drawing that is read here. Left out: 1 structure with atoms too far apart for a drawing.")
+
+    def test_one_atom_absurdly_far_away_takes_its_structure_alone(self):
+        # (what is left of it would be another compound; the structures beside it, and the words, are kept)
+        for x, y in ((1e6, 0), (0, -1e6), (1e308, 1e308)):
+            with self.subTest(x=x, y=y):
+                stray = f'<fragment><n id="1" p="4 0"/><n id="2" p="4 1.8"/><n id="3" p="{x} {y}"/><b B="1" E="2"/><b B="2" E="3"/></fragment>'
+                d, said = self.spread(stray + self.PAIR.format(4, 0) + self.PAIR.format(5, 8) + '<t p="0 0" BoundingBox="0 0 8 1.8"><s>Xx</s></t>')
+                self.assertEqual(([a["x"] for a in d["atoms"]], len(d["captions"]), said), ([-4, -4, 4, 4], 1, {"structure with atoms too far apart for a drawing": 1}))
 
     def test_places_near_the_largest_number_are_places(self):
         # (their sum is past it)

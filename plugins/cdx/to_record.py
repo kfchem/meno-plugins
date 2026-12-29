@@ -75,8 +75,12 @@ GROUPS_MOST, GROUPED_MOST, GROUPS_DEEP = 500, 100_000, 16
 COUNT_MOST, ORDER_MOST, SHAPES_MOST = 20, 999, 8
 # the symbols that are a letter
 LETTERS = {"Dagger": "\u2020", "DoubleDagger": "\u2021", "Plus": "+", "Minus": "\u2212"}
-# the sides words are set to that a drawing does not have
-NO_SIDES = ("Above", "Below", "Auto", "Best")
+# the ways words are set that do not tell how their lines are aligned
+NO_SIDES = ("Above", "Below", "Best")
+# what in a label's words shows a charge
+SIGN = re.compile("[+\u207a\u207b\u2212\u2295\u2296-]")
+# an R alone with its number, or its numbers
+R_ALONE = re.compile("R[0-9]+(?:,[0-9]+)*")
 # what gives a curve a head, whole or half: at its start, and at its end
 CURVE_HEADS = (frozenset(("HeadAtStart", "HalfHeadAtStart")), frozenset(("HeadAtEnd", "HalfHeadAtEnd")))
 # what a curve is besides that a pen's stroke is not, nor a curved arrow
@@ -293,6 +297,8 @@ class _Walk:
         self.atom_ids = {}
         # each atom of the drawing by its node, those behind labels too
         self.made = {}
+        # the nodes with a charge that their label does not show, and a structure behind it that may
+        self.unshown = set()
         # the atoms each node stands for, once they are looked for
         self.leaves_of = {}
         # the last number of mapped atoms, and how many pairs of bonds were looked at
@@ -578,8 +584,10 @@ class _Walk:
             kept = [(thing, box) for thing, box in boxes if all(self.scale * abs(side) <= FAR for side in (box[0] - x, box[1] - y, box[2] - x, box[3] - y))]
         near = {id(thing) for thing, _ in kept}
         far = {id(thing) for thing, _ in boxes} - near
-        for thing, _ in boxes:
-            if id(thing) in far and thing.kind == "fragment":
+        for thing, box in boxes:
+            if id(thing) in far and thing.kind == "fragment" and not self.fits(box):
+                self.say("structures with atoms too far apart for a drawing")
+            elif id(thing) in far and thing.kind == "fragment":
                 self.say("structures placed too far out for a drawing")
             elif id(thing) in far and thing.kind == "embeddedobject":
                 self.say("pictures placed too far out for a drawing")
@@ -717,9 +725,11 @@ class _Walk:
                 self.say("alternatives behind labels", len(node.of("fragment")), **on)
             else:
                 self.say("structures behind abbreviations", **on)
-            return None
-        for (what, how, as_), (count, _) in said.items():
+        for (what, how, as_), (count, _) in said.items() if made is not None else ():
             self.say(what, count, how, as_, **on)
+        # (a charge that the atoms behind the label have between them is in the drawing)
+        if id(node) in self.unshown and (made is None or sum(n.get("Charge", 0) for n, _ in made[0]) != node.get("Charge")):
+            self.say("charges the labels do not show", **on)
         return made
 
     def inside(self, node, bonds, depth):
@@ -887,8 +897,11 @@ class _Walk:
                 words.update(el="R#", rgroups=[int(number[1])])
             # (the words win over the properties: what those say besides is said, not added)
             shown = words["el"]
-            if node.get("Charge") and not re.search("[+\u207a\u207b\u2212\u2295\u2296-]", shown):
-                self.say("charges the labels do not show", atoms=i)
+            if node.get("Charge") and not SIGN.search(shown):
+                if node.of("fragment"):
+                    self.unshown.add(id(node))
+                else:
+                    self.say("charges the labels do not show", atoms=i)
             # (a mass and unpaired electrons have a meaning on an element alone)
             if kind == "Element" and node.get("Isotope") and str(node.get("Isotope")) not in shown and not re.match("[DT](?![a-z])", shown):
                 self.say("isotopes the labels do not show", atoms=i)
@@ -961,13 +974,14 @@ class _Walk:
         """An atom's label as drawn, its colour and its weight where all of it has them; none where it says nothing."""
         runs = [(r, clean(r.get("text", ""))) for r in text.of("s")]
         runs = [(r, w) for r, w in runs if w.strip()]
-        shown = re.sub(r"\s*[\n\t]\s*", "", "".join(w for _, w in runs)).strip()
+        shown = self.on_one_line("".join(w for _, w in runs))
         if not shown:
             return None
         if len(shown) > 200:
             self.say("letters of labels past the 200th", len(shown) - 200, atoms=i)
-        out = {"el": shown[:200]}
         first = (text, node)
+        numbered = shown if R_ALONE.fullmatch(shown) else self.on_one_line(self.numbered(runs, first, i))
+        out = {"el": numbered if len(numbered) <= 200 else shown[:200]}
         colours = {r.get("color") for r, _ in runs}
         plain = self.setting("LabelFace", first) or 0
         bold = {bool(self.face(r, "LabelFace", first) & tables.BOLD) for r, _ in runs}
@@ -982,6 +996,27 @@ class _Walk:
         if len(bold) > 1 or len(colours) > 1:
             self.say("labels in several colours or weights", how="nearly", as_="labels in one", atoms=i)
         return out
+
+    def on_one_line(self, words):
+        return re.sub(r"\s*[\n\t]\s*", "", words).strip()
+
+    def numbered(self, runs, holders, i):
+        """The words of a label's runs, with `^` before each number that they raise straight after an R: so Meno writes the
+        number of an R atom beside other letters, and any other figure there is a count. One raised with a sign after it is a
+        charge."""
+        words = "".join(w for _, w in runs)
+        high = [self.face(r, "LabelFace", holders) & FORMULA == tables.HIGH for r, w in runs for _ in w]
+        out, last = "", 0
+        for m in re.finditer("(?<=R)[0-9]+(?:,[0-9]+)*", words):
+            start, end = m.span()
+            if not high[start] or end < len(words) and high[end] and SIGN.match(words[end]):
+                continue
+            if not all(high[start:end]):
+                # (with `^` before them all of these figures would be the number)
+                self.say("raised numbers of R with lowered figures behind them", how="nearly", as_="lowered figures", atoms=i)
+                continue
+            out, last = out + words[last:start] + "^", start
+        return out + words[last:]
 
     def bond(self, bond, i, a, b):
         orders = bond.get("Order", frozenset("1"))
@@ -1144,19 +1179,20 @@ class _Walk:
             self.plus(at)
             if not told:
                 # (a plus sign has no name to put the mark on)
-                self.say("plus signs whose box the file does not give", how="nearly", as_="plus signs at about their place")
+                self.say("plus signs whose exact place the file does not give", how="nearly", as_="plus signs at about their place")
             return
         start = self.begins(text)
         x, y = self.at(start or at)
         made = {"id": i, **({"start": {"x": x, "y": y}} if start else {"x": x, "y": y}), "text": whole}
         if not start and not told:
-            self.say("words whose box the file does not give", how="nearly", as_="words at about their place", captions=i)
+            self.say("words whose exact place the file does not give", how="nearly", as_="words at about their place", captions=i)
         if align != "Center":
             made["align"] = {"Right": "right", "Full": "justify"}.get(align, "left")
-        if align in NO_SIDES:
-            self.say("words set above, below, automatically or as is best", how="nearly", as_="words set to the left", captions=i)
         if box and (text.get("WordWrapWidth") or 0) > 0 and box[0] != box[2]:
             made["width"] = max(round(abs(box[2] - box[0]) * self.scale, 6), SHORT)
+        if align in NO_SIDES and ("\n" in whole.strip() or "width" in made):
+            # (one line looks the same whichever side it is set to)
+            self.say("words in lines whose alignment is not told", how="nearly", as_="words set to the left", captions=i)
         if size and 0.4 <= size <= 2880 and size != self.label_size:
             made["size"] = size
         if font not in (self.setting("LabelFont"), self.setting("CaptionFont")):
@@ -1220,8 +1256,10 @@ class _Walk:
         return max(map(len, lines)) * size / 2, 1.2 * size * len(lines)
 
     def words_side(self, text):
-        """The side words are set to."""
-        return text.get("CaptionJustification") or text.get("Justification") or self.setting("CaptionJustification") or self.setting("Justification") or "Left"
+        """The side words are set to. Automatically is for an atom's label alone, says the published text: other words are
+        then set as those are that say nothing, to the left."""
+        side = text.get("CaptionJustification") or text.get("Justification") or self.setting("CaptionJustification") or self.setting("Justification")
+        return "Left" if side in (None, "Auto") else side
 
     def typeface(self, font):
         """A typeface by its id, where its name is one a typeface has in Meno: letters, digits, spaces and a few signs."""
