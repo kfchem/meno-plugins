@@ -59,7 +59,7 @@ Of a CDX file:
 | A bond | orders 1 to 4, aromatic (Meno gives the ring its single and double bonds, and says so where it cannot), dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
 | A bond to several atoms | a bond to all of them, or to any one of them |
 | Words | set to the left: beginning where the file begins them, at the left end of their first line's baseline. Set another way, or turned: at the middle of their box. With bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
-| A line; a line with a head | a line; an arrow of its kind, from the line's start to its end, or as the head and tail say that the file gives besides |
+| A line; a line with a head | a line; an arrow of its kind, with its head at the first of the line's two points, or as the head and tail say that the file gives besides |
 | An arrow of the newer kind, an object of its own | a plain arrow from its tail to its head, dashed or heavy as its line is, or a dipole's; what else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells |
 | A curve with no head (*Curves*, below) | a stroke of a pen, Meno's handwriting, along it |
 | A curve with a head; an arc with one, where the file gives both its ends | a curved arrow, given to Meno as a line with its heads: Meno ties its ends to the atoms and bonds under them, or leaves it out and says so |
@@ -251,7 +251,7 @@ What is left out takes no room on the page, but for a picture of no size.
 
 | What is not told | What the plugin does |
 | --- | --- |
-| Which end of a line its arrow head is at: the two points are called its start and its end, and no sentence says more | puts the head at the end. Where the file gives a head and a tail besides, those win |
+| Which end of a line its arrow head is at: the two points are called its start and its end, and no sentence says more | puts the head at the first of the two points. Where the file gives a head and a tail besides, those win |
 | Which of a curve's points lie on it, and of what degree its pieces are: only that it is a Bezier curve, with the places of its control points | reads them as a chain of cubic pieces, 3n + 1 points, and leaves out a curve of any other number, and says so. This is Meno's reading |
 | Which of the two numbers of a curve's point comes first in a CDX file: a point's page gives how far down first, and the example of a curve's points has the numbers in one order in both forms, and not to scale | takes how far down first, as of every other point |
 | Which of a curve's points its start and its end are | takes the first and the last |

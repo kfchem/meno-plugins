@@ -763,9 +763,9 @@ class Lines(Reading):
         d, _ = self.graphic('GraphicType="Line" ArrowType="FullHead" Head3D="0 36 0" Tail3D="0 0 0"', "0 0 0 36")
         self.assertAlmostEqual(d["arrows"][0]["angle"], -math.pi / 2)
 
-    def test_an_arrow_with_no_head_or_tail_given_points_from_its_start_to_its_end(self):
-        # (a line's first point is its start and its second its end, whichever of them is further left or up)
-        for box, angle in (("0 0 36 0", 0), ("36 0 0 0", math.pi), ("0 36 0 0", math.pi / 2), ("0 0 0 36", -math.pi / 2)):
+    def test_an_arrow_with_no_head_or_tail_given_has_its_head_at_its_first_point(self):
+        # (whichever of the two is further left or up)
+        for box, angle in (("0 0 36 0", math.pi), ("36 0 0 0", 0), ("0 36 0 0", -math.pi / 2), ("0 0 0 36", math.pi / 2)):
             with self.subTest(box):
                 d, notes = self.graphic('GraphicType="Line" ArrowType="FullHead"', box)
                 self.assertAlmostEqual(abs(d["arrows"][0]["angle"]) if angle == math.pi else d["arrows"][0]["angle"], angle)
@@ -778,7 +778,7 @@ class Lines(Reading):
 
     def test_an_arrow_s_look(self):
         table = '<colortable><color r="1" g="1" b="1"/><color r="0" g="0" b="0"/><color r="0" g="0" b="1"/></colortable>'
-        d, notes = self.read('<graphic GraphicType="Line" ArrowType="FullHead" LineType="Dashed Bold" color="4" BoundingBox="0 0 36 0"/>', 'BondLength="18"', table)
+        d, notes = self.read('<graphic GraphicType="Line" ArrowType="FullHead" LineType="Dashed Bold" color="4" BoundingBox="36 0 0 0"/>', 'BondLength="18"', table)
         self.assertEqual(d["arrows"], [{"id": 1, "x": 0, "y": 0, "angle": 0, "length": 3.6, "dash": True, "color": "#0000ff", "weight": "thick"}])
         self.assertEqual(notes, [])
         # (the same two values as the number they add up to)
@@ -1132,7 +1132,7 @@ class NewerArrows(Reading):
         self.assertEqual(self.arrows(f'{LeftOut.WORDS}<arrow Visible="no" {self.ENDS}/>'), (None, []))
 
     def test_one_a_file_gives_in_both_forms_is_drawn_once(self):
-        line = '<graphic id="1" GraphicType="Line" ArrowType="{}" BoundingBox="0 0 36 0" SupersededBy="2"/>'
+        line = '<graphic id="1" GraphicType="Line" ArrowType="{}" BoundingBox="36 0 0 0" SupersededBy="2"/>'
         # (the older form tells the kind, and the newer one which end is the head)
         for inside in (line.format("Resonance") + "{}", "{}" + line.format("Resonance")):
             self.assertEqual(self.arrows(inside.format('<arrow id="2"/>')), ([{**self.PLAIN, "heads": 2}], []))

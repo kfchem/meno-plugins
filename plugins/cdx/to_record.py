@@ -1325,13 +1325,12 @@ class _Walk:
             self.say("bold lines", how="nearly", as_="lines of the usual width", **on)
 
     def headed(self, graphic, p1, p2):
-        """An arrow's two ends, its tail first. A line's two points are its start and its end, and its head is taken to
-        be at its end; where the file gives a head and a tail besides that run the other way, on it or on its newer form,
-        those say."""
+        """An arrow's two ends, its tail first. Of a line's two points the first is where its head is; where the file gives
+        a head and a tail besides that run the other way, on it or on its newer form, those say."""
         tail, head = _ends(graphic) or _ends(self.on.later.get(id(graphic), graphic)) or (None, None)
-        if head and (head[0] - tail[0]) * (p2[0] - p1[0]) + (head[1] - tail[1]) * (p2[1] - p1[1]) < 0:
-            return p2, p1
-        return p1, p2
+        if head and (head[0] - tail[0]) * (p2[0] - p1[0]) + (head[1] - tail[1]) * (p2[1] - p1[1]) > 0:
+            return p1, p2
+        return p2, p1
 
     def oval(self, graphic, middle, end):
         """An oval, given by its middle and the end of its longer half axis: a circle is that, and of any other the
