@@ -1085,6 +1085,10 @@ class Groups(Reading):
         said = "how a group in brackets lies in others"
         self.assertEqual(self.lie(self.inner(30, "2 32") + self.inner(31, "5 32") + self.inner(32, "3 4")), ([([1, 2, 3], None), ([2, 3, 4], None), ([2, 3], None)], [(said, 1)]))
         self.assertEqual(self.lie(self.inner(30, "2 31") + self.inner(31, "3 30")), ([([1, 2], None)] * 2, [("how groups in brackets lie in one another", 2)]))
+        # (one in two that lie in each other, and in a third)
+        self.assertEqual(self.lie(self.inner(30, "2 31 33") + self.inner(31, "30") + self.inner(32, "5 33") + self.inner(33, "3 4")), (
+            [([1, 2, 3], None), ([1, 2, 3], None), ([2, 3, 4], None), ([2, 3], None)], [("how groups in brackets lie in one another", 3)],
+        ))
         self.assertEqual(self.lie(self.inner(30, "2 30")), ([([1], None)], []))
 
     def test_no_more_than_sixteen_lie_in_one_another(self):
