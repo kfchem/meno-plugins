@@ -411,6 +411,25 @@ class Structures(Reading):
         d, notes = self.pair('Order="1.5" Display="Bold"')
         self.assertEqual((d["bonds"][0]["display"], notes), ("bold", []))
 
+    def test_an_atom_s_group_of_enhanced_stereo(self):
+        for given, group in (
+            ('EnhancedStereoType="Absolute"', {"kind": "abs"}), ('EnhancedStereoType="Absolute" EnhancedStereoGroupNum="4"', {"kind": "abs"}),
+            ('EnhancedStereoType="Or" EnhancedStereoGroupNum="2"', {"kind": "or", "n": 2}), ('EnhancedStereoType="And" EnhancedStereoGroupNum="3"', {"kind": "and", "n": 3}),
+            ('EnhancedStereoType="And"', {"kind": "and", "n": 1}), ('EnhancedStereoType="None" EnhancedStereoGroupNum="3"', None), ('EnhancedStereoGroupNum="3"', None),
+        ):
+            with self.subTest(given):
+                # (and the letter the file worked out for the atom is no part of the drawing)
+                d, notes = self.pair(first=given + ' AS="R"')
+                self.assertEqual((d["atoms"][0], notes), ({"id": 1, "x": -0.9, "y": 0, "el": "C", **({"stereoGroup": group} if group else {})}, []))
+        for n in (0, 10_000):
+            d, notes = self.pair(first=f'EnhancedStereoType="Or" EnhancedStereoGroupNum="{n}"')
+            self.assertNotIn("stereoGroup", d["atoms"][0])
+            self.assertEqual(notes, [{"what": "enhanced stereo group", "count": 1, "how": "left-out", "on": {"atoms": [1]}}])
+
+    def test_an_atom_behind_a_label_keeps_its_group(self):
+        d, notes = self.behind(self.INNER.replace('Element="8"', 'EnhancedStereoType="Or" EnhancedStereoGroupNum="2"'))
+        self.assertEqual((d["atoms"][1]["abbrev"]["atoms"][0]["stereoGroup"], notes), ({"kind": "or", "n": 2}, []))
+
     def test_a_stated_count_of_hydrogens_is_passed_on_with_an_element(self):
         for first, atom in (
             ('Element="8" NumHydrogens="1"', {"el": "O", "hydrogens": 1}),
@@ -795,8 +814,8 @@ class LeftOut(Reading):
         self.assertEqual(notes, [{"what": "thing named madeup", "count": 1, "how": "left-out"}, {"what": "property named Unheard", "count": 1, "how": "left-out"}])
 
     def test_properties_with_no_place_are_said_on_their_atom(self):
-        _, notes = self.pair(first='EnhancedStereoType="And" AS="R" RxnStereo="Unspecified"')
-        self.assertEqual(notes, [{"what": "enhanced stereo group", "count": 1, "how": "left-out", "on": {"atoms": [1]}}])
+        _, notes = self.pair(first='AtomNumber="7" AS="R" RxnStereo="Unspecified"')
+        self.assertEqual(notes, [{"what": "atom number", "count": 1, "how": "left-out", "on": {"atoms": [1]}}])
 
     def test_each_property_that_is_not_carried_is_said_in_its_words(self):
         node, bond = {
@@ -807,7 +826,7 @@ class LeftOut(Reading):
             'SubstituentsExactly="2"': "limit on substituents", 'Translation="Broad"': "limit on translation",
             'RxnChange="yes"': "mark of a reaction's change", 'RxnStereo="Inversion"': "mark of a reaction's stereochemistry",
             'AtomNumber="7"': "atom number", 'AltGroupID="8"': "link to an alternative group", 'GenericList="Zz"': "list of generic groups",
-            'IsotopicAbundance="Enriched"': "isotopic abundance", 'EnhancedStereoType="Or"': "enhanced stereo group",
+            'IsotopicAbundance="Enriched"': "isotopic abundance",
         }, {'Topology="Ring"': "limit on a bond's ring", 'RxnParticipation="MakeOrBreak"': "mark of a reaction's bonds"}
         for given, on, table in ((node, "atoms", "first"), (bond, "bonds", "bond")):
             for more, what in given.items():

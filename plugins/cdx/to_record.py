@@ -51,6 +51,8 @@ NOTHING_OF = {
 # the pairs of atoms that a reaction step says are one: each may stand in more than one of these
 ATOM_MAPS = ("ReactionStepAtomMap", "ReactionStepAtomMapManual", "ReactionStepAtomMapAuto")
 MAPS_MOST = 9999
+STEREO_KINDS = {"Absolute": "abs", "Or": "or", "And": "and"}
+STEREO_MOST = 9999
 # how deep in one another the structures behind labels are read, and the most atoms, bonds and ways out behind one
 BEHIND_DEEP = 8
 BEHIND_ATOMS, BEHIND_BONDS, BEHIND_WAYS = 500, 1000, 24
@@ -476,6 +478,15 @@ class _Walk:
     def stated_atom(self, node, i):
         """An atom, and what is said of it."""
         out = self.atom(node, i)
+        if kind := STEREO_KINDS.get(node.get("EnhancedStereoType")):
+            # (one with no number is in the first group; that of absolute ones has none)
+            n = node.get("EnhancedStereoGroupNum", 1)
+            if kind == "abs":
+                out["stereoGroup"] = {"kind": kind}
+            elif 1 <= n <= STEREO_MOST:
+                out["stereoGroup"] = {"kind": kind, "n": n}
+            else:
+                self.say("enhanced stereo groups", atoms=i)
         self.say_properties(node, atoms=i)
         return out
 

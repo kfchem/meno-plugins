@@ -174,8 +174,8 @@ PROPERTIES = _rows(
 0443 ShowNonTerminalCarbonLabels string quiet
 0444 HideImplicitHydrogens string quiet
 0445 ShowAtomEnhancedStereo string quiet
-0446 EnhancedStereoType string enhanced stereo groups
-0447 EnhancedStereoGroupNum string quiet
+0446 EnhancedStereoType one:EnhancedStereoType read
+0447 EnhancedStereoGroupNum integer read
 0500 Racemic yes-no marks of a racemate
 0501 Absolute yes-no marks of absolute configuration
 0502 Relative yes-no marks of relative configuration
@@ -432,7 +432,7 @@ IN_BYTES = {
     "Attachments": "counted-ids",
     "AltGroupID": "id",
     "GenericList": "names",
-    "EnhancedStereoType": "one:EnhancedStereoType",
+    "EnhancedStereoGroupNum": "unsigned",
 }
 # the character set whose letters are told (the number of ISO 8859-1 in a table of typefaces)
 LATIN = 0x04E4

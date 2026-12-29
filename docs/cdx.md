@@ -45,6 +45,7 @@ Of a CDX file:
 | --- | --- |
 | The scale | one for the whole file: the median length of the bonds between unlabelled atoms, three of them at least; else the file's own bond length; else 14.4 points |
 | An atom | its element, charge, isotope, radical and the number of hydrogens the file states for it; a list of elements as a list |
+| An atom's group of enhanced stereo | the same group: absolute, or one of the numbered *or* and *and* groups (none given is the first). A letter for the configuration is neither read nor shown |
 | An atom with a label | the label's words, which win over the atom's properties. A charge, isotope or radical that the words do not show is said |
 | The structure behind a label (*Labels that stand for a structure*, below) | the label, with that structure behind it |
 | A bond | orders 1 to 4, aromatic (Meno gives the ring its single and double bonds, and says so where it cannot), dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
@@ -65,7 +66,8 @@ set the specification gives no number for.
 **Said as left out:** curves, arcs, orbitals, ovals that are no circles, symbols,
 single brackets, arrows of the newer kind, pictures, spectra, tables, TLC plates,
 groups in brackets, alternative groups,
-enhanced stereo groups, hydrogens shown as a dot or a dash, a stated number of
+a molecule's marks as racemic, absolute or relative, enhanced stereo groups with
+a number that is not 1 to 9999, hydrogens shown as a dot or a dash, a stated number of
 hydrogens over 20, atom numbers, query limits, and every page after
 the first. Things and properties the specification does not list are passed
 over and named.

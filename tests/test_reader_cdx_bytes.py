@@ -352,6 +352,10 @@ class BothForms(Bytes):
         d, _ = self.taken(file(scheme()[0], document=TABLES))
         self.assertEqual([a.get("map") for a in d["atoms"]], [1, None, None, None, 1, None])
 
+    def test_the_query_s_group_of_enhanced_stereo(self):
+        d, _ = self.taken(file(query()[0], document=TABLES))
+        self.assertEqual([a.get("stereoGroup") for a in d["atoms"]], [None, None, {"kind": "and", "n": 1}, None, None, None])
+
     def test_what_stands_behind_the_labels_as_worked_out_by_hand(self):
         d, notes = self.taken(file(behind()[0], document=TABLES))
         self.assertEqual([a["el"] for a in d["atoms"]], ["C", "Xy", "C", "Qq"])
@@ -364,7 +368,7 @@ class BothForms(Bytes):
 
     def test_what_the_other_drawings_say_is_not_nothing(self):
         # (two empty accounts would be the same as well)
-        for name, some in (("a scheme", {"turned piece of text"}), ("shapes", {"half-headed arrow", "single bracket", "bold line"}), ("a query", {"enhanced stereo group", "hollow wedge", "mark of a racemate", "list of generic groups"})):
+        for name, some in (("a scheme", {"turned piece of text"}), ("shapes", {"half-headed arrow", "single bracket", "bold line"}), ("a query", {"hollow wedge", "mark of a racemate", "list of generic groups"})):
             notes = self.taken(file(DRAWINGS[name]()[0], document=TABLES))[1]
             self.assertLessEqual(some, {n["what"] for n in notes})
 
