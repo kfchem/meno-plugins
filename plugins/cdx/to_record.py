@@ -145,6 +145,12 @@ class _Page:
         self.down = 0
         # each bond drawn, with its two places in the file and its depth
         self.laid = []
+        # its groups of alternatives (R1 is one of these), each with the words of its name and its structures; the points
+        # where those structures are joined to others; and, for a name with no place of its own, the middle it is given
+        # and whether the file tells it
+        self.alternatives, self.open_ends, self.named_at = [], set(), {}
+        # each piece of text drawn, by its id in the drawing
+        self.drawn_words = {}
 
 
 class _Walk:
@@ -258,12 +264,23 @@ class _Walk:
                 self.say(row.said)
             if thing.kind in ("page", "group", "fragment", "scheme", "step", "graphic"):
                 self.gather(thing)
+            elif thing.kind == "altgroup":
+                self.gather_alternatives(thing)
             elif thing.kind == "n":
                 self.gather_tags(thing)
                 if thing.of("fragment"):
                     self.on.nested.append(thing)
             elif thing.kind in ("t", "b"):
                 self.gather_tags(thing)
+
+    def gather_alternatives(self, group):
+        """A group of alternatives: what it holds is read as if it stood on the page. Its name is its first words."""
+        first = len(self.on.fragments)
+        self.gather(group)
+        name = next((t for t in group.of("t") if t.get("Visible") is not False and self.runs(t)[0].strip()), None)
+        structures = self.on.fragments[first:]
+        self.on.alternatives.append((group, name, structures))
+        self.on.open_ends |= {id(n) for f in structures for n in f.of("n") if n.get("NodeType") == "ExternalConnectionPoint"}
 
     def older_tells(self, graphic, later):
         """Whether a graphic is read, and not the newer form of it that the file gives too: of an arrow the older form
@@ -330,6 +347,7 @@ class _Walk:
             self.curve(thing) if thing.kind == "curve" else self.arrow(thing)
         for text in self.on.texts:
             self.caption(text)
+        self.say_alternatives()
         for thing in self.on.pictures:
             self.picture(thing)
         for step in self.on.steps:
@@ -375,6 +393,7 @@ class _Walk:
         self.label_size = self.setting("LabelSize")
         whole, pages = None, []
         for self.on in self.pages:
+            self.place_names()
             box = self.within()
             # (a page with nothing on it takes no room)
             if box:
@@ -436,14 +455,31 @@ class _Walk:
             # (words are put down by their start, which may lie outside their box)
             start = thing.kind == "t" and self.begins(thing)
             return _around([(*p, *p) for p in (box[:2], box[2:], *([start] if start else []))])
-        if place and thing.kind == "t":
+        named, _ = self.on.named_at.get(id(thing), (None, False))
+        if (place or named) and thing.kind == "t":
             words, _, size, _ = self.runs(thing)
             if not words.strip():
                 return None
-            x, y = self.about(words, place, size or 12, self.words_side(thing))
+            x, y = named or self.about(words, place, size or 12, self.words_side(thing))
             wide, high = self.rough(words, size or 12)
             return x - wide / 2, y - high / 2, x + wide / 2, y + high / 2
         return None
+
+    def place_names(self):
+        """The middle of each name of alternatives that has no place of its own: that of the frame the file gives for the
+        name; where it gives none, over the topmost of the structures, half a usual bond above it."""
+        placed = {id(fragment) for fragment in self.on.placed}
+        for group, name, structures in self.on.alternatives:
+            if name is None or name.get("BoundingBox") or name.get("p"):
+                continue
+            boxes = [box for f in structures if id(f) in placed and (box := self.reach(f))]
+            if frame := group.get("TextFrame"):
+                self.on.named_at[id(name)] = (frame[0] / 2 + frame[2] / 2, frame[1] / 2 + frame[3] / 2), True
+            elif boxes:
+                left, top, right, _ = min(boxes, key=lambda box: box[1])
+                words, _, size, _ = self.runs(name)
+                _, high = self.rough(words, size or 12)
+                self.on.named_at[id(name)] = (left / 2 + right / 2, top - self.bond_points / 2 - high / 2), False
 
     def at(self, point):
         """A point of the file, in the drawing: y runs down in the one and up in the other."""
@@ -527,7 +563,10 @@ class _Walk:
         made = self.inside(node, bonds, depth)
         said, self.said = self.said, was
         if made is None:
-            self.say("structures behind abbreviations", **on)
+            if node.get("NodeType") == "AnonymousAlternativeGroup":
+                self.say("alternatives behind labels", len(node.of("fragment")), **on)
+            else:
+                self.say("structures behind abbreviations", **on)
             return None
         for (what, how, as_), (count, _) in said.items():
             self.say(what, count, how, as_, **on)
@@ -677,6 +716,9 @@ class _Walk:
         words = self.label(label[0], node, i) if label else None
         several = kind in ("MultiAttachment", "VariableAttachment")
         if words:
+            # (the name of a group of alternatives, as the file says this one is, may be a number of Meno's R atom)
+            if kind == "NamedAlternativeGroup" and (number := re.fullmatch("R([1-9][0-9]{0,2})", words["el"])):
+                words.update(el="R#", rgroups=[int(number[1])])
             # (the words win over the properties: what those say besides is said, not added)
             shown = words["el"]
             if node.get("Charge") and not re.search("[+\u207a\u207b\u2212\u2295\u2296-]", shown):
@@ -697,6 +739,9 @@ class _Walk:
                 self.say("charges spread over several atoms", atoms=i)
             if node.get("Radical", "None") != "None":
                 self.say("radicals spread over several atoms", atoms=i)
+            return {"el": "*", **out}
+        if id(node) in self.on.open_ends:
+            # (where one of several alternatives is joined to the rest: an open end, of no element)
             return {"el": "*", **out}
         if kind != "Element" and not (kind == "LinkNode" and node.get("Element")):
             self.say("points with no label", how="nearly", as_="question marks", atoms=i)
@@ -907,23 +952,26 @@ class _Walk:
             return
         box, place = text.get("BoundingBox"), text.get("p")
         align = self.words_side(text)
+        named, told = self.on.named_at.get(id(text), (None, bool(box)))
         if box:
             at = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
         elif place:
             at = self.about(whole, place, size or 12, align)
+        elif named:
+            at = named
         else:
             self.say("words with no place", how="damaged")
             return
         if text.id in self.on.pluses_named and whole.strip() == "+":
             self.plus(at)
-            if not box:
+            if not told:
                 # (a plus sign has no name to put the mark on)
                 self.say("plus signs whose box the file does not give", how="nearly", as_="plus signs at about their place")
             return
         start = self.begins(text)
         x, y = self.at(start or at)
         made = {"id": i, **({"start": {"x": x, "y": y}} if start else {"x": x, "y": y}), "text": whole}
-        if not start and not box:
+        if not start and not told:
             self.say("words whose box the file does not give", how="nearly", as_="words at about their place", captions=i)
         if align != "Center":
             made["align"] = {"Right": "right", "Full": "justify"}.get(align, "left")
@@ -947,6 +995,18 @@ class _Walk:
         if text.get("RotationAngle"):
             self.say("turned words", how="nearly", as_="upright words", captions=i)
         self.captions.append(made)
+        self.on.drawn_words[id(text)] = i
+
+    def say_alternatives(self):
+        """What a drawing does not say of each group of alternatives: that its structures are what its name may be."""
+        placed = {id(fragment) for fragment in self.on.placed}
+        for _, name, structures in self.on.alternatives:
+            i = self.on.drawn_words.get(id(name))
+            on = {"captions": i} if i else {}
+            if any(id(f) in placed and f.of("n") for f in structures):
+                self.say("alternative groups", how="nearly", as_="separate structures", **on)
+            else:
+                self.say("alternative groups of which no structure is drawn", **on)
 
     def runs(self, text):
         """The words of a text; its runs, each its words, size, typeface, face and colour; and the size and typeface of
@@ -1091,7 +1151,7 @@ class _Walk:
                     i = self.atom_ids.get(id(self.on.label_of.get(id(thing), thing)))
                     atoms |= {i} - {None}
                     missing += i is None
-                elif thing.kind in ("fragment", "group"):
+                elif thing.kind in ("fragment", "group", "altgroup"):
                     left += thing.children
                 elif thing.kind == "bracketedgroup":
                     left += [self.on.by_id.get(i) for i in thing.get("BracketedObjectIDs", ())]
