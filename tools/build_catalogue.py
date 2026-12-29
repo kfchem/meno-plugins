@@ -1,7 +1,8 @@
 """The catalogue Meno reads (`catalogue.json`): each plugin's latest release - its id, version, what it is, under which
 licence, the plugin contract it is written to - no fact of its environment, which is known once it is downloaded, the systems it runs on, what it does (roles, kinds of step, kinds it
 reads), the kinds of file it brings that are told by their marks (`fileKinds`: so that Meno can say, of a file nothing
-added reads, which plugin would read it), the tables of atoms its program prints as papers quote them (`quotedTables`, for
+added reads, which plugin would read it; from contract 2, a kind whose reader gives a drawing says so, `gives`, and
+whether its files are bytes, `bytes`), the tables of atoms its program prints as papers quote them (`quotedTables`, for
 the same), the plugin it brings presets to (`presetsFor`: the plugin its presets' interface is used through), and its
 archive (url, SHA-256, size) and its manifest's SHA-256 - and when it was issued, which is what Meno orders catalogues by:
 UTC, to the second, as `2026-11-05T13:04:09Z` and in no other form. Besides, the plugins no longer offered (`retired`, from
@@ -92,13 +93,20 @@ for archive in sorted(folder.glob("*.tar.gz")):
         "manifestSha256": hashlib.sha256(raw).hexdigest(),
     }
     # (each kind of file it brings that is told by its marks, as Meno tells it: its id, name, extensions and marks, and
-    #  whether the plugin's own program writes it)
-    #  - only those it reads; a mark's `at` and `anyCase` written only where they are set, never as false
+    #  whether the plugin's own program writes it; and, from contract 2, that its reader gives a drawing and, only then,
+    #  that its files are bytes)
+    #  - only those it reads; a mark's `at` and `anyCase`, and `bytes`, written only where they are set, never as false
     def mark(k):
         return {"text": k["text"], **({"at": "line-start"} if k.get("at") == "line-start" else {}), **({"anyCase": True} if k.get("anyCase") is True else {})}
 
+    def drawing(k):
+        c = entry["contract"]
+        if not (isinstance(c, int) and c >= 2 and k.get("gives") == "drawing"):
+            return {}
+        return {"gives": "drawing", **({"bytes": True} if k.get("bytes") is True else {})}
+
     told = [
-        {"id": k["id"], "name": k["name"], "extensions": k.get("extensions", []), "marks": [mark(x) for x in k["marks"]], **({"writtenBy": k["writtenBy"]} if k.get("writtenBy") else {})}
+        {"id": k["id"], "name": k["name"], "extensions": k.get("extensions", []), "marks": [mark(x) for x in k["marks"]], **({"writtenBy": k["writtenBy"]} if k.get("writtenBy") else {}), **drawing(k)}
         for k in m.get("kinds", [])
         if k.get("marks") and k["id"] in m.get("reads", [])
     ]
