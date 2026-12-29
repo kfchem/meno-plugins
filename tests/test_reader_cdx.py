@@ -100,11 +100,30 @@ class Reading(unittest.TestCase):
         atoms = {t["id"] for t in d["atoms"]}
         for b in d["bonds"]:
             self.assertLessEqual({b["a"], b["b"]}, atoms)
+        self.assertGroups(d, atoms)
         for n in a["result"]["notCarried"]:
             self.assertLessEqual(len(n["what"]), 60)
             self.assertIn(n["how"], ("left-out", "nearly", "damaged"))
             self.assertEqual("as" in n, n["how"] == "nearly", n)
         return d, a["result"]["notCarried"]
+
+    def assertGroups(self, d, atoms):
+        """The rules of Meno's table for groups, and its two limits, past which it takes nothing of a drawing."""
+        groups = {g["id"]: g for g in d.get("groups", [])}
+        self.assertLessEqual(len(groups), CONTRACT["limits"]["groups"])
+        self.assertLessEqual(sum(len(g["atoms"]) for g in groups.values()), CONTRACT["limits"]["grouped"])
+        brackets = {s["id"] for s in d.get("shapes", []) if s["kind"] == "brackets"}
+        for g in groups.values():
+            self.assertEqual(len(set(g["atoms"])), len(g["atoms"]))
+            self.assertLessEqual(set(g["atoms"]), atoms)
+            self.assertLessEqual(set(g.get("shapes", ())), brackets)
+            self.assertTrue("count" not in g or g["kind"] in ("unit", "times"), g)
+            self.assertTrue("order" not in g or g["kind"] == "component", g)
+            deep, outer = 1, g
+            while "in" in outer:
+                deep, outer = deep + 1, groups[outer["in"]]
+                self.assertLessEqual(set(g["atoms"]), set(outer["atoms"]))
+                self.assertLessEqual(deep, 16)
 
     def said(self, notes, what):
         return next((n for n in notes if n["what"] == what), None)
@@ -876,7 +895,7 @@ class Lines(Reading):
         self.assertEqual(self.bracketed(""), ([pair], []))
         # (a group in it, which names no brackets of its own)
         shapes, notes = self.bracketed("20", beside='<bracketedgroup id="20" BracketedObjectIDs="4 20"/>')
-        self.assertEqual((shapes, [n["what"] for n in notes]), ([{**pair, "around": [3]}], ["group in brackets, as a repeat unit"]))
+        self.assertEqual((shapes, [n["what"] for n in notes]), ([{**pair, "around": [3]}], ["group whose brackets are not drawn"]))
 
     def test_two_single_brackets_of_a_group_are_a_pair(self):
         def two(a, b, first="Round", second="Round"):
@@ -887,19 +906,16 @@ class Lines(Reading):
         for brackets in (two("50 -10 50 10", "90 -10 90 10", "Round", "Square"), two("50 -10 60 -10", "50 10 60 10"), two("50 -10 50 10", "90 30 90 50")):
             shapes, notes = self.bracketed(brackets=brackets, other=19)
             self.assertIsNone(shapes)
-            self.assertIn("group in brackets, as a repeat unit", [n["what"] for n in notes])
+            self.assertIn("group whose brackets are not drawn", [n["what"] for n in notes])
 
-    def test_what_a_group_in_brackets_is_for_is_said(self):
+    def test_what_brackets_that_no_group_names_are_for_is_said(self):
         polymer, times, mixture = "polymer unit in brackets", "group in brackets there a number of times", "mixture or part of one in brackets"
         what = {**dict.fromkeys(tables.ONE_OF["BracketUsage"], polymer), "MultipleGroup": times, "Component": mixture, "MixtureUnordered": mixture, "MixtureOrdered": mixture}
         what.update(dict.fromkeys(("Unspecified", "Unused1", "Unused2")))
         for use, words in what.items():
-            said = [{"what": words, "count": 1, "how": "nearly", "as": "a pair of plain brackets", "on": {"shapes": [1]}}] if words else []
-            for given in ({"more": f'BracketUsage="{use}" RepeatCount="3" SRULabel="n"'}, {"on_pair": f'BracketUsage="{use}"'}):
-                with self.subTest(use):
-                    self.assertEqual(self.bracketed(**given)[1], said)
-        # (on brackets that no group names, too)
-        self.assertEqual(self.read(self.PAIR.format('BracketUsage="SRU"'))[1][0]["what"], polymer)
+            with self.subTest(use):
+                said = [{"what": words, "count": 1, "how": "nearly", "as": "a pair of plain brackets", "on": {"shapes": [1]}}] if words else []
+                self.assertEqual(self.read(self.PAIR.format(f'BracketUsage="{use}"'))[1], said)
 
     def test_what_brackets_do_not_hold_is_said(self):
         shapes, notes = self.bracketed("3 4 77")
@@ -932,6 +948,276 @@ class Lines(Reading):
         d, _ = self.read(plus + '<step id="4" ReactionStepPlusses="3"/>')
         self.assertEqual((d["pluses"], d.get("captions")), ([{"id": 1, "x": 0, "y": 0}], None))
         self.assertEqual(self.read(plus)[0]["captions"][0]["text"], "+")
+
+
+class Groups(Reading):
+    """What the brackets of a file say of what they are round. The row of four carbons of Lines, 1 to 4 in the drawing, and
+    a pair of square brackets round the middle two."""
+
+    def groups(self, held="3 4", more="", on_pair="", **given):
+        """The groups of a drawing with one in it, its numbers and its brackets left out where they are the usual ones."""
+        d, notes = self.read(Lines.ROW + (given.get("brackets") or Lines.PAIR.format(on_pair)) + Lines.GROUP.format(held, more, given.get("other", 9)) + given.get("beside", ""), 'BondLength="20"', given.get("before", ""))
+        self.d = d
+        return d.get("groups"), [(n["what"], n["count"], n.get("as")) for n in notes]
+
+    def one(self, more, on_pair="", **given):
+        (group,), notes = self.groups(more=more, on_pair=on_pair, **given)
+        self.assertEqual((group.pop("id"), group.pop("atoms"), group.pop("shapes", None)), (1, [2, 3], given.get("shapes", [1])))
+        return group, notes
+
+    def test_a_unit_of_two_carbons_there_three_times(self):
+        said = {"id": 1, "atoms": [2, 3], "kind": "times", "count": "3", "shapes": [1]}
+        self.assertEqual(self.groups(more='BracketUsage="MultipleGroup" RepeatCount="3"'), ([said], []))
+        # (its brackets are given too, round its atoms, for a page that draws them)
+        self.assertEqual(self.d["shapes"], [{"id": 1, "kind": "brackets", "x0": -1.8, "y0": -0.9, "x1": 1.8, "y1": 0.9, "around": [2, 3]}])
+
+    def test_a_repeating_unit_has_its_label_or_n(self):
+        for label, count in (("", "n"), ('SRULabel="n"', "n"), ('SRULabel="m"', "m"), ('SRULabel=" 3 "', "3"), ('SRULabel="10-12"', "10-12"), (f'SRULabel="{"a" * 20}"', "a" * 20)):
+            with self.subTest(label):
+                self.assertEqual(self.one(f'BracketUsage="SRU" RepeatCount="5" {label}'), ({"kind": "unit", "count": count}, []))
+
+    def test_a_count_is_the_file_s_own(self):
+        for given, count in (("3", "3"), ("3.0", "3"), ("1.5", "1.5"), ("2.50", "2.5"), ("0.00001", "0.00001"), ("1e3", "1000"), ("12345678901234567000", "12345678901234567168")):
+            with self.subTest(given):
+                self.assertEqual(self.one(f'BracketUsage="MultipleGroup" SRULabel="n" RepeatCount="{given}"'), ({"kind": "times", "count": count}, []))
+
+    def test_no_count_is_made_up(self):
+        none = ("group in brackets whose count the file does not give", 1, "a group with no count")
+        for given in ("", 'RepeatCount="0"', 'RepeatCount="-2"', 'SRULabel="4"'):
+            with self.subTest(given):
+                self.assertEqual(self.one(f'BracketUsage="MultipleGroup" {given}'), ({"kind": "times"}, [none]))
+        self.assertEqual(self.one('BracketUsage="MultipleGroup" RepeatCount="many"'), ({"kind": "times"}, [none, ("value that does not read", 1, None)]))
+        self.assertEqual(self.one('BracketUsage="SRU" SRULabel=" "'), ({"kind": "unit"}, [none]))
+        long = ("group in brackets whose count is too long", 1, "a group with no count")
+        self.assertEqual(self.one(f'BracketUsage="SRU" SRULabel="{"a" * 21}"'), ({"kind": "unit"}, [long]))
+        self.assertEqual(self.one('BracketUsage="SRU" SRULabel="n&#10;m"'), ({"kind": "unit"}, [long]))
+        self.assertEqual(self.one('BracketUsage="MultipleGroup" RepeatCount="1e30"'), ({"kind": "times"}, [long]))
+
+    # each use the published text lists, and what it is to Meno
+    KINDS = {
+        "SRU": "unit", "Monomer": "monomer", "Mer": "mer", "Copolymer": "copolymer", "CopolymerAlternating": "alternating", "CopolymerRandom": "random", "CopolymerBlock": "block",
+        "Crosslink": "crosslink", "Graft": "graft", "Modification": "modification", "Component": "component", "MixtureUnordered": "mixture", "MixtureOrdered": "formulation",
+        "MultipleGroup": "times", "Generic": "generic", "Anypolymer": "anyPolymer",
+    }
+
+    def test_each_use_is_a_kind_of_group(self):
+        self.assertEqual(set(self.KINDS) | {"Unspecified", "Unused1", "Unused2"}, set(tables.ONE_OF["BracketUsage"]))
+        self.assertEqual(set(self.KINDS.values()), set(CONTRACT["fields"]["groups"]["must"]["kind"]["of"]))
+        for use, kind in self.KINDS.items():
+            count = {"unit": {"count": "m"}, "times": {"count": "4"}}.get(kind, {})
+            for on_group, on_pair in ((use, use), ("Unspecified", use), (None, use), (use, None)):
+                with self.subTest(use, on_group=on_group, on_pair=on_pair):
+                    more, pair = (f'BracketUsage="{u}"' if u else "" for u in (on_group, on_pair))
+                    self.assertEqual(self.one(f'SRULabel="m" RepeatCount="4" {more}', pair), ({"kind": kind, **count}, []))
+
+    def test_brackets_that_say_no_more_are_brackets_alone(self):
+        for use in ("Unspecified", "Unused1", "Unused2"):
+            for more, on_pair in ((f'BracketUsage="{use}"', ""), ('BracketUsage="SRU"', f'BracketUsage="{use}"')):
+                with self.subTest(use, on_pair=on_pair):
+                    self.assertEqual(self.groups(more=f'RepeatCount="3" {more}', on_pair=on_pair), (None, []))
+                    self.assertEqual(self.d["shapes"][0]["around"], [2, 3])
+
+    def test_of_the_brackets_and_the_group_the_brackets_say(self):
+        def joined(on_group, on_pair):
+            more, pair = (f'BracketUsage="SRU" PolymerRepeatPattern="{p}"' if p else 'BracketUsage="SRU"' for p in (on_group, on_pair))
+            group, notes = self.one(more, pair)
+            self.assertEqual(notes, [])
+            return group.get("joined")
+
+        self.assertEqual(joined(None, "HeadToHead"), "head-to-head")
+        self.assertEqual(joined(None, "EitherUnknown"), "either")
+        self.assertEqual(joined("HeadToHead", "EitherUnknown"), "either")
+        self.assertIsNone(joined("HeadToHead", "HeadToTail"))
+        self.assertIsNone(joined(None, None))
+        # (where they say nothing, the group itself is all there is)
+        self.assertEqual(joined("HeadToHead", None), "head-to-head")
+        self.assertEqual(self.one('BracketUsage="MultipleGroup" RepeatCount="3"', 'BracketUsage="SRU"')[0], {"kind": "unit", "count": "n"})
+
+    def test_two_brackets_that_say_different_things(self):
+        def two(first, second, more=""):
+            return self.groups(more=more, other=19, brackets="".join(
+                f'<graphic id="{i}" GraphicType="Bracket" BracketType="Square" BoundingBox="{x} -10 {x} 10" {says}/>' for i, x, says in ((9, 50, first), (19, 90, second))
+            ))
+
+        unit = {"id": 1, "atoms": [2, 3], "kind": "unit", "count": "n", "shapes": [1]}
+        for second in ('BracketUsage="SRU"', "", 'BracketUsage="Unspecified"'):
+            self.assertEqual(two('BracketUsage="SRU"', second), ([unit], []))
+        differ = [("group whose brackets say different things of it", 1, None)]
+        self.assertEqual(two('BracketUsage="SRU"', 'BracketUsage="Monomer"'), (None, differ))
+        self.assertEqual(two('BracketUsage="SRU" PolymerRepeatPattern="HeadToTail"', 'BracketUsage="SRU" PolymerRepeatPattern="HeadToHead"'), (None, differ))
+        self.assertEqual(self.d["shapes"][0]["around"], [2, 3])
+
+    def test_how_a_ladder_s_units_are_turned_is_said(self):
+        turned = [("how the units of a ladder polymer are turned", 1, None)]
+        for flip, said in (("Flip", turned), ("NoFlip", turned), ("Unspecified", [])):
+            self.assertEqual(self.one("", f'BracketUsage="SRU" PolymerFlipType="{flip}"')[1], said)
+        self.assertEqual(self.one('PolymerFlipType="Flip"', 'BracketUsage="SRU"')[1], turned)
+
+    def test_a_component_has_its_place(self):
+        for given, order, said in (('ComponentOrder="2"', {"order": 2}, []), ('ComponentOrder="999"', {"order": 999}, []), ('ComponentOrder="0"', {}, []), ("", {}, []), *((f'ComponentOrder="{n}"', {}, [("place of a component in a mixture", 1, None)]) for n in (-1, 1000))):
+            with self.subTest(given):
+                self.assertEqual(self.one(f'BracketUsage="Component" {given}'), ({"kind": "component", **order}, said))
+        self.assertEqual(self.one('BracketUsage="Generic" ComponentOrder="2"'), ({"kind": "generic"}, []))
+
+    @staticmethod
+    def inner(i, held, inside="", more='BracketUsage="MultipleGroup" RepeatCount="2"'):
+        return f'<bracketedgroup id="{i}" BracketedObjectIDs="{held}" {more}>{inside}</bracketedgroup>'
+
+    def lie(self, groups):
+        """By the atoms of each group, those of the one it lies in."""
+        d, notes = self.read(Lines.ROW + groups, 'BondLength="20"')
+        atoms = {g["id"]: g["atoms"] for g in d["groups"]}
+        return [(g["atoms"], atoms.get(g.get("in"))) for g in d["groups"]], [(n["what"], n["count"]) for n in notes]
+
+    def test_a_unit_in_a_unit(self):
+        four, two, one = [1, 2, 3, 4], [2, 3], [2]
+        # (as an object of the other, whose list may name it or its atoms, or not; and by that list alone)
+        self.assertEqual(self.lie(self.inner(30, "1", self.inner(31, "3 4"))), ([(four, None), (two, four)], []))
+        self.assertEqual(self.lie(self.inner(30, "2 5", self.inner(31, "3 4"))), ([(four, None), (two, four)], []))
+        self.assertEqual(self.lie(self.inner(30, "2 5 31") + self.inner(31, "3 4")), ([(four, None), (two, four)], []))
+        # (three in one another, the innermost listed by both; and the middle one brackets that say no more)
+        self.assertEqual(self.lie(self.inner(32, "3") + self.inner(30, "1 31 32") + self.inner(31, "4 32")), ([(one, two), (four, None), (two, four)], []))
+        self.assertEqual(self.lie(self.inner(30, "1", self.inner(31, "3 4", self.inner(32, "3"), ""))), ([(four, None), (one, four)], [("group whose brackets are not drawn", 1)]))
+        # (atoms in common alone say nothing of one in another)
+        self.assertEqual(self.lie(self.inner(30, "1") + self.inner(31, "3 4")), ([(four, None), (two, None)], []))
+
+    def test_groups_that_do_not_lie_in_one_other(self):
+        said = "how a group in brackets lies in others"
+        self.assertEqual(self.lie(self.inner(30, "2 32") + self.inner(31, "5 32") + self.inner(32, "3 4")), ([([1, 2, 3], None), ([2, 3, 4], None), ([2, 3], None)], [(said, 1)]))
+        self.assertEqual(self.lie(self.inner(30, "2 31") + self.inner(31, "3 30")), ([([1, 2], None)] * 2, [("how groups in brackets lie in one another", 2)]))
+        self.assertEqual(self.lie(self.inner(30, "2 30")), ([([1], None)], []))
+
+    def test_no_more_than_sixteen_lie_in_one_another(self):
+        for n, said in ((16, []), (17, [("how a group in brackets lies in others", 1)])):
+            inside = ""
+            for i in range(n):
+                inside = self.inner(100 + i, "3 4", inside)
+            groups, notes = self.lie(inside)
+            self.assertEqual((len(groups), sum(outer is None for _, outer in groups), notes), (n, 1 + len(said), said))
+
+    def test_the_look_of_brackets_that_meno_draws_itself(self):
+        def look(sort, more="", **given):
+            return self.one("", brackets=f'<graphic id="9" GraphicType="Bracket" BracketType="{sort}" BoundingBox="50 -10 90 10" BracketUsage="Generic" {more}/>', **given)
+
+        self.assertEqual(look("RoundPair"), ({"kind": "generic", "round": True}, []))
+        self.assertEqual(look("CurlyPair"), ({"kind": "generic"}, [("pair of curly brackets", 1, "a pair of square brackets")]))
+        red = '<colortable><color r="1" g="1" b="1"/><color r="0" g="0" b="0"/><color r="1" g="0" b="0"/></colortable>'
+        self.assertEqual(look("SquarePair", 'color="4"', before=red), ({"kind": "generic"}, [("coloured pair of brackets", 1, "a pair of brackets of the usual colour")]))
+        self.assertEqual(look("SquarePair", 'color="3"'), ({"kind": "generic"}, []))
+        # (one bracket alone is left out of any other drawing; here Meno draws the group's)
+        for sort, made, said in (("Square", {}, []), ("Round", {"round": True}, []), ("Curly", {}, [("pair of curly brackets", 1, "a pair of square brackets")])):
+            self.assertEqual(look(sort, shapes=None), ({"kind": "generic", **made}, said))
+            self.assertNotIn("shapes", self.d)
+
+    def test_a_group_with_no_brackets_that_are_seen(self):
+        group = {"kind": "times", "count": "3"}
+        more = 'BracketUsage="MultipleGroup" RepeatCount="3"'
+        hidden = '<graphic id="9" Visible="no" GraphicType="Bracket" BracketType="RoundPair" BoundingBox="50 -10 90 10"/>'
+        far = '<graphic id="9" GraphicType="Bracket" BracketType="SquarePair" BoundingBox="500050 -10 500090 10"/>'
+        self.assertEqual(self.one(more, brackets="<t/>", shapes=None), (group, []))
+        self.assertEqual(self.one(more, brackets='<graphic id="9" GraphicType="Line" BoundingBox="50 -10 50 10"/>', shapes=None), (group, []))
+        self.assertEqual(self.one(more, brackets=hidden, shapes=None), (group, [("hidden pair of brackets", 1, "a pair of brackets that is seen")]))
+        self.assertEqual(self.one(more, brackets=far, shapes=None), (group, [("piece of text, line or shape placed too far out", 1, None)]))
+        # (with nothing said of what it is, there is nothing to hand over)
+        self.assertEqual(self.groups(brackets="<t/>"), (None, [("group whose brackets are not drawn", 1, None)]))
+        # (and a hidden group is not read, as nothing hidden is)
+        self.assertEqual(self.groups(more='BracketUsage="SRU" Visible="no"'), (None, []))
+
+    def test_more_pairs_than_a_group_names(self):
+        pairs = "".join(f'<graphic id="{i}" GraphicType="Bracket" BracketType="SquarePair" BoundingBox="50 -10 90 {i}"/>' for i in range(50, 59))
+        ends = "".join(f'<bracketattachment GraphicID="{i}"/>' for i in range(50, 59))
+        d, notes = self.read(Lines.ROW + pairs + f'<bracketedgroup BracketedObjectIDs="3 4" BracketUsage="Generic">{ends}</bracketedgroup>', 'BondLength="20"')
+        self.assertEqual((d["groups"], len(d["shapes"]), notes), ([{"id": 1, "atoms": [2, 3], "kind": "generic", "shapes": [1, 2, 3, 4, 5, 6, 7, 8]}], 9, []))
+
+    # a label for a chain of two, 61 and 62 behind it, at the row's end
+    LABEL = '<fragment><n id="40" p="120 100" NodeType="Nickname"><t><s>Xy</s></t><fragment id="41">{}</fragment></n></fragment>'
+
+    def test_a_label_is_held_with_all_that_stands_behind_it(self):
+        label = self.LABEL.format(Structures.INNER.replace("11", "61").replace("12", "62"))
+        for held in ("3 40", "3 61 62", "3 41"):
+            with self.subTest(held):
+                groups, notes = self.groups(held, 'BracketUsage="Generic"', beside=label)
+                self.assertEqual((groups[0]["atoms"], notes), ([2, 5], []))
+        groups, notes = self.groups("3 62", 'BracketUsage="SRU"', beside=label)
+        self.assertEqual((groups, notes), (None, [("polymer unit in brackets", 1, "a pair of plain brackets"), ("group in brackets round a part of a label", 1, None)]))
+        self.assertEqual(self.d["shapes"][0]["around"], [2, 5])
+
+    def test_a_group_of_which_not_all_is_in_the_drawing(self):
+        plain = ("polymer unit in brackets", 1, "a pair of plain brackets")
+        self.assertEqual(self.groups("3 4 77", 'BracketUsage="SRU"'), (None, [plain, ("atom in brackets that is not in the drawing", 1, None)]))
+        for held in ("", "6 7", "9", "77"):
+            with self.subTest(held):
+                groups, notes = self.groups(held, 'BracketUsage="SRU"')
+                self.assertEqual((groups, notes[0], len(notes)), (None, plain, 2))
+                self.assertEqual(notes[1][0], "atom in brackets that is not in the drawing" if held == "77" else "group in brackets that names no atom")
+        # (a structure too far out is not there)
+        far = '<fragment id="70"><n id="71" p="500000 0"/></fragment>'
+        self.assertEqual(self.groups("3 70", 'BracketUsage="SRU"', beside=far)[1][1:], [plain, ("atom in brackets that is not in the drawing", 1, None)])
+
+    def test_the_groups_of_a_second_page(self):
+        def page(group):
+            return Lines.ROW + Lines.PAIR.format("") + Lines.GROUP.format("3 4", group, 9)
+
+        d, notes = self.read(page('BracketUsage="SRU"') + '</page><page>' + page('BracketUsage="MultipleGroup" RepeatCount="3"'), 'BondLength="20"')
+        self.assertEqual(notes, [])
+        self.assertEqual(d["groups"], [{"id": 1, "atoms": [2, 3], "kind": "unit", "count": "n", "shapes": [1]}, {"id": 2, "atoms": [6, 7], "kind": "times", "count": "3", "shapes": [2]}])
+
+    def test_more_groups_than_a_drawing_holds_are_brackets_alone(self):
+        for n in (500, 501):
+            d, notes = self.read(Lines.ROW + Lines.PAIR.format("") + Lines.GROUP.format("3 4", 'BracketUsage="SRU"', 9) + self.inner(0, "3") * (n - 1), 'BondLength="20"')
+            self.assertEqual(d["shapes"][0]["around"], [2, 3])
+            if n == 500:
+                self.assertEqual((len(d["groups"]), notes), (500, []))
+        self.assertNotIn("groups", d)
+        self.assertEqual([(n["what"], n["count"], n["how"]) for n in notes], [
+            ("polymer unit in brackets", 1, "nearly"), ("groups in brackets past what a drawing holds", 501, "left-out"), ("groups in brackets there a number of times", 500, "left-out"),
+        ])
+
+    def test_more_atoms_in_groups_than_a_drawing_holds(self):
+        many = '<fragment id="1">' + "".join(f'<n id="{i}" p="{i} 0"/>' for i in range(2, 1002)) + "</fragment>"
+        for n, given in ((100, 100), (101, None)):
+            d, notes = self.read(many + self.inner("", "1") * n)
+            self.assertEqual((len(d["atoms"]), len(d["groups"]) if "groups" in d else None), (1000, given))
+        self.assertIn(("groups in brackets past what a drawing holds", 101), [(n["what"], n["count"]) for n in notes])
+
+    TAGGED = '<graphic id="9" GraphicType="Bracket" BracketType="SquarePair" BoundingBox="50 -10 90 10"><objecttag Name="x" {}><t p="92 12"><s>{}</s></t></objecttag></graphic>'
+
+    def test_words_the_file_ties_to_the_brackets_are_not_there_twice(self):
+        tag = ("tag on a thing", 1, None)
+        for words, more, said in (("n", 'BracketUsage="SRU"', []), ("3", 'BracketUsage="MultipleGroup" RepeatCount="3"', []), ("3", 'BracketUsage="SRU"', [tag]), ("n", 'BracketUsage="Monomer"', [tag]), ("n", "", [tag]), ("", 'BracketUsage="Monomer"', [tag])):
+            with self.subTest(words, more=more):
+                self.assertEqual(self.groups(more=more, brackets=self.TAGGED.format("", words))[1], said)
+                self.assertNotIn("captions", self.d)
+        self.assertEqual(self.groups(more='BracketUsage="SRU"', brackets=self.TAGGED.format('Visible="no"', "Xx"))[1], [])
+        # (on brackets of no group, as on any other thing)
+        self.assertEqual([n["what"] for n in self.read(Lines.ROW + self.TAGGED.format("", "n"))[1]], ["tag on a thing"])
+
+    def test_words_that_only_stand_beside_the_brackets_stay(self):
+        words = '<t id="30" p="92 12" BoundingBox="92 2 98 12"><s>n</s></t>'
+        self.assertEqual(self.groups(more='BracketUsage="SRU"', beside=words)[1], [])
+        self.assertEqual([c["text"] for c in self.d["captions"]], ["n"])
+        # (and those that the group lists: it says that it holds them, as it does its atoms)
+        self.assertEqual(self.groups("3 4 30", 'BracketUsage="SRU"', beside=words)[1], [("word or shape that brackets hold", 1, None)])
+        self.assertEqual([c["text"] for c in self.d["captions"]], ["n"])
+
+    def test_what_does_not_read_is_not_taken_for_not_there(self):
+        plain, bad = ("polymer unit in brackets", 1, "a pair of plain brackets"), ("value that does not read", 1, None)
+        self.assertEqual(self.groups(more='BracketUsage="SRU"', on_pair='PolymerRepeatPattern="Xx"'), (None, [plain, bad]))
+        self.assertEqual(self.groups(more='BracketUsage="SRU"', on_pair='BracketUsage="19"'), (None, [plain, bad]))
+        # (a list of one in it: those of the other alone would be told as all)
+        self.assertEqual(self.groups(more='BracketUsage="SRU"', beside=self.inner(20, "x", more="")), ([{"id": 1, "atoms": [2, 3], "kind": "unit", "count": "n", "shapes": [1]}], [("group whose brackets are not drawn", 1, None), bad]))
+        self.assertEqual(self.groups("3 20", more='BracketUsage="SRU"', beside=self.inner(20, "x", more="")), (None, [plain, ("group whose brackets are not drawn", 1, None), bad]))
+
+    def test_a_file_that_breaks_off_in_a_group(self):
+        whole = paper(Lines.ROW + Lines.PAIR.format("") + Lines.GROUP.format("3 4", 'BracketUsage="SRU"', 9), 'BondLength="20"')
+        d, notes = self.taken(whole[: whole.index('<bracketattachment id="12"')])
+        self.assertNotIn("groups", d)
+        self.assertNotIn("around", d["shapes"][0])
+        self.assertEqual([n["what"] for n in notes][:1], ["polymer unit in brackets"])
+        # (and in a structure that a group before it is of)
+        whole = paper(self.inner(20, "1") + Lines.ROW)
+        d, notes = self.taken(whole[: whole.index('<n id="5"')])
+        self.assertEqual((len(d["atoms"]), "groups" in d, notes[0]["what"]), (3, False, "group in brackets there a number of times"))
 
 
 class Alternatives(Reading):
@@ -1079,7 +1365,7 @@ class Alternatives(Reading):
         pair = '<graphic id="70" GraphicType="Bracket" BracketType="SquarePair" BoundingBox="-10 10 80 70"/><bracketedgroup BracketedObjectIDs="20"><bracketattachment GraphicID="70"/></bracketedgroup>'
         d, notes = self.drawn(self.group(self.NAME + self.one(30, 0, 60)) + pair)
         self.assertEqual(d["shapes"][0]["around"], [1, 2])
-        self.assertEqual([(n["what"], n["count"]) for n in notes], [("word or shape that brackets hold", 1), ("alternative group", 1)])
+        self.assertEqual([(n["what"], n["count"]) for n in notes], [("alternative group", 1), ("word or shape that brackets hold", 1)])
 
     def test_a_name_too_far_out_is_left_out_and_the_structures_kept(self):
         d, notes = self.drawn(self.group(self.NAME + self.one(30, 0, 60) + self.one(40, 50, 60), 'TextFrame="900000 0 900010 10"'))
@@ -1379,7 +1665,7 @@ class Curves(Reading):
             f'<curve id="2" CurvePoints="{self.ARCH}"/><graphic id="3" GraphicType="Bracket" BracketType="SquarePair" BoundingBox="-50 -50 70 15"/>'
             '<bracketedgroup BracketedObjectIDs="901 2"><bracketattachment GraphicID="3"/></bracketedgroup>'
         )
-        self.assertEqual([(n["what"], n["on"]) for n in notes], [("word or shape that brackets hold", {"shapes": [1]}), ("curve", {"inks": [1]})])
+        self.assertEqual([(n["what"], n["on"]) for n in notes], [("curve", {"inks": [1]}), ("word or shape that brackets hold", {"shapes": [1]})])
 
 
 class ArcsAndPictures(Reading):

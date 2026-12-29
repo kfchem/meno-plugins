@@ -126,6 +126,7 @@ class _Reader:
                 self.value(made, tag, data)
         except ValueError:
             self.file.damaged += 1
+            made.unread.add(tables.PROPERTY_TAGS.get(tag))
 
     def value(self, made, tag, data):
         name = tables.PROPERTY_TAGS.get(tag)

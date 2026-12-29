@@ -62,7 +62,7 @@ Of a CDX file:
 | A curve with a head; an arc with one, where the file gives both its ends | a curved arrow, given to Meno as a line with its heads: Meno ties its ends to the atoms and bonds under them, or leaves it out and says so |
 | Rectangles, circles, pairs of brackets | the same shapes |
 | Pairs of atoms a reaction step says are one | one atom-map number for each such atom, the same from step to step |
-| A group in brackets | its brackets, a pair or two single ones that make one, round the atoms the group holds |
+| A group in brackets (*Groups in brackets*, below) | what the file says of it - a repeat unit, a part there three times, a component of a mixture - with its count; and its brackets, a pair or two single ones that make one, round the atoms the group holds |
 | "+" that a reaction step names | a plus sign; where the file gives words no box, at about its place, and said |
 | A symbol that is a letter: a dagger, a double dagger, a plus or a minus sign (*Symbols*, below) | words of that one letter, their middle at the symbol's |
 | A picture held as PNG or JPEG (*Pictures*, below) | that picture, its middle and its size those of its box |
@@ -70,8 +70,10 @@ Of a CDX file:
 **Said as read nearly:** ionic and three-centre bonds and orders Meno does not
 have (single bonds), wedges and wavy lines on aromatic bonds (plain bonds),
 hollow and wavy wedges, dotted lines, half and hollow arrow heads, arrows of the
-newer kind (plain arrows), curves with no head (handwriting), bold curved arrows (of the usual width), curly brackets, groups in brackets that are there a number of times, polymer units and
-mixtures (plain brackets: the count, the label and the use are not kept),
+newer kind (plain arrows), curves with no head (handwriting), bold curved arrows (of the usual width), curly brackets,
+coloured brackets of a group (of the usual colour), its hidden brackets (seen), groups whose count
+the file does not give (with no count), groups in brackets that cannot be handed over (plain
+brackets: the count, the label and the use are not kept),
 turned, underlined and outlined words, words of several sizes, words set above,
 below, automatically or as is best (set to the left), words and plus signs whose
 place is estimated for want of a box, symbols that are a letter, groups of
@@ -82,19 +84,16 @@ specification gives no number for.
 **Said as left out:** curves that are filled, shaded or doubled, or whose points
 do not make whole pieces, arcs, curved arrows that are an arc whose ends the file
 does not give or an arrow of the newer kind, curves behind a label, orbitals,
-ovals that are no circles, symbols that are no letter, single brackets of no group, arrows whose ends
+ovals that are no circles, symbols that are no letter, single brackets of no group that is handed over, arrows whose ends
 the file does not give, pictures that are not PNG or JPEG, spectra, tables,
-TLC plates, groups in brackets whose brackets are not drawn, the alternatives that
+TLC plates, how the units of a ladder polymer are turned, groups in brackets that say no more and
+whose brackets are not drawn, the alternatives that
 an atom holds behind its label, groups of alternatives of which no structure is
 drawn, a molecule's marks as racemic,
 absolute or relative, enhanced stereo groups with a number that is not 1 to 9999,
 hydrogens shown as a dot or a dash, a stated number of hydrogens over 20, atom
 numbers and query limits. Things and properties the specification does not list
 are passed over and named.
-
-Brackets are round all the atoms of their group or are given with none: where the
-group names an atom the drawing does not have, that is said, and so are the words
-and shapes a group holds, which brackets in Meno do not.
 
 An atom has one map number in Meno. Where the pairs a file states cannot be told by
 one - two atoms become a third, and one of them a fourth as well - or one of a
@@ -243,6 +242,52 @@ the picture it is called, Meno checks.
 A Meno that does not say what it takes of pictures gets none: every embedded
 object is then said as left out. Which picture is in front of which is not kept.
 What is left out takes no room on the page, but for a picture of no size.
+
+## Groups in brackets
+
+A group in brackets is handed to Meno as what the file says it is, with its atoms.
+Meno makes it its own repeat unit, or another of its marks of the kind, and draws
+the brackets and the count itself: so the formula is that of the whole compound,
+and a unit there "n" times has none.
+
+| In the file | In the answer |
+| --- | --- |
+| A structural repeating unit | `unit`, its count the label the file gives it; "n" where it gives none, which is what the specification says of one with no label |
+| A group there a number of times | `times`, its count that number, with no fraction where it has none: "3", "1.5" |
+| A monomer, a mer, a copolymer, an alternating, random or block one, a crosslink, a graft, a modification | `monomer`, `mer`, `copolymer`, `alternating`, `random`, `block`, `crosslink`, `graft`, `modification` |
+| A component; an unordered and an ordered mixture | `component`, with its place among the others where the file gives one from 1 to 999; `mixture` and `formulation` |
+| A generic polymer; any polymer | `generic`; `anyPolymer` |
+| No use given, or one of the two the specification keeps unused | no group: its brackets alone |
+| Copies joined head to head, or either way | `joined`; head to tail is not said |
+
+- **What a group is for, how its copies are joined and how a ladder's units are
+  turned** can stand on its brackets and on the group. The specification reads
+  them from the brackets, and so does the plugin; where the brackets say nothing, or
+  are not in the file, it takes what the group itself says. A group of two
+  brackets that say different things is its brackets alone, and that is said.
+- **A count is never made up.** Where the file does not say how many times a group is
+  there, or gives a number that is not above 0, none is given, and that is said. So is
+  a count of more than 20 letters, or of more than one line.
+- **Words.** The specification does not say where a count is drawn, nor of any
+  words that they are one. It lets a thing carry words in a tag, to show one of
+  its properties: words in a tag on a group's brackets that are its count, letter for
+  letter, are not said as left out, as Meno draws the count. Words that only stand
+  beside the brackets stay words, and so do those a group lists among the things in it.
+- **What is in a group**: the atoms it lists, those of the structures and groups it
+  lists, and those of the groups in it. Bonds are passed over; words and shapes
+  are said, which groups in Meno do not hold. A label is in it where it is listed itself,
+  or all the atoms behind it are.
+- **A group in another** names the innermost it lies in. One in two that do
+  not lie in each other, two that lie in each other, and one more than 16 deep
+  name none, and that is said.
+- **Brackets alone, and said**: a group that lists an atom the drawing does not
+  have, no atom at all, or some of the atoms behind a label and not all; one whose use,
+  joining or list does not read, or that the file breaks off in; and every
+  group of a file that has more than 500, or more than 100000 atoms in them, one in
+  several counted in each. A drawing in Meno holds no more of them, and would be
+  refused with them.
+- **A group with no brackets drawn** is handed over as any other. Meno draws them
+  for it, hidden ones too, and says of those that they are seen.
 
 ## Where the specification leaves something open
 

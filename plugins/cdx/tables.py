@@ -261,12 +261,12 @@ PROPERTIES = _rows(
 0A22 LipSize string quiet
 0A23 CurvePoints points read
 0A24 BracketUsage one:BracketUsage read
-0A25 PolymerRepeatPattern string quiet
-0A26 PolymerFlipType string quiet
+0A25 PolymerRepeatPattern one:PolymerRepeatPattern read
+0A26 PolymerFlipType one:PolymerFlipType read
 0A27 BracketedObjectIDs ids read
-0A28 RepeatCount string quiet
-0A29 ComponentOrder string quiet
-0A2A SRULabel string quiet
+0A28 RepeatCount number read
+0A29 ComponentOrder integer read
+0A2A SRULabel string read
 0A2B GraphicID id read
 0A2C BondID string quiet
 0A2D InnerAtomID string quiet
@@ -395,6 +395,8 @@ ONE_OF = {
         "Unspecified Unused1 Unused2 SRU Monomer Mer Copolymer CopolymerAlternating CopolymerRandom CopolymerBlock Crosslink "
         "Graft Modification Component MixtureUnordered MixtureOrdered MultipleGroup Generic Anypolymer"
     ),
+    "PolymerRepeatPattern": _named("HeadToTail HeadToHead EitherUnknown"),
+    "PolymerFlipType": _named("Unspecified NoFlip Flip"),
     "EnhancedStereoType": _named("Unspecified None Absolute Or And"),
 }
 # the name each number stands for (a second line put on its side by hand has 256 more; a lone pair drawn as a bar is 13)
@@ -435,7 +437,7 @@ PICTURES = {"PNG": "image/png", "JPEG": "image/jpeg"}
 OTHER_FORMS = ("MacPICT", "WindowsMetafile", "OLEObject", "EnhancedMetafile", "GIF", "TIFF", "BMP")
 # the types (decode.py) of those that are held otherwise than as an attribute of the type in the table above
 IN_BYTES = {
-    **dict.fromkeys(("Comment", "Header", "Footer", "AtomNumber"), "words"),
+    **dict.fromkeys(("Comment", "Header", "Footer", "AtomNumber", "SRULabel"), "words"),
     **dict.fromkeys(("LabelSize", "CaptionSize"), "twentieths"),
     **dict.fromkeys(("color", "LabelFont", "CaptionFont", "LabelFace", "CaptionFace", "NumHydrogens"), "unsigned"),
     **dict.fromkeys(("FreeSites", "SubstituentsUpTo", "SubstituentsExactly"), "unsigned-text"),
@@ -443,6 +445,7 @@ IN_BYTES = {
     **dict.fromkeys(("ArrowHeadHead", "ArrowHeadTail", "FillType"), "integer-text"),
     **dict.fromkeys(("ImplicitHydrogens", "HDot", "HDash", "RxnChange"), "present"),
     "WordWrapWidth": "integer",
+    "RepeatCount": "double",
     # (in tenths of a degree here and in degrees in XML)
     "AngularSize": "tenths",
     "BondLength": "coordinate",
@@ -559,6 +562,7 @@ ONE = {
     "bold curved arrows": "bold curved arrow",
     "bold lines": "bold line",
     "circles of no size": "circle of no size",
+    "coloured brackets": "coloured pair of brackets",
     "crossed-out arrows of another kind": "crossed-out arrow of another kind",
     "curly brackets": "pair of curly brackets",
     "curved arrows": "curved arrow",
@@ -573,16 +577,26 @@ ONE = {
     "dashed curves": "dashed curve",
     "filled, shaded or doubled curves": "filled, shaded or doubled curve",
     "graphics of no kind given": "graphic of no kind given",
-    "groups in brackets, as a repeat unit": "group in brackets, as a repeat unit",
+    "groups in brackets past what a drawing holds": "group in brackets past what a drawing holds",
+    "groups in brackets round a part of a label": "group in brackets round a part of a label",
+    "groups in brackets that name no atom": "group in brackets that names no atom",
     "groups in brackets there a number of times": "group in brackets there a number of times",
+    "groups in brackets whose count is too long": "group in brackets whose count is too long",
+    "groups in brackets whose count the file does not give": "group in brackets whose count the file does not give",
+    "groups whose brackets are not drawn": "group whose brackets are not drawn",
+    "groups whose brackets say different things of them": "group whose brackets say different things of it",
     "half-headed arrows": "half-headed arrow",
+    "hidden brackets": "hidden pair of brackets",
     "hollow arrows": "hollow arrow",
+    "how groups in brackets lie in one another": "how a group in brackets lies in others",
+    "how the units of ladder polymers are turned": "how the units of a ladder polymer are turned",
     "lines and shapes with no place": "line or shape with no place",
     "lines and shapes behind labels": "line or shape behind a label",
     "mixtures and their parts in brackets": "mixture or part of one in brackets",
     "lines of no length": "line of no length",
     "orbitals": "orbital",
     "ovals whose shorter axis the file does not give": "oval whose shorter axis the file does not give",
+    "places of components in a mixture": "place of a component in a mixture",
     "plus signs whose box the file does not give": "plus sign whose box the file does not give",
     "polymer units in brackets": "polymer unit in brackets",
     "rounded corners": "shape with rounded corners",
@@ -613,8 +627,11 @@ ONE = {
     # what a thing is drawn as (`as`)
     "arrows with no cross": "an arrow with no cross",
     "bonds to a point": "a bond to a point",
+    "brackets of the usual colour": "a pair of brackets of the usual colour",
+    "brackets that are seen": "a pair of brackets that is seen",
     "curved arrows of the usual width": "a curved arrow of the usual width",
     "dashed bonds": "a dashed bond",
+    "groups with no count": "a group with no count",
     "handwriting": "handwriting",
     "handwriting with no dashes": "handwriting with no dashes",
     "labels in one": "a label in one",

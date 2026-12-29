@@ -27,6 +27,8 @@ class Obj:
     where: str = ""
     # whether the file breaks off in it
     cut: bool = False
+    # the names of its properties that do not read as their type: not told, and not to be taken for not there
+    unread: set = field(default_factory=set)
 
     def get(self, name, default=None):
         return self.props.get(name, default)

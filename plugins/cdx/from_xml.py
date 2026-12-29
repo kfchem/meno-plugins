@@ -75,6 +75,7 @@ class _Reader:
                 value = decode.decode(kind, text)
             except (ValueError, OverflowError):
                 self.file.damaged += 1
+                made.unread.add(name)
                 continue
             if name == "id":
                 made.id = value

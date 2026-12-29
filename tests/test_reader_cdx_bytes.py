@@ -278,14 +278,47 @@ def behind():
     )
 
 
-def bracket(i, sort, name, left, top, right, bottom, *given):
+def bracket(i, sort, name, left, top, right, bottom, *given, inside=()):
     place = (0x0204, coord(top, left, bottom, right), "BoundingBox", f"{left} {top} {right} {bottom}")
-    return thing(GRAPHIC, "graphic", i, [place, (0x0A00, i16(6), "GraphicType", "Bracket"), (0x0A06, i16(sort), "BracketType", name), *given])
+    return thing(GRAPHIC, "graphic", i, [place, (0x0A00, i16(6), "GraphicType", "Bracket"), (0x0A06, i16(sort), "BracketType", name), *given], *inside)
+
+
+def use(n):
+    """What brackets are for, by its number."""
+    return 0x0A24, i8(n), "BracketUsage", USES[n]
 
 
 def bracketed(i, held, use, *graphics, inside=()):
     ends = [thing(0x8018, "bracketattachment", i + n, [(0x0A2B, u32(g), "GraphicID", g)]) for n, g in enumerate(graphics, 1)]
     return thing(0x8017, "bracketedgroup", i, [id_list(0x0A27, "BracketedObjectIDs", *held), *use], *ends, *inside)
+
+
+# (in the order of their numbers, 0 to 18)
+USES = (
+    "Unspecified Unused1 Unused2 SRU Monomer Mer Copolymer CopolymerAlternating CopolymerRandom CopolymerBlock Crosslink Graft Modification Component "
+    "MixtureUnordered MixtureOrdered MultipleGroup Generic Anypolymer"
+).split()
+
+
+def label(words):
+    return 0x0A2A, plain(words.encode())[4:], "SRULabel", words
+
+
+def uses():
+    """Two atoms in a group for each use there is, whose brackets are nowhere; and round the same two, brackets that say of
+    a repeating unit what the groups they are of do not: head to head, turned, and either way, with a label, or with none
+    and the letter n in a tag of theirs; a part there one and a half times; and the second part of a mixture."""
+    pattern = [(0x0A25, i8(n), "PolymerRepeatPattern", name) for n, name in enumerate(("HeadToTail", "HeadToHead", "EitherUnknown"))]
+    tag = thing(0x8011, "objecttag", 90, [(0x0008, plain(b"x")[4:], "Name", "x")], shown(91, "n"))
+    return together(
+        thing(FRAGMENT, "fragment", 1, [], atom(2, 40, 0), atom(3, 60, 0), link(4, 2, 3)),
+        *(bracketed(100 + n, (2, 3), [use(n)]) for n in range(19)),
+        bracket(21, 1, "SquarePair", 30, -10, 70, 10, use(3), pattern[1], (0x0A26, i8(2), "PolymerFlipType", "Flip"), inside=[tag]),
+        bracket(22, 0, "RoundPair", 30, -10, 70, 10, use(3), pattern[2]),
+        bracketed(40, (2, 3), [], 21), bracketed(50, (2, 3), [label("m"), pattern[0]], 22),
+        bracketed(60, (2, 3), [use(16), (0x0A28, struct.pack("<d", 1.5), "RepeatCount", "1.5")]),
+        bracketed(70, (2, 3), [use(13), (0x0A29, i16(2), "ComponentOrder", "2")]),
+    )
 
 
 def brackets():
@@ -400,7 +433,7 @@ def sides():
     )
 
 
-DRAWINGS = {"words to each side": sides, "newer arrows": newer, "curves": curves, "far out": far_out, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
+DRAWINGS = {"words to each side": sides, "newer arrows": newer, "curves": curves, "far out": far_out, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "uses of brackets": uses, "alternatives": alternatives}
 
 
 def to_xml(text):
@@ -491,8 +524,27 @@ class BothForms(Bytes):
     def test_the_groups_in_brackets_as_worked_out_by_hand(self):
         d, notes = self.taken(file(brackets()[0], document=TABLES))
         self.assertEqual([(s["x0"], s["x1"], s.get("round"), s["around"]) for s in d["shapes"]], [(-1.8, 1.8, None, [2, 3]), (-3.6, 3.6, True, [1, 2, 3, 4])])
+        self.assertEqual(d["groups"], [
+            {"id": 1, "atoms": [1, 2, 3, 4], "kind": "unit", "count": "n", "round": True, "shapes": [2]}, {"id": 2, "atoms": [2, 3], "kind": "times", "count": "3", "in": 1, "shapes": [1]},
+        ])
+        self.assertEqual([(n["what"], n["count"], n.get("on")) for n in notes], [("group whose brackets are not drawn", 1, None)])
+
+    def test_the_uses_of_brackets_as_worked_out_by_hand(self):
+        d, notes = self.taken(file(uses()[0], document=TABLES))
+        self.assertTrue(all(g["atoms"] == [1, 2] for g in d["groups"]))
+        self.assertEqual([g["id"] for g in d["groups"]], list(range(1, 21)))
+        kinds = [{**g, "id": 0, "atoms": []} for g in d["groups"]]
+        self.assertEqual([k["kind"] for k in kinds[:16]], [
+            "unit", "monomer", "mer", "copolymer", "alternating", "random", "block", "crosslink", "graft", "modification", "component", "mixture", "formulation", "times", "generic", "anyPolymer",
+        ])
+        self.assertEqual([k.get("count") for k in kinds[:16]], ["n", *[None] * 15])
+        bare = {"id": 0, "atoms": []}
+        self.assertEqual(kinds[16:], [
+            {**bare, "kind": "unit", "count": "n", "joined": "head-to-head", "shapes": [1]}, {**bare, "kind": "unit", "count": "m", "joined": "either", "round": True, "shapes": [2]},
+            {**bare, "kind": "times", "count": "1.5"}, {**bare, "kind": "component", "order": 2},
+        ])
         self.assertEqual([(n["what"], n["count"], n.get("on")) for n in notes], [
-            ("group in brackets, as a repeat unit", 1, None), ("group in brackets there a number of times", 1, {"shapes": [1]}), ("polymer unit in brackets", 1, {"shapes": [2]}),
+            ("groups whose brackets are not drawn", 3, None), ("group in brackets whose count the file does not give", 1, {"atoms": [1]}), ("how the units of a ladder polymer are turned", 1, {"shapes": [1]}),
         ])
 
     def test_the_pages_as_worked_out_by_hand(self):
@@ -946,10 +998,26 @@ class Values(Bytes):
             (0x0603, "DoublePosition", {0: "Center", 1: "Right", 2: "Left", 256: "Center", 257: "Right", 258: "Left"}),
             (0x0701, "Justification", {-1: "Right", 0: "Left", 1: "Center", 2: "Full", 6: "Best"}),
             (0x0A06, "BracketType", {0: "RoundPair", 1: "SquarePair", 5: "Round"}),
+            (0x0A24, "BracketUsage", dict(enumerate(USES))),
+            (0x0A25, "PolymerRepeatPattern", {0: "HeadToTail", 1: "HeadToHead", 2: "EitherUnknown"}),
+            (0x0A26, "PolymerFlipType", {0: "Unspecified", 1: "NoFlip", 2: "Flip"}),
         ):
             for n, value in values.items():
                 self.assertEqual(self.props(prop(tag, i16(n))), {name: value})
         self.assertEqual((self.model(obj(NODE, 1, prop(0x0601, i16(15)))).damaged, self.props(prop(0x0601, i16(15)))), (1, {}))
+
+    def test_a_count_is_a_number_of_eight_bytes(self):
+        for v in (3.0, 1.5, -1.0):
+            self.assertEqual(self.props(prop(0x0A28, struct.pack("<d", v))), {"RepeatCount": v})
+        for bad in (struct.pack("<f", 3), struct.pack("<d", float("inf")), struct.pack("<d", float("nan")), b""):
+            self.assertEqual((self.model(obj(NODE, 1, prop(0x0A28, bad))).damaged, self.props(prop(0x0A28, bad))), (1, {}))
+        self.assertEqual(self.props(prop(0x0A29, i16(2))), {"ComponentOrder": 2})
+
+    def test_a_label_that_does_not_read_is_no_label_left_out(self):
+        row = obj(FRAGMENT, 1, obj(NODE, 2, place(0, 0)))
+        for given, count, said in ((b"", "n", []), (prop(0x0A2A, u16(0) + b"m"), "m", []), (prop(0x0A2A, b"m"), None, ["group in brackets whose count the file does not give", "value that does not read"])):
+            d, notes = self.page(row, obj(0x8017, 3, prop(0x0A27, u32(2)), prop(0x0A24, i8(3)), given))
+            self.assertEqual((d["groups"][0].get("count"), [n["what"] for n in notes]), (count, said))
 
     def test_bond_orders_are_bits(self):
         for bits, orders in ((1, "1"), (2, "2"), (4, "3"), (8, "4"), (0x40, "0.5"), (0x80, "1.5"), (3, "1 2"), (0x1000, "dative"), (0x4000, "hydrogen"), (0x8000, "threecenter")):
