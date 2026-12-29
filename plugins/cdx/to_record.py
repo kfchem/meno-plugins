@@ -6,6 +6,7 @@ made 1.8 units long. What the drawing cannot hold, or this plugin does not read 
 never guessed at: no label is read for its chemistry, and nothing is moved.
 """
 
+import itertools
 import math
 import re
 import statistics
@@ -78,10 +79,8 @@ LETTERS = {"Dagger": "\u2020", "DoubleDagger": "\u2021", "Plus": "+", "Minus": "
 NO_SIDES = ("Above", "Below", "Auto", "Best")
 # what gives a curve a head, whole or half: at its start, and at its end
 CURVE_HEADS = (frozenset(("HeadAtStart", "HalfHeadAtStart")), frozenset(("HeadAtEnd", "HalfHeadAtEnd")))
-# what a curve is besides that a pen's stroke is not, nor a curved arrow; and the properties that may say it has a head or
-# a fill, whose values the published text does not give
+# what a curve is besides that a pen's stroke is not, nor a curved arrow
 NO_STROKES = frozenset(("Filled", "Shaded", "Doubled"))
-UNTOLD_OF_CURVES = ("ArrowHeadHead", "ArrowHeadTail", "FillType")
 # the furthest a stroke along a curve is from the curve, in a drawing's units: a 360th of a usual bond, far less than its
 # line is wide
 STROKE_WITHIN = 0.005
@@ -96,6 +95,16 @@ STEREO_MOST = 9999
 # how deep in one another the structures behind labels are read, and the most atoms, bonds and ways out behind one
 BEHIND_DEEP = 8
 BEHIND_ATOMS, BEHIND_BONDS, BEHIND_WAYS = 500, 1000, 24
+# how a bond is drawn that says nothing of either end (`drawn_from`)
+EVEN = ("Solid", None), ("Bold", None), ("Hash", None)
+# what the words and the numbers of an arrow's newer properties say there is at an end of it: of half a head there are
+# several words, each with "half" in it, and of any other word or number it is not told
+HEADS_GIVEN = {**dict.fromkeys(("", "none", "unspecified", "0", "1"), "none"), **dict.fromkeys(("full", "2"), "whole")}
+# the side of its atom a label runs to, by how the file says it is aligned there: one aligned at its left end runs to the
+# right
+LABEL_SIDES = {"Left": "right", "Right": "left", "Above": "above", "Below": "below"}
+# both bits of a run's face at once: a formula
+FORMULA = tables.LOW | tables.HIGH
 # how far from the middle a drawing goes
 FAR = 5000
 # the shortest an arrow is, and the least width of words
@@ -303,16 +312,21 @@ class _Walk:
 
         for (what, how, as_), (count, on) in self.said.items():
             put(what, count, how, as_, on)
-        for names, words in ((self.file.unknown_objects, "things"), (self.file.unknown_props, "properties")):
-            for name, count in names.items():
-                put(words, count, "left-out", named=f" named {name}")
+        for name, count in self.file.unknown_objects.items():
+            put("things", count, "left-out", named=f" named {name}")
         if self.file.damaged:
             put("values that do not read", self.file.damaged, "damaged")
         if self.file.broken:
             put(f"rest of the file, from {self.file.broken}", 1, "damaged")
-        if len(out) > SAID_MOST:
-            rest = out[SAID_MOST - 1:]
-            out[SAID_MOST - 1:] = [{"what": "other things, of further kinds", "count": sum(n["count"] for n in rest), "how": "left-out"}]
+        # (what is lost comes before what is there in another look; and last, as one, the kinds of settings not known)
+        out.sort(key=lambda n: n["how"] == "nearly")
+        settings = len(self.file.unknown_props)
+        most = SAID_MOST - bool(settings)
+        if len(out) > most:
+            rest = out[most - 1:]
+            out[most - 1:] = [{"what": "other things, of further kinds", "count": sum(n["count"] for n in rest), "how": "left-out"}]
+        if settings:
+            put("settings this reader does not know", settings, "left-out")
         return out
 
     # the file's objects, each where it is read
@@ -701,8 +715,8 @@ class _Walk:
                 atoms += its
                 held += [{**b, **{key: b[key] + first for key in ("a1", "a2", "narrow") if key in b}} for b in its_bonds]
             else:
-                # (its colour and its weight are the look of a label that is not drawn)
-                atoms.append((n, {key: v for key, v in atom.items() if key not in ("color", "weight")}))
+                # (its colour, its weight and its side are the look of a label that is not drawn)
+                atoms.append((n, {key: v for key, v in atom.items() if key not in ("color", "weight", "labelSide")}))
                 its_ways = [0] * len(met[id(n)])
             for bond, way in zip(met[id(n)], its_ways):
                 place[id(n), id(bond)] = first + way
@@ -718,13 +732,14 @@ class _Walk:
                 held.append(made)
         leaves = {}
         for n in ways:
-            # (a way out with several bonds, or one drawn as a wedge, says more than which atom it leaves from)
-            if len(met[id(n)]) != 1 or (bond := met[id(n)][0]).get("Display", "Solid") != "Solid":
+            # (a way out with several bonds says more than which atom it leaves from)
+            if len(met[id(n)]) != 1:
                 return None
+            bond = met[id(n)][0]
             other = next(e for e in (near[bond.get("B")], near[bond.get("E")]) if e is not n)
             if id(other) in outer:
                 return None
-            leaves[id(n)] = (place[id(other), id(bond)], bond.get("Order", frozenset("1")))
+            leaves[id(n)] = (place[id(other), id(bond)], bond.get("Order", frozenset("1")), self.drawn_from(bond, n))
         if len(atoms) > BEHIND_ATOMS or len(held) > BEHIND_BONDS or len(ways) > BEHIND_WAYS:
             return None
         if any(abs(side - from_) > FAR for n in own for side, from_ in zip(self.at(n.get("p")), self.behind_at)):
@@ -738,7 +753,7 @@ class _Walk:
         if not ways or len(bonds) != len(ways) and (bonds or depth > 1):
             return None
         if not bonds:
-            return [leaves[id(n)][0] for n in ways]
+            return None if any(drawn not in EVEN for *_, drawn in leaves.values()) else [leaves[id(n)][0] for n in ways]
         order = [leaves[id(n)] for n in ways]
         if len(set(order)) > 1:
             outer, inner = node.get("BondOrdering", ()), fragment.get("ConnectionOrder", ())
@@ -748,9 +763,19 @@ class _Walk:
             to = dict(zip(outer, (by_id[i] for i in inner)))
             order = [to[b.id] for b in bonds]
         # (a way out is drawn single as a rule, whatever the bond to the label is; another order must be that bond's)
-        if any(says not in (frozenset("1"), b.get("Order", frozenset("1"))) for b, (_, says) in zip(bonds, order)):
+        if any(says not in (frozenset("1"), b.get("Order", frozenset("1"))) for b, (_, says, _) in zip(bonds, order)):
             return None
-        return [place for place, _ in order]
+        # (so it is drawn plain; one of one width all along says nothing of either end, and the bond on the page is the one that
+        # counts; one drawn as the bond to the label is, that bond again, says nothing more either)
+        far = [next((n for n in (b.get("B"), b.get("E")) if n != node.id), None) for b in bonds]
+        if any(drawn not in (*EVEN, self.drawn_from(b, end)) for b, (*_, drawn), end in zip(bonds, order, far)):
+            return None
+        return [place for place, *_ in order]
+
+    def drawn_from(self, bond, end):
+        """How a bond is drawn, and of a wedge whether it is narrow at `end`, one of its two ends: an atom, or its id."""
+        kind, narrow = re.fullmatch("(.*?)(Begin|End)?", bond.get("Display", "Solid")).groups()
+        return kind, narrow and bond.get(narrow[0]) == getattr(end, "id", end)
 
     def inner_bond(self, bond, a, b):
         """A bond of a structure behind a label; none for a dative one, whose direction has no place there."""
@@ -812,8 +837,10 @@ class _Walk:
         words = self.label(label[0], node, i) if label else None
         several = kind in ("MultiAttachment", "VariableAttachment")
         if words:
-            # (the name of a group of alternatives, as the file says this one is, may be a number of Meno's R atom)
-            if kind == "NamedAlternativeGroup" and (number := re.fullmatch("R([1-9][0-9]{0,2})", words["el"])):
+            # (the name of a group of alternatives, or of the generic group R, as the file says this one is, may be a number of
+            # Meno's R atom)
+            generic = kind == "GenericNickname" and (node.get("GenericNickname") or "").strip() == "R"
+            if (generic or kind == "NamedAlternativeGroup") and (number := re.fullmatch("R([1-9][0-9]{0,2})", words["el"])):
                 words.update(el="R#", rgroups=[int(number[1])])
             # (the words win over the properties: what those say besides is said, not added)
             shown = words["el"]
@@ -905,6 +932,8 @@ class _Walk:
             out.update(self.own_colour(colours.pop()))
         if bold == {True} and not plain & tables.BOLD:
             out["weight"] = "bold"
+        if side := LABEL_SIDES.get(text.get("LabelAlignment")):
+            out["labelSide"] = side
         if any(r.get("unsure") for r, _ in runs):
             self.say("labels in letters of a set that is not known", how="nearly", as_="Latin letters", atoms=i)
         if len(bold) > 1 or len(colours) > 1:
@@ -1162,14 +1191,26 @@ class _Walk:
         return {"font": name}
 
     def marks(self, runs, font):
-        out, start = [], 0
+        """The marks of the runs of words. In a run whose face says it is a formula the counts are lowered: the digits after
+        a letter or a closing bracket, whichever run that is in."""
+        whole = "".join(words for words, *_ in runs)
+        counts = {n for m in re.finditer(r"(?<=[^\W\d_])[0-9]+|(?<=[)\]}])[0-9]+", whole) for n in range(*m.span())}
+        out, start, first = [], 0, 0
+        pieces = []
         for words, _, its, face, colour in runs:
+            if face & FORMULA == FORMULA:
+                for low, held in itertools.groupby(range(len(words)), lambda n: first + n in counts):
+                    held = list(held)
+                    pieces.append((words[held[0]:held[-1] + 1], its, face & ~FORMULA | (tables.LOW if low else 0), colour))
+            else:
+                pieces.append((words, its, face, colour))
+            first += len(words)
+        for words, its, face, colour in pieces:
             end = start + utf16(words)
             mark = {
                 **({"bold": True} if face & tables.BOLD else {}),
                 **({"italic": True} if face & tables.ITALIC else {}),
-                # (both bits: a formula, whose counts Meno lowers itself)
-                **({"script": "sub"} if face & 96 == tables.LOW else {"script": "sup"} if face & 96 == tables.HIGH else {}),
+                **({"script": "sub"} if face & tables.LOW else {"script": "sup"} if face & tables.HIGH else {}),
                 **self.own_colour(colour),
                 **(self.typeface(its) if its != font else {}),
             }
@@ -1461,15 +1502,14 @@ class _Walk:
         self.say("daggers, plus and minus signs", how="nearly", as_="letters of the usual size", captions=i)
 
     def line(self, graphic, p1, p2):
-        types, lines = graphic.get("ArrowType", frozenset()), graphic.get("LineType", frozenset())
+        types = graphic.get("ArrowType", frozenset())
         if not types:
-            i = len(self.shapes) + 1
-            (x0, y0), (x1, y1) = self.at(p1), self.at(p2)
-            if (x0, y0) == (x1, y1):
-                self.say("lines of no length", how="damaged")
-                return
-            self.shape({"kind": "line", "x0": x0, "y0": y0, "x1": x1, "y1": y1, **self.look(graphic)})
-            self.near_lines(lines, "Bold" in lines, shapes=i)
+            # (it says no head of an arrow with one at its tail alone, too: the newer form of it does)
+            heads = self.heads_given(self.on.later.get(id(graphic), graphic))
+            if "whole" in heads or "half" in heads:
+                self.with_heads(graphic, *self.headed(graphic, p1, p2), heads)
+            elif (i := self.plain_line(graphic, p1, p2)) and "untold" in heads:
+                self.say("arrows whose kind is not told", how="nearly", as_="plain lines", shapes=i)
             return
         made = self.pointing(graphic, *self.headed(graphic, p1, p2))
         if made is None:
@@ -1485,6 +1525,39 @@ class _Walk:
                 self.say(what, how="nearly", as_="plain arrows", arrows=i)
         if "NoGo" in types and types & {"Resonance", "Equilibrium", "RetroSynthetic", "Dipole"}:
             self.say("crossed-out arrows of another kind", how="nearly", as_="plain crossed-out arrows", arrows=i)
+
+    def plain_line(self, thing, p1, p2):
+        """A line with no head; its id, none where it has no length."""
+        i, lines = len(self.shapes) + 1, thing.get("LineType", frozenset())
+        (x0, y0), (x1, y1) = self.at(p1), self.at(p2)
+        if (x0, y0) == (x1, y1):
+            self.say("lines of no length", how="damaged")
+            return None
+        self.shape({"kind": "line", "x0": x0, "y0": y0, "x1": x1, "y1": y1, **self.look(thing)})
+        self.near_lines(lines, "Bold" in lines, shapes=i)
+        return i
+
+    def heads_given(self, arrow):
+        """What the newer properties say there is at an arrow's head end and at its tail end: "none", "whole", "half" or
+        "untold"; None, where they say nothing."""
+
+        def head(word):
+            return "half" if "half" in word else HEADS_GIVEN.get(word, "untold")
+
+        given = [arrow.get(name) for name in ("ArrowHeadHead", "ArrowHeadTail")]
+        return [None if word is None else head(word.strip().lower()) for word in given]
+
+    def with_heads(self, thing, tail, head, heads):
+        """An arrow with the heads `heads` says: one at its tail alone is an arrow to there."""
+        there = [h in ("whole", "half") for h in heads]
+        made = self.pointing(thing, *((head, tail) if there == [False, True] else (tail, head)))
+        if made is None:
+            return None
+        if all(there):
+            made["heads"] = 2
+        if "half" in heads:
+            self.say("half-headed arrows", how="nearly", as_="plain arrows", arrows=made["id"])
+        return made
 
     def look(self, thing):
         return {**({"dash": True} if "Dashed" in thing.get("LineType", ()) else {}), **self.own_colour(thing.get("color"))}
@@ -1509,8 +1582,9 @@ class _Walk:
         return made
 
     def arrow(self, arrow):
-        """An arrow of the newer kind: from its tail to its head. That it is a dipole's is told; the values that give it any
-        other kind are not in the published text, so it is a plain one, and said."""
+        """An arrow of the newer kind: from its tail to its head, with the heads it is given; one that is given none is a
+        line. That it is a dipole's is told; the values that give it any other kind are not in the published text, so
+        where its heads are not told, or its shaft is two lines, it is a plain one, and said."""
         self.say_properties(arrow)
         self.gather_tags(arrow)
         if arrow.get("AngularSize"):
@@ -1520,14 +1594,21 @@ class _Walk:
         if ends is None:
             self.say("arrows whose ends the file does not give")
             return
-        made = self.pointing(arrow, *ends)
+        heads, dipole = self.heads_given(arrow), arrow.get("Dipole")
+        told = "untold" not in heads and any(heads)
+        if told and not dipole and set(heads) <= {None, "none"}:
+            if (i := self.plain_line(arrow, *ends)) and arrow.get("NoGo") not in NOTHING:
+                self.say("arrows that may be crossed out", how="nearly", as_="arrows with no cross", shapes=i)
+            return
+        made = self.with_heads(arrow, *ends, heads)
         if made is None:
             return
-        if arrow.get("Dipole"):
+        if dipole:
+            made.pop("heads", None)
             made["kind"] = "dipole"
         if arrow.get("NoGo") not in NOTHING:
             self.say("arrows that may be crossed out", how="nearly", as_="arrows with no cross", arrows=made["id"])
-        elif not arrow.get("Dipole"):
+        elif not dipole and (not told or arrow.get("ArrowShaftSpacing") not in NOTHING):
             self.say("arrows whose kind is not told", how="nearly", as_="plain arrows", arrows=made["id"])
 
     def near_lines(self, lines, bold, **on):
@@ -1537,13 +1618,12 @@ class _Walk:
             self.say("bold lines", how="nearly", as_="lines of the usual width", **on)
 
     def headed(self, graphic, p1, p2):
-        """An arrow's two ends, its tail first. A line's two points are its start and its end, and its head is taken to
-        be at its end; where the file gives a head and a tail besides that run the other way, on it or on its newer form,
-        those say."""
+        """An arrow's two ends, its tail first. Of a line's two points the first is where its head is; where the file gives
+        a head and a tail besides that run the other way, on it or on its newer form, those say."""
         tail, head = _ends(graphic) or _ends(self.on.later.get(id(graphic), graphic)) or (None, None)
-        if head and (head[0] - tail[0]) * (p2[0] - p1[0]) + (head[1] - tail[1]) * (p2[1] - p1[1]) < 0:
-            return p2, p1
-        return p1, p2
+        if head and (head[0] - tail[0]) * (p2[0] - p1[0]) + (head[1] - tail[1]) * (p2[1] - p1[1]) > 0:
+            return p1, p2
+        return p2, p1
 
     def oval(self, graphic, middle, end):
         """An oval, given by its middle and the end of its longer half axis: a circle is that, and of any other the
@@ -1696,7 +1776,7 @@ class _Walk:
             "id": i, "pen": "pen", "strokes": [{"points": [n for x, y in places for n in (x, y, PRESSED)]}],
             **({"width": 1} if "Bold" in types else {}), **self.own_colour(curve.get("color")),
         })
-        kind = "untold" if any(curve.get(name) not in NOTHING for name in UNTOLD_OF_CURVES) else "dashed" if dashed else "plain"
+        kind = "untold" if not set(self.heads_given(curve)) <= {None, "none"} or curve.get("FillType") not in NOTHING else "dashed" if dashed else "plain"
         self.say(
             {"untold": "curves that may have a head or a fill", "dashed": "dashed curves", "plain": "curves"}[kind],
             how="nearly", as_={True: "handwriting with no dashes", False: "handwriting"}[dashed], inks=i,

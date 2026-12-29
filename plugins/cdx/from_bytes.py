@@ -11,8 +11,9 @@ import tables
 from model import DEEP_MOST, ITEMS_MOST, LETTERS_MOST, File, NotRead, Obj
 
 SIGNATURE = b"VjCD0100"
-# (the signature, and 20 bytes that say nothing)
+# (the signature, and 20 bytes that are passed over, but for the tag and the id of the document where the last six are those)
 HEADER = 28
+DOCUMENT_TAG = 0x8000
 END = b"\0\0"
 # what is kept of a file that breaks off in it: what it held by then. Of any other object the part that is missing may
 # be what it is - an atom's element, a bond's order - so it is left with the rest of the file
@@ -39,11 +40,27 @@ class _Reader:
         held = self.data[at:at + length]
         return int.from_bytes(held, "little") if len(held) == length else None
 
+    def begin(self):
+        """The document, where its own tag is not what follows the header: its tag stands in the header's last six bytes,
+        or nowhere, and what follows is in it. (With no tag at all, what follows must be a thing the format lists.)"""
+        tag = self.number(HEADER, 2)
+        if tag is None or tag == DOCUMENT_TAG:
+            return
+        start = HEADER - 6
+        if self.number(start, 2) != DOCUMENT_TAG:
+            start = HEADER
+            if not tables.is_listed(tag):
+                raise NotRead("The file is no CDX document.")
+        self.object(DOCUMENT_TAG, self.number(start + 2, 4) if start < HEADER else 0, start)
+
     def read(self):
         at = HEADER
+        self.begin()
+        # (after the end of a document whose own tag is the first item there is the file's; else the one may be the other)
+        both = self.file is None
         while at is not None and (self.file is None or self.open):
             at = self.item(at)
-        if at is not None and self.data[at:at + 2] != END:
+        if at is not None and (rest := self.data[at:at + 2]) != END and (both or rest):
             self.broken(at)
         self.finish()
         return self.file
@@ -53,7 +70,7 @@ class _Reader:
         tag, at = self.number(start, 2), start + 2
         if tag is None:
             return self.broken(start)
-        if self.file is None and tag != 0x8000:
+        if self.file is None and tag != DOCUMENT_TAG:
             raise NotRead("The file is no CDX document.")
         if tag == 0:
             if self.passing:
@@ -131,7 +148,8 @@ class _Reader:
     def value(self, made, tag, data):
         name = tables.PROPERTY_TAGS.get(tag)
         if name is None:
-            self.unknown(self.file.unknown_props, tag)
+            if made.kind not in tables.SETTINGS_OF:
+                self.unknown(self.file.unknown_props, tag)
             return
         row = tables.PROPERTIES[name]
         # (what nothing is said of is not looked into)

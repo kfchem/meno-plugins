@@ -7,6 +7,7 @@ A drawing written in both forms must give one record, and the same words of what
 
 import base64
 import json
+import math
 import pathlib
 import random
 import struct
@@ -129,7 +130,7 @@ def ring():
     held += [
         obj(BOND, 11, ends(1, 2), prop(0x0600, i16(2)), prop(0x0603, i16(257))),
         obj(BOND, 12, ends(2, 3)),
-        obj(BOND, 13, ends(3, 4), prop(0x0600, i16(2)), prop(0x0603, i16(2))),
+        obj(BOND, 13, ends(3, 4), prop(0x0600, i16(2)), prop(0x0603, i16(258))),
         obj(BOND, 14, ends(4, 5)),
         obj(BOND, 15, ends(5, 6)),
         obj(BOND, 16, ends(6, 1)),
@@ -382,7 +383,7 @@ def newer():
     points = struct.pack("<h", 3) + coord(0, 0, 9, 9, 0, 18)
     return together(
         arrow(1, *ends(0, 0, 5)), arrow(2, *ends(40, 0), (0x0A3A, i8(1), "Dipole", "yes"), (0x0A01, i16(1), "LineType", "Dashed")),
-        arrow(3, *ends(80, 0), (0x0A3B, i8(2), "NoGo", "2"), (0x0A35, i16(2), "ArrowHeadHead", "2")),
+        arrow(3, *ends(80, 0), (0x0A3B, i8(2), "NoGo", "2"), (0x0A35, i16(2), "ArrowheadHead", "Full")),
         graphic(4, (0, 40, 30, 40), line, equilibrium, (0x0012, u32(5), "SupersededBy", 5)), arrow(5, *ends(0, 40)),
         arrow(6, *ends(40, 40), (0x0A21, i16(900), "AngularSize", 90)), arrow(7, ends(80, 40)[0]),
         *(thing(0x8008, "curve", i, [(0x0A08, i16(kind), "CurveType", kind), (0x0A23, points, "CurvePoints", "0 0 9 9 18 0")]) for i, kind in ((8, 9), (9, 2))),
@@ -404,7 +405,7 @@ def curves():
     return together(
         thing(FRAGMENT, "fragment", 1, [], atom(2, -100, -100), atom(3, 100, 100)), curve(4, 0, arch, (0x0301, u16(4), "color", 4)), curve(5, 6, arch + [(60, 9), (30, 9.25), (0, 0)]),
         curve(6, 1, arch), curve(7, 8, arch, (0x0301, u16(5), "color", 5)), curve(8, 64, arch), curve(9, 26, arch), curve(10, 12, arch + arch[2::-1]),
-        curve(11, 128, arch), curve(12, 9, arch), curve(13, 0, arch[:3]), curve(14, 0, arch, (0x0A37, i16(2), "FillType", 2), (0x0A35, i16(0), "ArrowHeadHead", 0)), curve(15, 72, arch),
+        curve(11, 128, arch), curve(12, 9, arch), curve(13, 0, arch[:3]), curve(14, 0, arch, (0x0A37, i16(2), "FillType", 2), (0x0A35, i16(1), "ArrowheadHead", "None")), curve(15, 72, arch),
         arc(16, *ends, (0x0A21, i16(900), "AngularSize", 90)), arc(17),
     )
 
@@ -415,6 +416,34 @@ def far_out():
     line = (0x0204, coord(0, 0, -30000, 0), "BoundingBox", "0 0 0 -30000"), (0x0A00, i16(1), "GraphicType", "Line")
     words = obj(TEXT, 40, box(0, 30000, 9, 30009), plain(b"Xx")), '<t id="40" BoundingBox="0 30000 9 30009"><s>Xx</s></t>'
     return together(chain, thing(FRAGMENT, "fragment", 20, [], atom(21, 30000, 0)), thing(GRAPHIC, "graphic", 30, line), words)
+
+
+def ordinary():
+    """A small scheme as one is usually drawn: a methoxy group on a bold bond, with its structure, whose way out is bold too;
+    R with a number; two double bonds, one with its side set by hand; an arrow the older form gives as a line, with its
+    head at the newer one's tail; one known by its two points alone; one with no head; and words with a formula in them."""
+    bold, double = (0x0601, i16(5), "Display", "Bold"), (0x0600, i16(2), "Order", "2")
+    label = thing(TEXT, "t", 30, [(0x0705, i8(1), "LabelAlignment", "Left")], (plain(b"OMe"), "<s>OMe</s>"))
+    methoxy = thing(
+        FRAGMENT, "fragment", 31, [], atom(32, 0, 0, A_WAY_OUT), atom(33, 20, 0, (0x0402, i16(8), "Element", 8)), atom(34, 40, 0), link(35, 32, 33, bold), link(36, 33, 34),
+    )
+    generic = (0x0400, i16(7), "NodeType", "GenericNickname"), (0x0433, u16(0) + b"R", "GenericNickname", "R")
+
+    def line(i, y, *given):
+        return thing(GRAPHIC, "graphic", i, [(0x0A00, i16(1), "GraphicType", "Line"), (0x0204, coord(y, 60, y, 100), "BoundingBox", f"60 {y} 100 {y}"), *given])
+
+    def arrow(i, y, *given):
+        return thing(0x8027, "arrow", i, [(0x0207, coord(0, y, 60), "Head3D", f"60 {y} 0"), (0x0208, coord(0, y, 100), "Tail3D", f"100 {y} 0"), *given])
+
+    return together(
+        thing(
+            FRAGMENT, "fragment", 1, [], atom(2, 0, 0), atom(3, 20, 0, A_FRAGMENT, inside=(label, methoxy)), atom(4, 0, 20, *generic, inside=(shown(37, "R2"),)), atom(5, 0, -20),
+            link(6, 2, 3, bold), link(7, 2, 4, double, (0x0603, i16(1), "DoublePosition", 1)), link(8, 2, 5, double, (0x0603, i16(258), "DoublePosition", "Left")),
+        ),
+        line(10, 0, (0x0012, u32(11), "SupersededBy", 11)), arrow(11, 0, (0x0A35, i16(1), "ArrowheadHead", "None"), (0x0A36, i16(2), "ArrowheadTail", "Full")),
+        line(12, 20, (0x0A02, i16(2), "ArrowType", "FullHead")), arrow(13, -20, (0x0A35, i16(1), "ArrowheadHead", "None")),
+        thing(TEXT, "t", 14, [(0x0200, coord(20, 0), "p", "0 20")], (words((b"R = N", 3, 0, 12, 3), (b"3", 3, 96, 12, 3)), '<s font="3" size="12" face="0" color="3">R = N</s><s font="3" size="12" face="96" color="3">3</s>')),
+    )
 
 
 def sides():
@@ -433,7 +462,7 @@ def sides():
     )
 
 
-DRAWINGS = {"words to each side": sides, "newer arrows": newer, "curves": curves, "far out": far_out, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "uses of brackets": uses, "alternatives": alternatives}
+DRAWINGS = {"words to each side": sides, "newer arrows": newer, "curves": curves, "far out": far_out, "an ordinary scheme": ordinary, "a ring": ring, "pages": pages, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "uses of brackets": uses, "alternatives": alternatives}
 
 
 def to_xml(text):
@@ -486,7 +515,8 @@ class Protocol(Bytes):
         self.assertEqual(from_bytes.SIGNATURE, HEADER[:8])
 
     def test_what_is_no_such_file_is_refused_in_words(self):
-        for data, error in ((b"", "The file is empty."), (b"<CDXML/>", "The file is no CDX document."), (HEADER + obj(PAGE, 1), "The file is no CDX document."), (HEADER + prop(0x0805, coord(1)), "The file is no CDX document."), (HEADER + obj(0x8000, 0) + END, "The file holds no page.")):
+        for data, error in ((b"", "The file is empty."), (b"<CDXML/>", "The file is no CDX document."), (HEADER + END, "The file is no CDX document."), (HEADER + prop(0x4001, b"no"), "The file is no CDX document."),
+            (HEADER + obj(0x8ABC, 1), "The file is no CDX document."), (HEADER, "The file breaks off at byte 28, before a page of it."), (HEADER + obj(0x8000, 0) + END, "The file holds no page.")):
             self.assertEqual(raw(data)["error"], error)
         a = worker.answer(json.dumps({"id": 1, "op": "read", "kind": "cdx", "bytes": "no!"}))
         self.assertEqual(a["error"], "The file's bytes did not come as base64.")
@@ -512,6 +542,23 @@ class BothForms(Bytes):
         self.assertEqual((chlorine["el"], chlorine["isotope"]), ("Cl", 37))
         self.assertEqual([b.get("doubleMode") for b in d["bonds"]], ["right", None, "left", None, None, None, None])
         self.assertEqual(d["bonds"][6], {"id": 7, "a": 2, "b": 7, "order": 1, "stereo": "up", "narrow": 2, "color": "#ff0000"})
+
+    def test_the_ordinary_scheme_as_worked_out_by_hand(self):
+        held, _ = ordinary()
+        d, notes = self.taken(file(held, document=TABLES))
+        # (nothing of it is lost, and nothing is said)
+        self.assertEqual(notes, [])
+        self.assertEqual([(a["el"], a.get("labelSide"), a.get("rgroups")) for a in d["atoms"]], [("C", None, None), ("OMe", "right", None), ("R#", None, [2]), ("C", None, None)])
+        self.assertEqual([a["el"] for a in d["atoms"][1]["abbrev"]["atoms"]], ["O", "C"])
+        self.assertEqual(d["atoms"][1]["abbrev"]["attach"], [0])
+        self.assertEqual([(b["order"], b.get("display"), b.get("doubleMode")) for b in d["bonds"]], [(1, "bold", None), (2, None, None), (2, None, "left")])
+        # (to its tail, at the right; and to its first point, at the left)
+        self.assertEqual([(a["angle"], a["length"], a.get("heads")) for a in d["arrows"]], [(0, 3.6, None), (math.pi, 3.6, None)])
+        self.assertEqual([s["kind"] for s in d["shapes"]], ["line"])
+        self.assertEqual([(c["text"], c["marks"]) for c in d["captions"]], [("R = N3", [{"from": 5, "to": 6, "script": "sub"}])])
+        # (the same with the document's tag in the header, and with none)
+        for head in (HEADER, HEADER[:22] + u16(0x8000) + u32(1)):
+            self.assertEqual(self.taken(head + TABLES + obj(PAGE, 900, held) + END), (d, notes))
 
     def test_the_scheme_s_mapped_atoms(self):
         d, _ = self.taken(file(scheme()[0], document=TABLES))
@@ -544,7 +591,7 @@ class BothForms(Bytes):
             {**bare, "kind": "times", "count": "1.5"}, {**bare, "kind": "component", "order": 2},
         ])
         self.assertEqual([(n["what"], n["count"], n.get("on")) for n in notes], [
-            ("groups whose brackets are not drawn", 3, None), ("group in brackets whose count the file does not give", 1, {"atoms": [1]}), ("how the units of a ladder polymer are turned", 1, {"shapes": [1]}),
+            ("groups whose brackets are not drawn", 3, None), ("how the units of a ladder polymer are turned", 1, {"shapes": [1]}), ("group in brackets whose count the file does not give", 1, {"atoms": [1]}),
         ])
 
     def test_the_pages_as_worked_out_by_hand(self):
@@ -920,6 +967,30 @@ class Framing(Bytes):
     def test_an_id_of_0_is_none(self):
         self.assertIsNone(self.model(obj(NODE, 0)).document.children[0].children[0].id)
 
+    def test_the_document_s_own_tag_may_stand_in_the_header_or_nowhere(self):
+        page = obj(PAGE, 900, obj(FRAGMENT, 1, obj(NODE, 2, place(0, 0)), obj(NODE, 3, place(20, 0)), obj(BOND, 4, prop(0x0604, u32(2)), prop(0x0605, u32(3)))))
+        noise = HEADER[:8] + bytes(range(1, 21))
+        inside = HEADER[:22] + u16(0x8000) + u32(77)
+        given = self.taken(HEADER + obj(0x8000, 0, BOND_LENGTH, page) + END)
+        self.assertEqual((len(given[0]["atoms"]), given[1]), (2, []))
+        # (a page first, or a property of the document first: the document has one end, and the file's may follow it)
+        for name, data in (
+            ("other bytes in the header", noise + obj(0x8000, 0, BOND_LENGTH, page) + END), ("in both places", inside + obj(0x8000, 0, BOND_LENGTH, page) + END),
+            ("nowhere, a property first", HEADER + BOND_LENGTH + page + END), ("nowhere, a page first", HEADER + page + BOND_LENGTH + END), ("nowhere, and other bytes", noise + BOND_LENGTH + page + END),
+            ("in the header, a property first", inside + BOND_LENGTH + page + END + END), ("in the header, a page first", inside + page + BOND_LENGTH + END), ("nowhere, and the file's end", HEADER + BOND_LENGTH + page + END + END),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.taken(data), given)
+        self.assertEqual((from_bytes.read(inside + page + END).document.id, from_bytes.read(HEADER + page + END).document.id), (77, None))
+        # (one that lacks an end, or has more after it, says so)
+        for head in (HEADER, inside):
+            cut = head + BOND_LENGTH + page
+            self.assertEqual([n["what"] for n in self.taken(cut)[1]], [f"rest of the file, from byte {len(cut)}"])
+            self.assertEqual([n["what"] for n in self.taken(cut + END + b"more")[1]], [f"rest of the file, from byte {len(cut) + 2}"])
+        for head in (HEADER, inside):
+            for n in range(28, len(head + page)):
+                self.assertIn("ok", raw((head + page)[:n]))
+
     def test_a_length_of_every_bit_is_followed_by_one_of_four_bytes(self):
         letters = b"a" * 70_000
         long = u16(0x0700, 0xFFFF) + u32(len(letters) + 2) + u16(0) + letters
@@ -933,7 +1004,9 @@ class Framing(Bytes):
         own = obj(0xC001, 5, prop(0x0200, b"?"), obj(TEXT, 6, plain(b"no")), obj(0xC002, 7)) + obj(0x8ABC, 8)
         d, notes = self.page(XX, own, obj(GROUP, 9, prop(0x4001, b"abc"), prop(0x4001), prop(0x0A38, i8(1))))
         self.assertEqual(len(d["captions"]), 1)
-        self.assertEqual([(n["what"], n["count"], n["how"]) for n in notes], [("thing named 0xC001", 1, "left-out"), ("thing named 0x8ABC", 1, "left-out"), ("properties named 0x4001", 2, "left-out"), ("property named 0x0A38", 1, "left-out")])
+        self.assertEqual([(n["what"], n["count"], n["how"]) for n in notes], [("thing named 0xC001", 1, "left-out"), ("thing named 0x8ABC", 1, "left-out"), ("settings this reader does not know", 2, "left-out")])
+        # (those of the document and of a page are not said)
+        self.assertEqual(self.page(XX, prop(0x4001), document=BOND_LENGTH + prop(0x4002, b"x"))[1], [])
 
     def test_what_nothing_is_said_of_is_not_looked_into(self):
         self.assertEqual(self.page(XX, obj(GROUP, 2, prop(0x0008, b"\1"), prop(0x0504, b"xyz")))[1], [])
@@ -995,7 +1068,7 @@ class Values(Bytes):
         for tag, name, values in (
             (0x0400, "NodeType", {0: "Unspecified", 1: "Element", 4: "Nickname", 10: "MultiAttachment", 13: "LinkNode"}),
             (0x0601, "Display", {0: "Solid", 1: "Dash", 2: "Hash", 3: "WedgedHashBegin", 4: "WedgedHashEnd", 5: "Bold", 6: "WedgeBegin", 7: "WedgeEnd", 8: "Wavy", 14: "DashDot"}),
-            (0x0603, "DoublePosition", {0: "Center", 1: "Right", 2: "Left", 256: "Center", 257: "Right", 258: "Left"}),
+            (0x0603, "DoublePosition", {256: "Center", 257: "Right", 258: "Left"}),
             (0x0701, "Justification", {-1: "Right", 0: "Left", 1: "Center", 2: "Full", 6: "Best"}),
             (0x0A06, "BracketType", {0: "RoundPair", 1: "SquarePair", 5: "Round"}),
             (0x0A24, "BracketUsage", dict(enumerate(USES))),
@@ -1004,6 +1077,10 @@ class Values(Bytes):
         ):
             for n, value in values.items():
                 self.assertEqual(self.props(prop(tag, i16(n))), {name: value})
+        # (a side that was not set by hand is none, and a value there is)
+        for n in range(3):
+            held = self.model(obj(NODE, 1, prop(0x0603, i16(n))))
+            self.assertEqual((held.document.children[0].children[0].props, held.damaged), ({}, 0))
         self.assertEqual((self.model(obj(NODE, 1, prop(0x0601, i16(15)))).damaged, self.props(prop(0x0601, i16(15)))), (1, {}))
 
     def test_a_count_is_a_number_of_eight_bytes(self):
@@ -1015,7 +1092,7 @@ class Values(Bytes):
 
     def test_a_label_that_does_not_read_is_no_label_left_out(self):
         row = obj(FRAGMENT, 1, obj(NODE, 2, place(0, 0)))
-        for given, count, said in ((b"", "n", []), (prop(0x0A2A, u16(0) + b"m"), "m", []), (prop(0x0A2A, b"m"), None, ["group in brackets whose count the file does not give", "value that does not read"])):
+        for given, count, said in ((b"", "n", []), (prop(0x0A2A, u16(0) + b"m"), "m", []), (prop(0x0A2A, b"m"), None, ["value that does not read", "group in brackets whose count the file does not give"])):
             d, notes = self.page(row, obj(0x8017, 3, prop(0x0A27, u32(2)), prop(0x0A24, i8(3)), given))
             self.assertEqual((d["groups"][0].get("count"), [n["what"] for n in notes]), (count, said))
 
@@ -1117,7 +1194,7 @@ class Damage(Bytes):
             for n in range(len(whole)):
                 a = raw(whole[:n])
                 if a["ok"]:
-                    note = a["result"]["notCarried"][-1]
+                    note = next((note for note in a["result"]["notCarried"] if note["what"].startswith("rest")), {"what": "nothing"})
                     self.assertRegex(note["what"], r"^rest of the file, from byte \d+$", (name, n))
                     self.assertLessEqual(int(note["what"].split()[-1]), n)
                 else:

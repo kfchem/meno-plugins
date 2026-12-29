@@ -51,6 +51,11 @@ def _rows(text, typed):
     return out
 
 
+# the objects whose unlisted properties are settings of the file, of which nothing is said; and the unlisted objects of which
+# nothing is said: words a program keeps with a drawing, which show nothing
+SETTINGS_OF = ("CDXML", "page", "colortable", "color", "fonttable", "font")
+QUIET_UNLISTED = ("annotation",)
+
 OBJECTS = _rows(
     """
 8000 CDXML read
@@ -155,7 +160,7 @@ PROPERTIES = _rows(
 0430 Geometry string quiet
 0431 BondOrdering ids read
 0432 Attachments ids read
-0433 GenericNickname string quiet
+0433 GenericNickname string read
 0434 AltGroupID string quiet
 0435 SubstituentsUpTo string limits on substituents
 0436 SubstituentsExactly string limits on substituents
@@ -202,7 +207,7 @@ PROPERTIES = _rows(
 0702 LineHeight string quiet
 0703 WordWrapWidth number read
 0704 LineStarts string quiet
-0705 LabelAlignment one:LabelAlignment quiet
+0705 LabelAlignment one:LabelAlignment read
 0706 LabelLineHeight string quiet
 0707 CaptionLineHeight string quiet
 0708 InterpretChemically string quiet
@@ -275,7 +280,7 @@ PROPERTIES = _rows(
 0A30 HeadCenterSize string quiet
 0A31 HeadWidth string quiet
 0A32 ShadowSize string quiet
-0A33 ArrowShaftSpacing string quiet
+0A33 ArrowShaftSpacing string read
 0A34 ArrowEquilibriumRatio string quiet
 0A35 ArrowHeadHead string read
 0A36 ArrowHeadTail string read
@@ -368,6 +373,20 @@ ENTRIES = {
     "s": {"font": "integer", "size": "number", "face": "integer", "color": "integer"},
 }
 
+_SMALL = {}
+for _name in PROPERTIES:
+    _SMALL.setdefault(_name.lower(), []).append(_name)
+
+
+def attribute(name, kind):
+    """The name in these tables of an attribute of an object of this kind, whatever the case of its letters is in the
+    file; none where it is not listed, or where two names of the table differ by that alone and it is neither."""
+    own = ENTRIES.get(kind, {})
+    if name in own or name.lower() not in own and name in PROPERTIES:
+        return name
+    met = [name.lower()] if name.lower() in own else _SMALL.get(name.lower(), ())
+    return met[0] if len(met) == 1 else None
+
 
 def _named(text, first=0):
     return {name: n for n, name in enumerate(text.split(), first)}
@@ -399,9 +418,10 @@ ONE_OF = {
     "PolymerFlipType": _named("Unspecified NoFlip Flip"),
     "EnhancedStereoType": _named("Unspecified None Absolute Or And"),
 }
-# the name each number stands for (a second line put on its side by hand has 256 more; a lone pair drawn as a bar is 13)
+# the name each number stands for (a second line put on its side by hand has 256 more, and one that was not says nothing; a
+# lone pair drawn as a bar is 13)
 NAMED = {what: {n: name for name, n in names.items()} for what, names in ONE_OF.items()}
-NAMED["DoublePosition"].update({n + 256: name for n, name in list(NAMED["DoublePosition"].items())})
+NAMED["DoublePosition"] = {**dict.fromkeys(NAMED["DoublePosition"]), **{n + 256: name for n, name in NAMED["DoublePosition"].items()}}
 NAMED["SymbolType"][13] = "LonePair"
 SOME_OF = {
     "LineType": {"Solid": 0, "Dashed": 1, "Bold": 2, "Wavy": 4},
@@ -431,18 +451,25 @@ PROPERTY_TAGS = {tag: names[0] for tag, names in PROPERTY_TAGS.items() if len(na
 # the properties that only this form has: a text's words, the two styles in one value each, a spectrum's points
 WORDS_TAG, LABEL_STYLE_TAG, CAPTION_STYLE_TAG, POINTS_TAG = 0x0700, 0x080A, 0x080B, 0x0A86
 FONTS_TAG, COLOURS_TAG = 0x0100, 0x0300
+
+
+def is_listed(tag):
+    """Whether an object or a property of this tag is in the published lists."""
+    return tag in OBJECT_TAGS or tag in (WORDS_TAG, LABEL_STYLE_TAG, CAPTION_STYLE_TAG, POINTS_TAG) or any(tag in row.tags for row in PROPERTIES.values())
+
+
 # what an embedded object's bytes may be: a picture that is handed over as it is, the first of these that the file holds;
 # or a form that is not
 PICTURES = {"PNG": "image/png", "JPEG": "image/jpeg"}
 OTHER_FORMS = ("MacPICT", "WindowsMetafile", "OLEObject", "EnhancedMetafile", "GIF", "TIFF", "BMP")
 # the types (decode.py) of those that are held otherwise than as an attribute of the type in the table above
 IN_BYTES = {
-    **dict.fromkeys(("Comment", "Header", "Footer", "AtomNumber", "SRULabel"), "words"),
+    **dict.fromkeys(("Comment", "Header", "Footer", "AtomNumber", "SRULabel", "GenericNickname"), "words"),
     **dict.fromkeys(("LabelSize", "CaptionSize"), "twentieths"),
     **dict.fromkeys(("color", "LabelFont", "CaptionFont", "LabelFace", "CaptionFace", "NumHydrogens"), "unsigned"),
     **dict.fromkeys(("FreeSites", "SubstituentsUpTo", "SubstituentsExactly"), "unsigned-text"),
     **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "NoGo"), "integer-text"),
-    **dict.fromkeys(("ArrowHeadHead", "ArrowHeadTail", "FillType"), "integer-text"),
+    **dict.fromkeys(("ArrowHeadHead", "ArrowHeadTail", "ArrowShaftSpacing", "FillType"), "integer-text"),
     **dict.fromkeys(("ImplicitHydrogens", "HDot", "HDash", "RxnChange"), "present"),
     "WordWrapWidth": "integer",
     "RepeatCount": "double",
@@ -621,7 +648,7 @@ ONE = {
     "background colours": "background colour",
     "colours the file does not list": "colour the file does not list",
     "pages past the last that a drawing has room for": "page past the last that a drawing has room for",
-    "properties": "property",
+    "settings this reader does not know": "setting this reader does not know",
     "things": "thing",
     "values that do not read": "value that does not read",
     # what a thing is drawn as (`as`)

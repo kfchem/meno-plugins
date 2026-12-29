@@ -41,7 +41,7 @@ class _Reader:
             if name != "CDXML":
                 raise NotRead("The file is no CDXML document.")
         elif self.passing or name not in tables.OBJECTS:
-            if not self.passing:
+            if not self.passing and name not in tables.QUIET_UNLISTED:
                 self.file.unknown_objects[name] = self.file.unknown_objects.get(name, 0) + 1
             self.passing += 1
             return
@@ -63,12 +63,16 @@ class _Reader:
 
     def properties(self, made, attributes):
         own = tables.ENTRIES.get(made.kind, {})
-        for name, text in attributes.items():
+        for given, text in attributes.items():
+            name = tables.attribute(given, made.kind) or given
+            # (of one written twice, in letters of another case, the one written as the table has it is meant)
+            if name != given and name in attributes:
+                continue
             row = tables.PROPERTIES.get(name)
             kind = own.get(name) or (row and row.type)
             if kind is None:
                 # (a namespace is XML's own)
-                if not name.startswith("xml"):
+                if not name.startswith("xml") and made.kind not in tables.SETTINGS_OF:
                     self.file.unknown_props[name] = self.file.unknown_props.get(name, 0) + 1
                 continue
             try:

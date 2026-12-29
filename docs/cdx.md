@@ -29,8 +29,11 @@ form.
 
 Of a CDX file:
 
+- Its first 28 bytes are passed over but for the eight that tell it. What follows
+  is in the document, whether the document's own tag comes first there, stands in
+  the last six of the 28 bytes, or is nowhere.
 - Every item says how long it is, so one the specification does not list, a
-  user's own among them, is passed over whole, and named by its number
+  user's own among them, is passed over whole; a thing is named by its number
   ("thing named 0xC001").
 - A whole number is read at the length the file gives it, and every length is
   held to the file's end.
@@ -53,11 +56,12 @@ Of a CDX file:
 | The structure behind a label (*Labels that stand for a structure*, below) | the label, with that structure behind it |
 | An atom that stands for a named group of alternatives (*Groups of alternatives*, below) | Meno's R atom where the name is the letter R and a number from 1 to 999; else its label |
 | A named group of alternatives (R1 is one of these) | its name in words, and its structures, each where the file has it |
-| A bond | orders 1 to 4, aromatic (Meno gives the ring its single and double bonds, and says so where it cannot), dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
+| A bond | orders 1 to 4, aromatic (Meno gives the ring its single and double bonds, and says so where it cannot), dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line where it was put there by hand; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
 | A bond to several atoms | a bond to all of them, or to any one of them |
-| Words | set to the left: beginning where the file begins them, at the left end of their first line's baseline. Set another way, or turned: at the middle of their box. With bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
-| A line; a line with a head | a line; an arrow of its kind, from the line's start to its end, or as the head and tail say that the file gives besides |
-| An arrow of the newer kind, an object of its own | a plain arrow from its tail to its head, dashed or heavy as its line is, or a dipole's; what else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells |
+| The side a label runs to, where the file gives it | the label's side: one aligned at its left end runs to the right, one aligned at its right end to the left; above and below as they are. One aligned automatically, in the middle or as is best gives none. Meno draws a side only where it can (Meno's docs/EDITOR-2D.md, *A label's side, set by hand*) |
+| Words | set to the left: beginning where the file begins them, at the left end of their first line's baseline. Set another way, or turned: at the middle of their box. With bold, italic, raised and lowered letters (in letters the file says are a formula, the digits after a letter or a closing bracket), colours, typefaces, size and alignment |
+| A line; a line with a head | a line; an arrow of its kind, with its head at the first of the line's two points, or as the head and tail say that the file gives besides |
+| An arrow of the newer kind, an object of its own | by the heads it is given: an arrow from its tail to its head, one the other way where the head is at its tail alone, one with two heads, or a line where it has none; dashed or heavy as its line is, or a dipole's. Half a head is a whole one, and said. What else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells; where the line tells no head, with the heads of the newer form |
 | A curve with no head (*Curves*, below) | a stroke of a pen, Meno's handwriting, along it |
 | A curve with a head; an arc with one, where the file gives both its ends | a curved arrow, given to Meno as a line with its heads: Meno ties its ends to the atoms and bonds under them, or leaves it out and says so |
 | Rectangles, circles, pairs of brackets | the same shapes |
@@ -92,8 +96,12 @@ an atom holds behind its label, groups of alternatives of which no structure is
 drawn, a molecule's marks as racemic,
 absolute or relative, enhanced stereo groups with a number that is not 1 to 9999,
 hydrogens shown as a dot or a dash, a stated number of hydrogens over 20, atom
-numbers and query limits. Things and properties the specification does not list
-are passed over and named.
+numbers and query limits. Things the specification does not list are passed over
+and named, but for an `annotation`, words kept with a drawing that show nothing.
+Properties it does not list are settings: they are said together, as one, for how
+many kinds of them there are, and those of the document, a page and the tables of
+colours and typefaces are not said. What is left out or damaged is said first, then
+what is there in another look, and the settings last.
 
 An atom has one map number in Meno. Where the pairs a file states cannot be told by
 one - two atoms become a third, and one of them a fourth as well - or one of a
@@ -130,15 +138,16 @@ place from the label, and for each bond to the label the atom it goes to.
 - A label inside such a structure that holds a structure of its own is replaced
   by it, to eight deep.
 - What is said of an atom or a bond in there is said on the label. Colours, the
-  weight of letters and the side of a double bond's second line are the look of
-  what is not drawn, and are passed over; a hashed bond is a plain one, and
+  weight of letters, a label's side and the side of a double bond's second line are
+  the look of what is not drawn, and are passed over; a hashed bond is a plain one, and
   said.
 
 The label is kept alone, and its structure said as left out, where the file does
 not tell the structure whole or a drawing in Meno has no place for it: no way
 out at all, several without both orders, another number of them than of bonds,
-a way out drawn as a wedge or with an order that is not the bond's, a dative
-bond, a bond to several atoms at once, an atom with no place, several
+a way out drawn as a wedge, wavy or dashed where the bond to the label is not
+drawn so (a plain, bold or hashed line says nothing of either end: the bond on
+the page counts), or with an order that is not the bond's, a dative bond, a bond to several atoms at once, an atom with no place, several
 structures behind one label, or more than 500 atoms.
 
 ## Groups of alternatives
@@ -152,6 +161,7 @@ name.
 | In the file | What becomes of it |
 | --- | --- |
 | an atom the file says stands for a named group | R and a number from 1 to 999, and nothing else: Meno's R atom of that number. Any other name (R', Ra, G, R01): a label |
+| an atom the file says is the generic group R | the same: with a number from 1 to 999 after it, Meno's R atom of that number |
 | an atom of another type whose label is R1 | a label: what a label means is not worked out here |
 | the name of a box | words, where the file has them; those with no place of their own in the middle of the frame the file gives for the name; with no such frame half a usual bond above the topmost of the structures, and said as words at about their place |
 | each structure of a box, those in groups in it too | a structure, where the file has it |
@@ -293,14 +303,15 @@ and a unit there "n" times has none.
 
 | What is not told | What the plugin does |
 | --- | --- |
-| Which end of a line its arrow head is at: the two points are called its start and its end, and no sentence says more | puts the head at the end. Where the file gives a head and a tail besides, those win |
+| Which end of a line its arrow head is at: the two points are called its start and its end, and no sentence says more | puts the head at the first of the two points. Where the file gives a head and a tail besides, those win |
 | Which of a curve's points lie on it, and of what degree its pieces are: only that it is a Bezier curve, with the places of its control points | reads them as a chain of cubic pieces, 3n + 1 points, and leaves out a curve of any other number, and says so. This is Meno's reading |
 | Which of the two numbers of a curve's point comes first in a CDX file: a point's page gives how far down first, and the example of a curve's points has the numbers in one order in both forms, and not to scale | takes how far down first, as of every other point |
 | Which of a curve's points its start and its end are | takes the first and the last |
 | How a closed curve goes back to its start | by a straight line, where its last point is not its first |
-| What the newer properties of a curve's head, tail and fill say: no page gives their values | goes by the curve's type; where that has no head, says that the curve may have a head or a fill |
-| What kind an arrow of the newer kind is, but for a dipole's: its heads, its shaft and its cross have properties, and no page gives their values | draws a plain arrow, and says so; one whose cross is given a value is said as an arrow that may be crossed out |
+| What the newer properties of a head, a tail and a fill say: no page gives their values | takes the words None and Unspecified, and in a CDX file 0 and 1, for no head, the word Full and 2 for a whole one, a word with "half" in it for half a one; says any other. Of a curve it goes by the curve's type; where that has no head, says that the curve may have a head or a fill |
+| What kind an arrow of the newer kind is, but for its heads and for a dipole's: its shaft and its cross have properties, and no page gives their values | draws a plain arrow, and says so where its shaft is given as two lines apart or its heads are not told; one whose cross is given a value is said as an arrow that may be crossed out |
 | How values that go together are written (a bond of either of two orders, a crossed-out arrow of another kind) | takes names apart by spaces, or the number |
+| Whether a side of a double bond's second line that is given by its name was put there by hand: the numbers tell the two apart, and both have one name | takes a name as put there by hand, and a number as it says |
 | How wide an oval is: its two points are its middle and the end of its longer axis | draws a circle, which needs no more, and leaves out any other oval, and says so |
 | What a pair of brackets' two points are: they are called the two ends of the bracket | takes them as opposite corners of the box the pair stands around |
 | Whether two single brackets of one group are a pair: each is given by its two ends, and nothing says which way it faces | takes two of one kind that stand upright side by side, about as high as each other, as a pair |
@@ -313,5 +324,5 @@ and a unit there "n" times has none.
 | In which measure the sizes of a CDX file's label and caption settings are | takes them in twentieths of a point, as a run's size is |
 | A run's size in a CDX file: the text gives twentieths of a point, and an example beside it whole points | takes twentieths |
 | The order of a head's and a tail's three numbers in a CDX file: one page gives the first to the last, another the last to the first | takes the last first, as the page of that data type says, with an example |
-| One number of the CDX form that is given to two properties of different types (0x0A38) | reads it as neither, and names it |
-| What a later version of the format added | passes it over, and names it |
+| One number of the CDX form that is given to two properties of different types (0x0A38) | reads it as neither, a setting that is not known |
+| What a later version of the format added | passes it over, and says so |
