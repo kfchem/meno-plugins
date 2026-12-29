@@ -416,6 +416,11 @@ class Structures(Reading):
                 self.assertEqual(one(f'Display="{look}"', ""), kept)
                 if other != look:
                     self.assertEqual(one(f'Display="{look}"', f'Display="{other}"'), left)
+        # (with no bond to the label there is none it is drawn as)
+        alone = '<n id="12" p="0 0" NodeType="ExternalConnectionPoint"/><n id="13" p="20 0" Element="8"/><b B="12" E="13" {}/>'
+        for look, there in (("", True), ('Display="Bold"', False)):
+            d, _ = self.read(f'<fragment><n id="2" p="20 0" NodeType="Fragment"><t><s>OH</s></t><fragment>{alone.format(look)}</fragment></n></fragment>')
+            self.assertEqual("abbrev" in d["atoms"][0], there)
         self.assertEqual((one('Display="Bold"', 'Display="Hash"'), one('Display="WedgeBegin"', 'Display="WedgedHashBegin"')), (left, left))
 
     def test_a_way_out_of_the_order_of_the_bond_to_the_label(self):
@@ -535,7 +540,7 @@ class Structures(Reading):
     def test_a_double_bond_s_second_line_and_a_crossed_one(self):
         for side in ("Center", "Left", "Right"):
             self.assertEqual(self.pair(f'Order="2" DoublePosition="{side}"')[0]["bonds"][0]["doubleMode"], side.lower())
-        # (by its number: one the program chose is none, one set by hand has 256 more)
+        # (by its number: one that was not set by hand is none, one that was has 256 more)
         for n, side in ((0, None), (1, None), (2, None), (256, "center"), (257, "right"), (258, "left")):
             d, notes = self.pair(f'Order="2" DoublePosition="{n}"')
             self.assertEqual((d["bonds"][0].get("doubleMode"), notes), (side, []))
@@ -1221,6 +1226,15 @@ class NewerArrows(Reading):
             for inside in ("<arrow {} {}/>", '<graphic id="1" GraphicType="Line" BoundingBox="0 0 36 0" SupersededBy="2"/><arrow id="2" {} {}/>'):
                 d, notes = self.read(inside.format(none, 'Head3D="0 0 0" Tail3D="36 0 0"'), 'BondLength="18"')
                 self.assertEqual((d.get("arrows"), [(s["kind"], abs(s["x0"]), abs(s["x1"])) for s in d["shapes"]], notes), (None, [("line", 1.8, 1.8)], []))
+
+    def test_a_line_that_may_have_a_head_or_a_cross_is_said(self):
+        older = '<graphic id="1" GraphicType="Line" BoundingBox="36 0 0 0" SupersededBy="2"/>'
+        for inside, what, near in (
+            (f'{older}<arrow id="2" ArrowheadHead="7"/>', "arrow whose kind is not told", "a plain line"),
+            (f'<arrow ArrowheadHead="None" NoGo="2" {self.ENDS}/>', "arrow that may be crossed out", "an arrow with no cross"),
+        ):
+            d, notes = self.read(inside, 'BondLength="18"')
+            self.assertEqual((d.get("arrows"), len(d["shapes"]), notes), (None, 1, [{"what": what, "count": 1, "how": "nearly", "as": near, "on": {"shapes": [1]}}]))
 
     def test_one_that_cannot_be_drawn_is_said(self):
         for more, what, how in (
