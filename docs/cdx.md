@@ -54,23 +54,31 @@ Of a CDX file:
 | A line; a line with a head | a line; an arrow of its kind, from the line's start to its end, or as the head and tail say that the file gives besides |
 | Rectangles, circles, pairs of brackets | the same shapes |
 | Pairs of atoms a reaction step says are one | one atom-map number for each such atom, the same from step to step |
+| A group in brackets | its brackets, a pair or two single ones that make one, round the atoms the group holds |
 | "+" that a reaction step names | a plus sign |
 
 **Said as read nearly:** ionic and three-centre bonds and orders Meno does not
 have (single bonds), wedges and wavy lines on aromatic bonds (plain bonds),
 hollow and wavy wedges, dotted lines, half and hollow arrow heads, curly
-brackets, turned, underlined and outlined words, words of several sizes, and in
-a CDX file words that hold a letter beyond the basic Latin ones in a character
-set the specification gives no number for.
+brackets, groups in brackets that are there a number of times, polymer units and
+mixtures (plain brackets: the count, the label and the use are not kept),
+turned, underlined and outlined words, words of several sizes, and in a CDX file
+words that hold a letter beyond the basic Latin ones in a character set the
+specification gives no number for.
 
 **Said as left out:** curves, arcs, orbitals, ovals that are no circles, symbols,
-single brackets, arrows of the newer kind, pictures, spectra, tables, TLC plates,
-groups in brackets, alternative groups,
-a molecule's marks as racemic, absolute or relative, enhanced stereo groups with
-a number that is not 1 to 9999, hydrogens shown as a dot or a dash, a stated number of
-hydrogens over 20, atom numbers, query limits, and every page after
-the first. Things and properties the specification does not list are passed
-over and named.
+single brackets of no group, arrows of the newer kind, pictures, spectra, tables,
+TLC plates, groups in brackets whose brackets are not drawn, alternative groups
+and links to them (Meno has a place for a group's numbers, and none for the
+structures it may be; the atom keeps its label), a molecule's marks as racemic,
+absolute or relative, enhanced stereo groups with a number that is not 1 to 9999,
+hydrogens shown as a dot or a dash, a stated number of hydrogens over 20, atom
+numbers, query limits, and every page after the first. Things and properties the
+specification does not list are passed over and named.
+
+Brackets are round all the atoms of their group or are given with none: where the
+group names an atom the drawing does not have, that is said, and so are the words
+and shapes a group holds, which brackets in Meno do not.
 
 An atom has one map number in Meno. Where the pairs a file states cannot be told by
 one - two atoms become a third, and one of them a fourth as well - or one of a
@@ -118,6 +126,7 @@ structures behind one label, or more than 500 atoms.
 | How values that go together are written (a bond of either of two orders, a crossed-out arrow of another kind) | takes names apart by spaces, or the number |
 | How wide an oval is: its two points are its middle and the end of its longer axis | draws a circle, which needs no more, and leaves out any other oval, and says so |
 | What a pair of brackets' two points are: they are called the two ends of the bracket | takes them as opposite corners of the box the pair stands around |
+| Whether two single brackets of one group are a pair: each is given by its two ends, and nothing says which way it faces | takes two of one kind that stand upright side by side, about as high as each other, as a pair |
 | In which measure the angle of turned words is | keeps such words upright, and says so |
 | Where words stand whose box is not given | puts them about their place, a letter taken as half as wide as its size, and says so |
 | Which number in a CDX file stands for which character set: only that of ISO 8859-1 is given (1252) | takes the basic Latin letters (bytes below 128) as they are in every set, and says nothing of them; reads any other byte of another set as ISO 8859-1 too, and says so; a byte that is no letter in it is shown as one that does not read |

@@ -272,7 +272,40 @@ def behind():
     )
 
 
-DRAWINGS = {"a ring": ring, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind}
+def bracket(i, sort, name, left, top, right, bottom, *given):
+    place = (0x0204, coord(top, left, bottom, right), "BoundingBox", f"{left} {top} {right} {bottom}")
+    return thing(GRAPHIC, "graphic", i, [place, (0x0A00, i16(6), "GraphicType", "Bracket"), (0x0A06, i16(sort), "BracketType", name), *given])
+
+
+def bracketed(i, held, use, *graphics, inside=()):
+    ends = [thing(0x8018, "bracketattachment", i + n, [(0x0A2B, u32(g), "GraphicID", g)]) for n, g in enumerate(graphics, 1)]
+    return thing(0x8017, "bracketedgroup", i, [id_list(0x0A27, "BracketedObjectIDs", *held), *use], *ends, *inside)
+
+
+def brackets():
+    """A row of four atoms: the middle two in a pair of brackets, there three times; all of them in two single ones, a
+    polymer's unit; and a group whose brackets are nowhere."""
+    times = [(0x0A24, i8(16), "BracketUsage", "MultipleGroup"), (0x0A28, struct.pack("<d", 3), "RepeatCount", "3")]
+    row = thing(FRAGMENT, "fragment", 1, [], *(atom(n, 20 * n, 0) for n in (2, 3, 4, 5)), *(link(n + 10, n, n + 1) for n in (2, 3, 4)))
+    inner = bracketed(30, (3, 4), times, 21, 21)
+    return together(
+        row, bracket(21, 1, "SquarePair", 50, -10, 90, 10),
+        bracket(22, 5, "Round", 30, -20, 30, 20, (0x0A24, i8(3), "BracketUsage", "SRU")), bracket(23, 5, "Round", 110, -20, 110, 20),
+        bracketed(40, (1,), [], 22, 23, inside=[inner]), bracketed(50, (2,), []),
+    )
+
+
+def alternatives():
+    """An atom with a named alternative group, and the list of what that may be: two structures and its name."""
+    def one(i, x):
+        return thing(FRAGMENT, "fragment", i, [], atom(i + 1, x, 60), atom(i + 2, x + 20, 60, A_WAY_OUT), link(i + 3, i + 1, i + 2))
+
+    group = thing(0x800A, "altgroup", 20, [(0x0B02, i16(1), "Valence", 1)], shown(21, "R1"), one(30, 0), one(40, 50))
+    named = atom(3, 20, 0, (0x0400, i16(9), "NodeType", "NamedAlternativeGroup"), (0x0434, u32(20), "AltGroupID", 20), inside=(shown(4, "R1"),))
+    return together(thing(FRAGMENT, "fragment", 1, [], atom(2, 0, 0), named, link(5, 2, 3)), group)
+
+
+DRAWINGS = {"a ring": ring, "a scheme": scheme, "shapes": shapes, "a query": query, "behind labels": behind, "brackets": brackets, "alternatives": alternatives}
 
 
 def raw(data, kind="cdx"):
@@ -355,6 +388,18 @@ class BothForms(Bytes):
     def test_the_query_s_group_of_enhanced_stereo(self):
         d, _ = self.taken(file(query()[0], document=TABLES))
         self.assertEqual([a.get("stereoGroup") for a in d["atoms"]], [None, None, {"kind": "and", "n": 1}, None, None, None])
+
+    def test_the_groups_in_brackets_as_worked_out_by_hand(self):
+        d, notes = self.taken(file(brackets()[0], document=TABLES))
+        self.assertEqual([(s["x0"], s["x1"], s.get("round"), s["around"]) for s in d["shapes"]], [(-1.8, 1.8, None, [2, 3]), (-3.6, 3.6, True, [1, 2, 3, 4])])
+        self.assertEqual([(n["what"], n["count"], n.get("on")) for n in notes], [
+            ("group in brackets, as a repeat unit", 1, None), ("group in brackets there a number of times", 1, {"shapes": [1]}), ("polymer unit in brackets", 1, {"shapes": [2]}),
+        ])
+
+    def test_an_alternative_group_keeps_its_label_and_the_rest_is_said(self):
+        d, notes = self.taken(file(alternatives()[0], document=TABLES))
+        self.assertEqual([a["el"] for a in d["atoms"]], ["C", "R1"])
+        self.assertEqual([(n["what"], n["count"], n.get("on")) for n in notes], [("list of alternative groups", 1, None), ("link to an alternative group", 1, {"atoms": [2]})])
 
     def test_what_stands_behind_the_labels_as_worked_out_by_hand(self):
         d, notes = self.taken(file(behind()[0], document=TABLES))
@@ -554,6 +599,28 @@ class Damage(Bytes):
                     self.assertLessEqual(int(note["what"].split()[-1]), n)
                 else:
                     self.assertRegex(a["error"], r"^The file (is empty|is no CDX document|breaks off at byte \d+, before a page of it|holds no drawing that is read here)\.", (name, n))
+
+    def test_the_xml_form_cut_anywhere_or_changed_never_fails_but_in_words(self):
+        chance = random.Random(5)
+        for name, drawing in DRAWINGS.items():
+            whole = paper(drawing()[1], XML_SETTINGS, XML_TABLES)
+            given = [whole[:n] for n in range(len(whole))]
+            for _ in range(300):
+                letters = list(whole)
+                for _ in range(chance.randint(1, 4)):
+                    letters[chance.randrange(150, len(letters))] = chance.choice("0123456789 -.")
+                given.append("".join(letters))
+            for text in given:
+                a = worker.answer(json.dumps({"id": 1, "op": "read", "kind": "cdxml", "name": "a.cdxml", "text": text}))
+                if not a["ok"]:
+                    self.assertRegex(a["error"], r"^The file ", name)
+                    continue
+                atoms = a["result"]["drawing"]["atoms"]
+                for held in (atom["abbrev"] for atom in atoms if "abbrev" in atom):
+                    places = [*held["attach"], *(b[end] for b in held["bonds"] for end in ("a1", "a2"))]
+                    self.assertLess(max(places), len(held["atoms"]))
+                for shape in a["result"]["drawing"].get("shapes", []):
+                    self.assertLessEqual(set(shape.get("around", [])), {atom["id"] for atom in atoms})
 
     def test_an_atom_or_bond_the_file_breaks_off_in_is_not_made_up(self):
         # (without its element it would be a carbon; without its order, single)

@@ -139,6 +139,7 @@ class Counts(Reading):
     def test_no_phrase_is_without_its_words_for_one(self):
         said = {row.said for table in (tables.OBJECTS, tables.PROPERTIES) for row in table.values() if row.said}
         said |= {words for _, near in to_record.DISPLAYS.values() if near for words in near}
+        said |= {words for words in (*to_record.BRACKET_USES.values(), to_record.POLYMER) if words}
         # (and those written in the walk itself: in a call of `say`, as `near`, and in a loop's list of them)
         made = []
 
@@ -785,6 +786,61 @@ class Lines(Reading):
                 self.assertEqual(self.graphic(more, box, LeftOut.WORDS)[1], [{"what": what, "count": 1, "how": how}])
         _, notes = self.read(LeftOut.WORDS + '<graphic GraphicType="Rectangle"/>')
         self.assertEqual(notes, [{"what": "line or shape with no place", "count": 1, "how": "damaged"}])
+
+    # four atoms in a row, 20 points apart, and a pair of brackets around the middle two
+    ROW = '<fragment id="1">' + "".join(f'<n id="{i}" p="{i * 20} 0"/>' for i in (2, 3, 4, 5)) + '<b id="6" B="2" E="3"/><b id="7" B="3" E="4"/><b id="8" B="4" E="5"/></fragment>'
+    PAIR = '<graphic id="9" GraphicType="Bracket" BracketType="SquarePair" BoundingBox="50 -10 90 10" {}/>'
+    GROUP = '<bracketedgroup id="10" BracketedObjectIDs="{}" {}><bracketattachment id="11" GraphicID="9"><crossingbond BondID="6" InnerAtomID="3"/></bracketattachment><bracketattachment id="12" GraphicID="{}"/></bracketedgroup>'
+
+    def bracketed(self, held="3 4", more="", on_pair="", other=9, brackets=None, beside=""):
+        d, notes = self.read(self.ROW + (brackets or self.PAIR.format(on_pair)) + self.GROUP.format(held, more, other) + beside, 'BondLength="20"')
+        return d.get("shapes"), notes
+
+    def test_a_pair_of_brackets_is_round_the_atoms_of_its_group(self):
+        # (the row is 60 long, from -2.7 to 2.7; the brackets go from 20 left of its middle to 20 right of it)
+        pair = {"id": 1, "kind": "brackets", "x0": -1.8, "y0": -0.9, "x1": 1.8, "y1": 0.9}
+        self.assertEqual(self.bracketed(), ([{**pair, "around": [2, 3]}], []))
+        self.assertEqual(self.bracketed("6 3 7 4 8 9"), ([{**pair, "around": [2, 3]}], []))
+        self.assertEqual(self.bracketed("1"), ([{**pair, "around": [1, 2, 3, 4]}], []))
+        self.assertEqual(self.bracketed(""), ([pair], []))
+        # (a group in it, which names no brackets of its own)
+        shapes, notes = self.bracketed("20", beside='<bracketedgroup id="20" BracketedObjectIDs="4 20"/>')
+        self.assertEqual((shapes, [n["what"] for n in notes]), ([{**pair, "around": [3]}], ["group in brackets, as a repeat unit"]))
+
+    def test_two_single_brackets_of_a_group_are_a_pair(self):
+        def two(a, b, first="Round", second="Round"):
+            return f'<graphic id="9" GraphicType="Bracket" BracketType="{first}" BoundingBox="{a}"/><graphic id="19" GraphicType="Bracket" BracketType="{second}" BoundingBox="{b}"/>'
+
+        pair = {"id": 1, "kind": "brackets", "round": True, "x0": -1.8, "y0": -0.9, "x1": 1.8, "y1": 0.9, "around": [2, 3]}
+        self.assertEqual(self.bracketed(brackets=two("50 -10 50 10", "90 10 90 -10"), other=19), ([pair], []))
+        for brackets in (two("50 -10 50 10", "90 -10 90 10", "Round", "Square"), two("50 -10 60 -10", "50 10 60 10"), two("50 -10 50 10", "90 30 90 50")):
+            shapes, notes = self.bracketed(brackets=brackets, other=19)
+            self.assertIsNone(shapes)
+            self.assertIn("group in brackets, as a repeat unit", [n["what"] for n in notes])
+
+    def test_what_a_group_in_brackets_is_for_is_said(self):
+        polymer, times, mixture = "polymer unit in brackets", "group in brackets there a number of times", "mixture or part of one in brackets"
+        what = {**dict.fromkeys(tables.ONE_OF["BracketUsage"], polymer), "MultipleGroup": times, "Component": mixture, "MixtureUnordered": mixture, "MixtureOrdered": mixture}
+        what.update(dict.fromkeys(("Unspecified", "Unused1", "Unused2")))
+        for use, words in what.items():
+            said = [{"what": words, "count": 1, "how": "nearly", "as": "a pair of plain brackets", "on": {"shapes": [1]}}] if words else []
+            for given in ({"more": f'BracketUsage="{use}" RepeatCount="3" SRULabel="n"'}, {"on_pair": f'BracketUsage="{use}"'}):
+                with self.subTest(use):
+                    self.assertEqual(self.bracketed(**given)[1], said)
+        # (on brackets that no group names, too)
+        self.assertEqual(self.read(self.PAIR.format('BracketUsage="SRU"'))[1][0]["what"], polymer)
+
+    def test_what_brackets_do_not_hold_is_said(self):
+        shapes, notes = self.bracketed("3 4 77")
+        self.assertNotIn("around", shapes[0])
+        self.assertEqual(notes, [{"what": "atom in brackets that is not in the drawing", "count": 1, "how": "left-out", "on": {"shapes": [1]}}])
+        shapes, notes = self.bracketed("3 4 30", beside='<t id="30" p="0 50" BoundingBox="0 50 9 59"><s>Xx</s></t>')
+        self.assertEqual((shapes[0]["around"], notes), ([2, 3], [{"what": "word or shape that brackets hold", "count": 1, "how": "left-out", "on": {"shapes": [1]}}]))
+
+    def test_an_atom_behind_a_label_is_in_the_brackets_the_label_is_in(self):
+        label = f'<fragment><n id="40" p="120 100" NodeType="Nickname"><t><s>Xy</s></t><fragment>{Structures.INNER.replace("11", "61").replace("12", "62")}</fragment></n></fragment>'
+        shapes, _ = self.bracketed("3 62", beside=label)
+        self.assertEqual(shapes[0]["around"], [2, 5])
 
     def test_a_plus_drawn_as_a_symbol_stands_at_its_first_point(self):
         d, _ = self.read('<graphic id="3" GraphicType="Symbol" SymbolType="Plus" BoundingBox="18 0 27 9"/><graphic GraphicType="Line" BoundingBox="0 -9 36 9"/><step ReactionStepPlusses="3"/>', 'BondLength="18"')

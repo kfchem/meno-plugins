@@ -51,6 +51,13 @@ NOTHING_OF = {
 # the pairs of atoms that a reaction step says are one: each may stand in more than one of these
 ATOM_MAPS = ("ReactionStepAtomMap", "ReactionStepAtomMapManual", "ReactionStepAtomMapAuto")
 MAPS_MOST = 9999
+# what a group in brackets is, which plain brackets do not say: every use but these is a polymer's
+BRACKET_USES = {
+    **dict.fromkeys(("Unspecified", "Unused1", "Unused2"), None),
+    "MultipleGroup": "groups in brackets there a number of times",
+    **dict.fromkeys(("Component", "MixtureUnordered", "MixtureOrdered"), "mixtures and their parts in brackets"),
+}
+POLYMER = "polymer units in brackets"
 STEREO_KINDS = {"Absolute": "abs", "Or": "or", "And": "and"}
 STEREO_MOST = 9999
 # how deep in one another the structures behind labels are read, and the most atoms, bonds and ways out behind one
@@ -104,11 +111,13 @@ class _Walk:
         self.settings = (self.page, file.document)
         self.fragments, self.texts, self.graphics, self.steps, self.newer = [], [], [], [], []
         self.by_id = {}
-        self.nested = []
+        self.nested, self.bracketed = [], []
         self.gather(self.page)
         # (what stands behind a label comes after what is on the page, where both have one id)
+        self.label_of = {}
         for node in self.nested:
             for thing in node.walk():
+                self.label_of[id(thing)] = node
                 if thing.id is not None:
                     self.by_id.setdefault(thing.id, thing)
         replaced = {g.get("SupersededBy") for g in self.graphics} - {None}
@@ -173,6 +182,12 @@ class _Walk:
                 into.append(thing)
             if thing.kind in ("arrow", "curve"):
                 self.newer.append(thing)
+            elif thing.kind == "bracketedgroup":
+                for group in thing.walk():
+                    if group.kind == "bracketedgroup":
+                        self.bracketed.append(group)
+                        if group.id is not None:
+                            self.by_id.setdefault(group.id, group)
             elif row.said:
                 self.say(row.said)
             if thing.kind in ("page", "group", "fragment", "scheme", "step", "graphic"):
@@ -210,6 +225,7 @@ class _Walk:
             self.structure(fragment)
         self.crossings()
         self.maps()
+        self.pair_brackets()
         for graphic in self.graphics:
             self.graphic(graphic)
         for text in self.texts:
@@ -812,9 +828,92 @@ class _Walk:
 
     # lines, arrows, shapes
 
+    def pair_brackets(self):
+        """The brackets of each group in brackets: a pair, or two single ones that make one. `paired` has, by the
+        graphic they are drawn as, the group and, of two, the box from the one to the other; `second`, the other."""
+        self.paired, self.second = {}, set()
+        drawn = {id(g) for g in self.graphics if g.get("GraphicType") == "Bracket" and g.get("BoundingBox")}
+        for group in self.bracketed:
+            named = {id(g): g for a in group.of("bracketattachment") if id(g := self.by_id.get(a.get("GraphicID"))) in drawn}
+            free = [g for i, g in named.items() if i not in self.paired and i not in self.second]
+            pairs = [g for g in free if g.get("BracketType", "RoundPair").endswith("Pair")]
+            if group.cut:
+                pairs = free = []
+            if pairs:
+                self.paired[id(pairs[0])] = (group, None)
+            elif len(free) == 2 and (box := self.joined(*free)):
+                self.paired[id(free[0])] = (group, box)
+                self.second.add(id(free[1]))
+            else:
+                self.say("groups in brackets, as a repeat unit")
+
+    def joined(self, one, other):
+        """The box between two single brackets of one kind that stand upright side by side, each given by its two ends;
+        none for any others."""
+        if one.get("BracketType") != other.get("BracketType"):
+            return None
+        (xa, ya, xb, yb), (xc, yc, xd, yd) = one.get("BoundingBox"), other.get("BoundingBox")
+        high, tall = abs(yb - ya), abs(yd - yc)
+        if abs(xb - xa) > high / 10 or abs(xd - xc) > tall / 10 or not high or not tall:
+            return None
+        if max(abs(min(ya, yb) - min(yc, yd)), abs(max(ya, yb) - max(yc, yd))) > max(high, tall) / 4:
+            return None
+        return (xa + xb) / 2, min(ya, yb, yc, yd), (xc + xd) / 2, max(ya, yb, yc, yd)
+
+    def brackets(self, graphic, box):
+        """A pair of brackets, round the atoms of its group where it has one, and what of the group they do not say."""
+        group, between = self.paired.get(id(graphic), (None, None))
+        i = len(self.shapes) + 1
+        self.box(graphic, "Bracket", between or box, bool(between))
+        if len(self.shapes) < i:
+            if group:
+                self.say("groups in brackets, as a repeat unit")
+            return
+        uses = [g.get("BracketUsage", "Unspecified") for g in (group, graphic) if g]
+        words = next(filter(None, (BRACKET_USES.get(u, POLYMER) for u in uses)), None)
+        if words:
+            self.say(words, how="nearly", as_="plain brackets", shapes=i)
+        if not group:
+            return
+        atoms, missing, others = self.held_in(group)
+        if missing:
+            # (round some of them, they would say that these are all)
+            self.say("atoms in brackets that are not in the drawing", missing, shapes=i)
+        elif atoms:
+            self.shapes[-1]["around"] = sorted(atoms)
+        if others:
+            self.say("words and shapes that brackets hold", others, shapes=i)
+
+    def held_in(self, group):
+        """The atoms a group in brackets holds, by their ids in the drawing; how many more it names that are not there;
+        and how many things of other kinds."""
+        own = {a.get("GraphicID") for g in group.walk() for a in g.of("bracketattachment")} - {None}
+        atoms, missing, others, seen = set(), 0, 0, set()
+        left = [self.by_id.get(i) for i in group.get("BracketedObjectIDs", ())]
+        while left:
+            thing = left.pop()
+            if thing is None:
+                missing += 1
+            elif id(thing) not in seen:
+                seen.add(id(thing))
+                if thing.kind == "n":
+                    # (one behind a label is where the label is)
+                    i = self.atom_ids.get(id(self.label_of.get(id(thing), thing)))
+                    atoms |= {i} - {None}
+                    missing += i is None
+                elif thing.kind in ("fragment", "group"):
+                    left += thing.children
+                elif thing.kind == "bracketedgroup":
+                    left += [self.by_id.get(i) for i in thing.get("BracketedObjectIDs", ())]
+                elif thing.kind != "b" and (thing.id is None or thing.id not in own):
+                    others += 1
+        return atoms, missing, others
+
     def graphic(self, graphic):
         kind, box = graphic.get("GraphicType", "Undefined"), graphic.get("BoundingBox")
         self.say_properties(graphic)
+        if id(graphic) in self.second:
+            return
         if kind == "Symbol" and box and graphic.id in self.pluses_named:
             # (a symbol's first point is its middle, its second only how large it is)
             self.plus(box[:2])
@@ -828,6 +927,8 @@ class _Walk:
             self.line(graphic, box[:2], box[2:])
         elif kind == "Oval":
             self.oval(graphic, box[:2], box[2:])
+        elif kind == "Bracket":
+            self.brackets(graphic, box)
         else:
             self.box(graphic, kind, box)
 
@@ -890,7 +991,7 @@ class _Walk:
         else:
             self.box(graphic, "Oval", (middle[0] - size, middle[1] - size, middle[0] + size, middle[1] + size))
 
-    def box(self, graphic, kind, box):
+    def box(self, graphic, kind, box, paired=False):
         (xa, ya), (xb, yb) = self.at(box[:2]), self.at(box[2:])
         if xa == xb or ya == yb:
             self.say("shapes and brackets given by two points on one line")
@@ -899,7 +1000,7 @@ class _Walk:
         ink = self.own_colour(graphic.get("color")).get("color")
         made = {"x0": min(xa, xb), "y0": min(ya, yb), "x1": max(xa, xb), "y1": max(ya, yb), **({"stroke": ink} if ink else {})}
         if kind == "Bracket":
-            sort = graphic.get("BracketType", "RoundPair")
+            sort = graphic.get("BracketType", "RoundPair") + ("Pair" if paired else "")
             if not sort.endswith("Pair"):
                 self.say("single brackets")
                 return

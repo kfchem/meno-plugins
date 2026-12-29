@@ -74,7 +74,7 @@ OBJECTS = _rows(
 8014 crossreference cross-references
 8015 splitter quiet
 8016 table tables
-8017 bracketedgroup groups in brackets, as a repeat unit
+8017 bracketedgroup read
 8018 bracketattachment quiet
 8019 crossingbond quiet
 8020 border borders
@@ -260,14 +260,14 @@ PROPERTIES = _rows(
 0A21 AngularSize string quiet
 0A22 LipSize string quiet
 0A23 CurvePoints string quiet
-0A24 BracketUsage string quiet
+0A24 BracketUsage one:BracketUsage read
 0A25 PolymerRepeatPattern string quiet
 0A26 PolymerFlipType string quiet
-0A27 BracketedObjectIDs string quiet
+0A27 BracketedObjectIDs ids read
 0A28 RepeatCount string quiet
 0A29 ComponentOrder string quiet
 0A2A SRULabel string quiet
-0A2B GraphicID string quiet
+0A2B GraphicID id read
 0A2C BondID string quiet
 0A2D InnerAtomID string quiet
 0A2E CurvePoints3D string quiet
@@ -390,6 +390,10 @@ ONE_OF = {
     "LabelAlignment": _named("Auto Left Center Right Above Below Best"),
     "GraphicType": _named("Undefined Line Arc Rectangle Oval Orbital Bracket Symbol"),
     "BracketType": _named(_BRACKETS),
+    "BracketUsage": _named(
+        "Unspecified Unused1 Unused2 SRU Monomer Mer Copolymer CopolymerAlternating CopolymerRandom CopolymerBlock Crosslink "
+        "Graft Modification Component MixtureUnordered MixtureOrdered MultipleGroup Generic Anypolymer"
+    ),
     "EnhancedStereoType": _named("Unspecified None Absolute Or And"),
 }
 # the name each number stands for (a second line put on its side by hand has 256 more)
@@ -455,7 +459,6 @@ ONE = {
     "curves": "curve",
     "enhanced stereo groups": "enhanced stereo group",
     "geometric features": "geometric feature",
-    "groups in brackets, as a repeat unit": "group in brackets, as a repeat unit",
     "hashed bonds behind labels": "hashed bond behind a label",
     "hashed hydrogens shown as a dash": "hashed hydrogen shown as a dash",
     "isotopic abundances": "isotopic abundance",
@@ -530,24 +533,30 @@ ONE = {
     "words with no place": "piece of text with no place",
     # lines, arrows, shapes
     "arcs": "arc",
+    "atoms in brackets that are not in the drawing": "atom in brackets that is not in the drawing",
     "bold lines": "bold line",
     "circles of no size": "circle of no size",
     "crossed-out arrows of another kind": "crossed-out arrow of another kind",
     "curly brackets": "pair of curly brackets",
     "graphics of no kind given": "graphic of no kind given",
+    "groups in brackets, as a repeat unit": "group in brackets, as a repeat unit",
+    "groups in brackets there a number of times": "group in brackets there a number of times",
     "half-headed arrows": "half-headed arrow",
     "hollow arrows": "hollow arrow",
     "lines and shapes with no place": "line or shape with no place",
     "lines and shapes behind labels": "line or shape behind a label",
+    "mixtures and their parts in brackets": "mixture or part of one in brackets",
     "lines of no length": "line of no length",
     "orbitals": "orbital",
     "ovals whose shorter axis the file does not give": "oval whose shorter axis the file does not give",
+    "polymer units in brackets": "polymer unit in brackets",
     "rounded corners": "shape with rounded corners",
     "shades and shadows of shapes": "shade or shadow of a shape",
     "shapes and brackets given by two points on one line": "shape or bracket given by two points on one line",
     "single brackets": "single bracket",
     "symbols (charges, electrons and the like)": "symbol (a charge, an electron or the like)",
     "wavy lines": "wavy line",
+    "words and shapes that brackets hold": "word or shape that brackets hold",
     # the whole file
     "background colours": "background colour",
     "colours the file does not list": "colour the file does not list",
@@ -563,6 +572,7 @@ ONE = {
     "lines of the usual width": "a line of the usual width",
     "plain arrows": "a plain arrow",
     "plain bonds": "a plain bond",
+    "plain brackets": "a pair of plain brackets",
     "plain crossed-out arrows": "a plain crossed-out arrow",
     "plain lines": "a plain line",
     "plain shapes": "a plain shape",
