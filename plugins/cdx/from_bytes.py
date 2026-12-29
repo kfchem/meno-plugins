@@ -11,7 +11,7 @@ import tables
 from model import DEEP_MOST, ITEMS_MOST, LETTERS_MOST, File, NotRead, Obj
 
 SIGNATURE = b"VjCD0100"
-# (the signature, and 20 bytes that are passed over, but for the tag and the id of the document where the last six are those)
+# (the signature, and 20 bytes more)
 HEADER = 28
 DOCUMENT_TAG = 0x8000
 END = b"\0\0"
@@ -46,8 +46,8 @@ class _Reader:
         return int.from_bytes(held, "little") if len(held) == length else None
 
     def begin(self):
-        """The document, where its own tag is not what follows the header: its tag stands in the header's last six bytes,
-        or nowhere, and what follows is in it. (With no tag at all, what follows must be a thing the format lists.)"""
+        """The document, where its own tag does not come first after the header: what follows is in it all the same, and must
+        be a thing the format lists where the document has no tag."""
         tag = self.number(HEADER, 2)
         if tag is None or tag == DOCUMENT_TAG:
             return

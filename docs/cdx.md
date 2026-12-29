@@ -9,7 +9,7 @@ own style, its usual bond as long as the workspace's, and Clean-up is not run.
 It writes no such file.
 
 It is an independent implementation, written from the format's published
-specification alone (*CDX Format Specification*, published by CambridgeSoft),
+specification (*CDX Format Specification*, published by CambridgeSoft),
 and tested with files written by hand
 (`tests/test_reader_cdx.py`, `tests/test_reader_cdx_bytes.py`). It uses Python
 alone, reads nothing but the text or the bytes it is sent, and reaches no
@@ -29,12 +29,17 @@ form.
 
 Of a CDX file:
 
-- Its first 28 bytes are passed over but for the eight that tell it. What follows
-  is in the document, whether the document's own tag comes first there, stands in
-  the last six of the 28 bytes, or is nowhere.
+- What follows the first 28 bytes is in the document, whether or not the
+  document's own tag comes first there.
 - Every item says how long it is, so one the specification does not list, a
   user's own among them, is passed over whole; a thing is named by its number
   ("thing named 0xC001").
+- A thing is an arrow by what it holds, whatever its number: where that is not
+  listed, or is that of a kind not read here, and the thing holds both the place of
+  an arrow's head and that of its tail, it is read as an arrow, and all else it
+  holds as an arrow's. That is so wherever an arrow is read: on a page, and in a
+  group, a structure, a scheme or a step of one, a graphic or a group of
+  alternatives.
 - A whole number is read at the length the file gives it, and every length is
   held to the file's end.
 - A file that breaks off gives what stands before that, and says from which byte
@@ -61,7 +66,7 @@ Of a CDX file:
 | The side a label runs to, where the file gives it | the label's side: one aligned at its left end runs to the right, one aligned at its right end to the left; above and below as they are. One aligned automatically, in the middle or as is best gives none. Meno draws a side only where it can (Meno's docs/EDITOR-2D.md, *A label's side, set by hand*) |
 | Words | set to the left: beginning where the file begins them, at the left end of their first line's baseline. Set another way, or turned: at the middle of their box. With bold, italic, raised and lowered letters (in letters the file says are a formula, the digits after a letter or a closing bracket), colours, typefaces, size and alignment |
 | A line; a line with a head | a line; an arrow of its kind, with its head at the first of the line's two points, or as the head and tail say that the file gives besides |
-| An arrow of the newer kind, an object of its own | by the heads it is given: an arrow from its tail to its head, one the other way where the head is at its tail alone, one with two heads, or a line where it has none; dashed or heavy as its line is, or a dipole's. Half a head is a whole one, and said. What else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells; where the line tells no head, with the heads of the newer form |
+| An arrow of the newer kind, an object of its own | by the heads it is given: an arrow from its tail to its head, one the other way where the head is at its tail alone, one with two heads, or a line where it has none; dashed or heavy as its line is, or a dipole's. Half a head is a whole one, and said. What else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells; where the line tells no head, with the heads of the newer form. The two are one where the line names the arrow as its newer form, or where they have the same two ends, either way round and each within a hundredth of a point: one line is then one arrow's, and where that line tells no head the arrow is drawn alone, as it would be without the line. Lines with the same ends and no arrow there stay as many as they are |
 | A curve with no head (*Curves*, below) | a stroke of a pen, Meno's handwriting, along it |
 | A curve with a head; an arc with one, where the file gives both its ends | a curved arrow, given to Meno as a line with its heads: Meno ties its ends to the atoms and bonds under them, or leaves it out and says so |
 | Rectangles, circles, pairs of brackets | the same shapes |
@@ -93,8 +98,10 @@ an atom holds behind its label, groups of alternatives of which no structure is
 drawn, a molecule's marks as racemic,
 absolute or relative, enhanced stereo groups with a number that is not 1 to 9999,
 hydrogens shown as a dot or a dash, a stated number of hydrogens over 20, atom
-numbers and query limits. Things the specification does not list are passed over
-and named, but for an `annotation`, words kept with a drawing that show nothing.
+numbers and query limits. Things the specification does not list are passed over,
+and named where they have a place on the page, or hold a thing that has: a point, a
+box or its corners, the places of an arrow or a curve, a frame, or how far a tag
+stands from its thing. One with none of these shows nothing, and nothing is said.
 Properties it does not list are settings: they are said together, as one, for how
 many kinds of them there are, beside something else that is said and never alone,
 and those of the document, a page and the tables of colours and typefaces not at all. What is left out or damaged is said first, then
@@ -263,7 +270,7 @@ What is left out takes no room on the page, but for a picture of no size.
 | Which of the two numbers of a curve's point comes first in a CDX file: a point's page gives how far down first, and the example of a curve's points has the numbers in one order in both forms, and not to scale | takes how far down first, as of every other point |
 | Which of a curve's points its start and its end are | takes the first and the last |
 | How a closed curve goes back to its start | by a straight line, where its last point is not its first |
-| What the newer properties of a head, a tail and a fill say: no page gives their values | takes the words None and Unspecified, and in a CDX file 0 and 1, for no head, the word Full and 2 for a whole one, a word with "half" in it for half a one; says any other. Of a curve it goes by the curve's type; where that has no head, says that the curve may have a head or a fill |
+| What the newer properties of a head, a tail and a fill say: no page gives their values | reads a head's word or number as none, a whole one or half a one, and says any other. Of a curve it goes by the curve's type; where that has no head, says that the curve may have a head or a fill |
 | What kind an arrow of the newer kind is, but for its heads and for a dipole's: its shaft and its cross have properties, and no page gives their values | draws a plain arrow, and says so where its shaft is given as two lines apart or its heads are not told; one whose cross is given a value is said as an arrow that may be crossed out |
 | How values that go together are written (a bond of either of two orders, a crossed-out arrow of another kind) | takes names apart by spaces, or the number |
 | Whether a side of a double bond's second line that is given by its name was put there by hand: the numbers tell the two apart, and both have one name | takes a name as put there by hand, and a number as it says |
@@ -280,4 +287,4 @@ What is left out takes no room on the page, but for a picture of no size.
 | A run's size in a CDX file: the text gives twentieths of a point, and an example beside it whole points | takes twentieths |
 | The order of a head's and a tail's three numbers in a CDX file: one page gives the first to the last, another the last to the first | takes the last first, as the page of that data type says, with an example |
 | One number of the CDX form that is given to two properties of different types (0x0A38) | reads it as neither, a setting that is not known |
-| What a later version of the format added | passes it over, and says so |
+| What a thing or a property is that the specification does not list | passes it over, and says so where it has a place on the page; in a CDX file one with an arrow's two places is an arrow |

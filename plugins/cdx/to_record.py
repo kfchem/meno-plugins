@@ -83,8 +83,8 @@ BEHIND_DEEP = 8
 BEHIND_ATOMS, BEHIND_BONDS, BEHIND_WAYS = 500, 1000, 24
 # how a bond is drawn that says nothing of either end (`drawn_from`)
 EVEN = ("Solid", None), ("Bold", None), ("Hash", None)
-# what the words and the numbers of an arrow's newer properties say there is at an end of it: of half a head there are
-# several words, each with "half" in it, and of any other word or number it is not told
+# how a word or a number of an arrow's newer properties is read, of what there is at an end of it: a word with "half" in it is
+# half a head, and any that is not here is not told
 HEADS_GIVEN = {**dict.fromkeys(("", "none", "unspecified", "0", "1"), "none"), **dict.fromkeys(("full", "2"), "whole")}
 # the side of its atom a label runs to, by how the file says it is aligned there: one aligned at its left end runs to the
 # right

@@ -545,7 +545,7 @@ class BothForms(Bytes):
         self.assertEqual([(a["angle"], a["length"], a.get("heads")) for a in d["arrows"]], [(0, 3.6, None), (math.pi, 3.6, None)])
         self.assertEqual([s["kind"] for s in d["shapes"]], ["line"])
         self.assertEqual([(c["text"], c["marks"]) for c in d["captions"]], [("R = N3", [{"from": 5, "to": 6, "script": "sub"}])])
-        # (the same with the document's tag in the header, and with none)
+        # (the same where the document's own tag does not come first)
         for head in (HEADER, HEADER[:22] + u16(0x8000) + u32(1)):
             self.assertEqual(self.taken(head + TABLES + obj(PAGE, 900, held) + END), (d, notes))
 
@@ -947,7 +947,7 @@ class Framing(Bytes):
     def test_an_id_of_0_is_none(self):
         self.assertIsNone(self.model(obj(NODE, 0)).document.children[0].children[0].id)
 
-    def test_the_document_s_own_tag_may_stand_in_the_header_or_nowhere(self):
+    def test_what_follows_the_header_is_in_the_document_whether_or_not_its_tag_comes_first(self):
         page = obj(PAGE, 900, obj(FRAGMENT, 1, obj(NODE, 2, place(0, 0)), obj(NODE, 3, place(20, 0)), obj(BOND, 4, prop(0x0604, u32(2)), prop(0x0605, u32(3)))))
         noise = HEADER[:8] + bytes(range(1, 21))
         inside = HEADER[:22] + u16(0x8000) + u32(77)
@@ -955,9 +955,9 @@ class Framing(Bytes):
         self.assertEqual((len(given[0]["atoms"]), given[1]), (2, []))
         # (a page first, or a property of the document first: the document has one end, and the file's may follow it)
         for name, data in (
-            ("other bytes in the header", noise + obj(0x8000, 0, BOND_LENGTH, page) + END), ("in both places", inside + obj(0x8000, 0, BOND_LENGTH, page) + END),
-            ("nowhere, a property first", HEADER + BOND_LENGTH + page + END), ("nowhere, a page first", HEADER + page + BOND_LENGTH + END), ("nowhere, and other bytes", noise + BOND_LENGTH + page + END),
-            ("in the header, a property first", inside + BOND_LENGTH + page + END + END), ("in the header, a page first", inside + page + BOND_LENGTH + END), ("nowhere, and the file's end", HEADER + BOND_LENGTH + page + END + END),
+            ("its tag first, after other bytes", noise + obj(0x8000, 0, BOND_LENGTH, page) + END), ("its tag first", inside + obj(0x8000, 0, BOND_LENGTH, page) + END),
+            ("a property first", HEADER + BOND_LENGTH + page + END), ("a page first", HEADER + page + BOND_LENGTH + END), ("a property first, after other bytes", noise + BOND_LENGTH + page + END),
+            ("a property first, and two ends", inside + BOND_LENGTH + page + END + END), ("a page first, and one end", inside + page + BOND_LENGTH + END), ("a property first, and the file's end", HEADER + BOND_LENGTH + page + END + END),
         ):
             with self.subTest(name):
                 self.assertEqual(self.taken(data), given)
