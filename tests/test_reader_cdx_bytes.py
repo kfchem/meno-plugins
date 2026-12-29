@@ -129,7 +129,7 @@ def ring():
     held += [
         obj(BOND, 11, ends(1, 2), prop(0x0600, i16(2)), prop(0x0603, i16(257))),
         obj(BOND, 12, ends(2, 3)),
-        obj(BOND, 13, ends(3, 4), prop(0x0600, i16(2)), prop(0x0603, i16(2))),
+        obj(BOND, 13, ends(3, 4), prop(0x0600, i16(2)), prop(0x0603, i16(258))),
         obj(BOND, 14, ends(4, 5)),
         obj(BOND, 15, ends(5, 6)),
         obj(BOND, 16, ends(6, 1)),
@@ -968,12 +968,16 @@ class Values(Bytes):
         for tag, name, values in (
             (0x0400, "NodeType", {0: "Unspecified", 1: "Element", 4: "Nickname", 10: "MultiAttachment", 13: "LinkNode"}),
             (0x0601, "Display", {0: "Solid", 1: "Dash", 2: "Hash", 3: "WedgedHashBegin", 4: "WedgedHashEnd", 5: "Bold", 6: "WedgeBegin", 7: "WedgeEnd", 8: "Wavy", 14: "DashDot"}),
-            (0x0603, "DoublePosition", {0: "Center", 1: "Right", 2: "Left", 256: "Center", 257: "Right", 258: "Left"}),
+            (0x0603, "DoublePosition", {256: "Center", 257: "Right", 258: "Left"}),
             (0x0701, "Justification", {-1: "Right", 0: "Left", 1: "Center", 2: "Full", 6: "Best"}),
             (0x0A06, "BracketType", {0: "RoundPair", 1: "SquarePair", 5: "Round"}),
         ):
             for n, value in values.items():
                 self.assertEqual(self.props(prop(tag, i16(n))), {name: value})
+        # (a side that was not set by hand is none, and a value there is)
+        for n in range(3):
+            held = self.model(obj(NODE, 1, prop(0x0603, i16(n))))
+            self.assertEqual((held.document.children[0].children[0].props, held.damaged), ({}, 0))
         self.assertEqual((self.model(obj(NODE, 1, prop(0x0601, i16(15)))).damaged, self.props(prop(0x0601, i16(15)))), (1, {}))
 
     def test_bond_orders_are_bits(self):

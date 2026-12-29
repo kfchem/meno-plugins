@@ -535,6 +535,10 @@ class Structures(Reading):
     def test_a_double_bond_s_second_line_and_a_crossed_one(self):
         for side in ("Center", "Left", "Right"):
             self.assertEqual(self.pair(f'Order="2" DoublePosition="{side}"')[0]["bonds"][0]["doubleMode"], side.lower())
+        # (by its number: one the program chose is none, one set by hand has 256 more)
+        for n, side in ((0, None), (1, None), (2, None), (256, "center"), (257, "right"), (258, "left")):
+            d, notes = self.pair(f'Order="2" DoublePosition="{n}"')
+            self.assertEqual((d["bonds"][0].get("doubleMode"), notes), (side, []))
         self.assertEqual(self.pair('Order="2" Display="Wavy"')[0]["bonds"][0]["stereo"], "either")
         d, notes = self.pair('Order="2" Display="WedgeBegin" Display2="Dash"')
         self.assertNotIn("stereo", d["bonds"][0])

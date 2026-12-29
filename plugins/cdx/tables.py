@@ -411,9 +411,10 @@ ONE_OF = {
     ),
     "EnhancedStereoType": _named("Unspecified None Absolute Or And"),
 }
-# the name each number stands for (a second line put on its side by hand has 256 more; a lone pair drawn as a bar is 13)
+# the name each number stands for (a second line put on its side by hand has 256 more, and one that was not says nothing; a
+# lone pair drawn as a bar is 13)
 NAMED = {what: {n: name for name, n in names.items()} for what, names in ONE_OF.items()}
-NAMED["DoublePosition"].update({n + 256: name for n, name in list(NAMED["DoublePosition"].items())})
+NAMED["DoublePosition"] = {**dict.fromkeys(NAMED["DoublePosition"]), **{n + 256: name for n, name in NAMED["DoublePosition"].items()}}
 NAMED["SymbolType"][13] = "LonePair"
 SOME_OF = {
     "LineType": {"Solid": 0, "Dashed": 1, "Bold": 2, "Wavy": 4},
