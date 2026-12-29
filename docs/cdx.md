@@ -1,20 +1,43 @@
-# CDXML drawings: what the plugin reads, and what it does not
+# CDX and CDXML drawings: what the plugin reads, and what it does not
 
-The CDX plugin gives Meno the drawing in a CDXML file: its structures, words,
-arrows and shapes, where the file puts them. Opened, dropped or pasted as a
-file, the drawing is put down in the workspace's own style, its usual bond as
-long as the workspace's, and Clean-up is not run. It writes no such file. CDX,
-the same format in bytes, is not read yet.
+The CDX plugin gives Meno the drawing in a CDX file, or in a CDXML file, the
+same format written in XML. Both forms of a drawing give the same: its
+structures, words, arrows and shapes, where the file puts them. Opened, dropped
+or pasted as a file, the drawing is put down in the workspace's own style, its
+usual bond as long as the workspace's, and Clean-up is not run. It writes no
+such file.
 
 It is an independent implementation, written from the format's published
 specification alone (*CDX Format Specification*, published by CambridgeSoft),
 and tested with files written by hand
-(`tests/test_reader_cdx.py`). It uses Python alone, reads nothing but the text
-it is sent, and reaches no network: the document type a file names is not
-fetched, and a file that declares an entity of its own is refused.
+(`tests/test_reader_cdx.py`, `tests/test_reader_cdx_bytes.py`). It uses Python
+alone, reads nothing but the text or the bytes it is sent, and reaches no
+network: the document type a file names is not fetched, and a file that declares
+an entity of its own is refused.
 
 The plugin converts and says what it left; it reads no chemistry into
 anything. A label is given as its words, for Meno to read as a typed one.
+
+## The two forms
+
+A CDX file is told by its first eight bytes, a CDXML file by its document type
+or its first element. Each has a front end of its own (`from_bytes.py`,
+`from_xml.py`); both fill one model, and one walk (`to_record.py`) turns that
+into the drawing, so what is read, and what is said, does not depend on the
+form.
+
+Of a CDX file:
+
+- Every item says how long it is, so one the specification does not list, a
+  user's own among them, is passed over whole, and named by its number
+  ("thing named 0xC001").
+- A whole number is read at the length the file gives it, and every length is
+  held to the file's end.
+- A file that breaks off gives what stands before that, and says from which byte
+  the rest is missing (the first is byte 0). An atom, bond, text or graphic it
+  breaks off in is left out with the rest: without its last properties it could
+  be another one.
+- Words are read by the character set of their typeface.
 
 ## What becomes of what
 
@@ -33,7 +56,8 @@ anything. A label is given as its words, for Meno to read as a typed one.
 **Said as read nearly:** ionic and three-centre bonds and orders Meno does not
 have (single bonds), wedges and wavy lines on aromatic bonds (plain bonds),
 hollow and wavy wedges, dotted lines, half and hollow arrow heads, curly
-brackets, turned, underlined and outlined words, words of several sizes.
+brackets, turned, underlined and outlined words, words of several sizes, and in
+a CDX file words in a character set the specification gives no number for.
 
 **Said as left out:** curves, arcs, orbitals, ovals that are no circles, symbols,
 single brackets, arrows of the newer kind, pictures, spectra, tables, TLC plates,
@@ -63,4 +87,9 @@ it would be another compound.
 | What a pair of brackets' two points are: they are called the two ends of the bracket | takes them as opposite corners of the box the pair stands around |
 | In which measure the angle of turned words is | keeps such words upright, and says so |
 | Where words stand whose box is not given | puts them about their place, a letter taken as half as wide as its size, and says so |
+| Which number in a CDX file stands for which character set: only that of ISO 8859-1 is given (1252) | reads every other as ISO 8859-1 too, and says so; a byte that is no letter in it is shown as one that does not read |
+| In which measure the sizes of a CDX file's label and caption settings are | takes them in twentieths of a point, as a run's size is |
+| A run's size in a CDX file: the text gives twentieths of a point, and an example beside it whole points | takes twentieths |
+| The order of a head's and a tail's three numbers in a CDX file: one page gives the first to the last, another the last to the first | takes the last first, as the page of that data type says, with an example |
+| One number of the CDX form that is given to two properties of different types (0x0A38) | reads it as neither, and names it |
 | What a later version of the format added | passes it over, and names it |

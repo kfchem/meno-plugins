@@ -1,9 +1,10 @@
-"""The CDX plugin's worker: a drawing file in the CDXML format, given to Meno as a drawing.
+"""The CDX plugin's worker: a drawing file in the CDX format, or in CDXML, its XML form, given to Meno as a drawing.
 
 A reader plugin's worker (Meno's docs/PLUGINS.md, *A reader that gives a drawing*). One JSON object per line on
 stdin, one per line back on stdout:
 
     {"id": 7, "op": "read", "kind": "cdxml", "name": "a.cdxml", "text": "..."}
+    {"id": 8, "op": "read", "kind": "cdx", "name": "a.cdx", "bytes": "<the file, in base64>"}
     {"id": 7, "ok": true, "result": {"drawing": {...}, "notCarried": [...]}}
     {"id": 7, "ok": false, "error": "..."}
 
@@ -11,20 +12,37 @@ stdin, one per line back on stdout:
 network. Written from the format's published specification alone (docs/cdx.md), with Python's own library.
 """
 
+import base64
 import json
 import platform
 import sys
 
+import from_bytes
 import from_xml
 import to_record
 from model import NotRead
 
 
+def sent(m):
+    """The bytes a request holds."""
+    try:
+        return base64.b64decode(m["bytes"], validate=True)
+    except (TypeError, ValueError) as e:
+        raise NotRead("The file's bytes did not come as base64.") from e
+
+
 def op_probe(m):
+    if "bytes" in m:
+        return {"yes": from_bytes.is_one(sent(m))}
     return {"yes": from_xml.is_one(str(m.get("head") or ""))}
 
 
 def op_read(m):
+    if "bytes" in m:
+        data = sent(m)
+        if not data:
+            raise NotRead("The file is empty.")
+        return to_record.drawing_of(from_bytes.read(data))
     text = m.get("text")
     if not isinstance(text, str) or not text.strip():
         raise NotRead("The file is empty.")

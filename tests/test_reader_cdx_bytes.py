@@ -1,0 +1,534 @@
+"""Tests for the CDX plugin (plugins/cdx) and the format's form in bytes: files built here from the published rules of how
+its items follow one another, with made-up content, and what each must become, worked out by hand. No program wrote any
+of them. Python alone.
+
+A drawing written in both forms must give one record, and the same words of what is not carried.
+"""
+
+import base64
+import json
+import pathlib
+import random
+import struct
+import sys
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+try:
+    from test_reader_cdx import FOLDER, Reading, paper, tables, worker
+finally:
+    sys.path.pop(0)
+
+import decode
+import from_bytes
+import model
+
+HEADER = bytes.fromhex("566A434430313030 04030201") + bytes(16)
+END = b"\0\0"
+
+# objects
+PAGE, GROUP, FRAGMENT, NODE, BOND, TEXT, GRAPHIC, STEP, SPECTRUM = 0x8001, 0x8002, 0x8003, 0x8004, 0x8005, 0x8006, 0x8007, 0x800E, 0x8010
+
+
+def i8(n):
+    return struct.pack("<b", n)
+
+
+def i16(n):
+    return struct.pack("<h", n)
+
+
+def u16(*ns):
+    return struct.pack(f"<{len(ns)}H", *ns)
+
+
+def u32(*ns):
+    return struct.pack(f"<{len(ns)}I", *ns)
+
+
+def coord(*points):
+    """Points as they are held: 65536ths of one."""
+    return struct.pack(f"<{len(points)}i", *(round(p * 65536) for p in points))
+
+
+def prop(tag, data=b""):
+    return u16(tag, len(data)) + data
+
+
+def obj(tag, i, *items):
+    return u16(tag) + u32(i) + b"".join(items) + END
+
+
+def file(*items, document=b""):
+    return HEADER + obj(0x8000, 0, document, obj(PAGE, 900, *items)) + END
+
+
+def place(x, y):
+    """(the way down the page comes first)"""
+    return prop(0x0200, coord(y, x))
+
+
+def box(left, top, right, bottom):
+    return prop(0x0204, coord(top, left, bottom, right))
+
+
+def words(*pieces):
+    """A text of `(letters, font, face, size in points, colour)`."""
+    runs, letters = b"", b""
+    for piece, font, face, size, colour in pieces:
+        runs += u16(len(letters), font, face, round(size * 20), colour)
+        letters += piece
+    return prop(0x0700, u16(len(pieces)) + runs + letters)
+
+
+def plain(letters):
+    return prop(0x0700, u16(0) + letters)
+
+
+def fonts(*held):
+    return prop(0x0100, u16(1, len(held)) + b"".join(u16(i, charset, len(name)) + name for i, charset, name in held))
+
+
+def colours(*held):
+    return prop(0x0300, u16(len(held)) + b"".join(u16(*c) for c in held))
+
+
+def ends(a, b):
+    return prop(0x0604, u32(a)) + prop(0x0605, u32(b))
+
+
+BOND_LENGTH = prop(0x0805, coord(20))
+XX = obj(TEXT, 1, place(0, 0), box(0, 0, 9, 9), plain(b"Xx"))
+
+TABLES = (
+    fonts((3, 1252, b"Madeup Sans"), (4, 1252, b"Madeup Serif"))
+    + colours((65535, 65535, 65535), (0, 0, 0), (65535, 0, 0), (0, 0, 65535))
+    + prop(0x081A, i16(3)) + prop(0x081B, i16(3)) + prop(0x081C, i16(200)) + prop(0x081D, i16(240)) + BOND_LENGTH
+)
+XML_TABLES = (
+    '<fonttable><font id="3" charset="iso-8859-1" name="Madeup Sans"/><font id="4" charset="iso-8859-1" name="Madeup Serif"/></fonttable>'
+    '<colortable><color r="1" g="1" b="1"/><color r="0" g="0" b="0"/><color r="1" g="0" b="0"/><color r="0" g="0" b="1"/></colortable>'
+)
+XML_SETTINGS = 'LabelFont="3" CaptionFont="3" LabelSize="10" CaptionSize="12" BondLength="20"'
+
+
+# Drawings in both forms: the bytes, the XML in a page, and what else of the document it needs
+
+HEX = [(100, 80), (117.25, 90), (117.25, 110), (100, 120), (82.75, 110), (82.75, 90)]
+
+
+def ring():
+    """Six atoms, one a charged nitrogen, double bonds with their second lines on either side, a wedge and a chlorine."""
+    more = {1: prop(0x0402, i16(7)) + prop(0x0421, i8(1)) + prop(0x042B, u16(1))}
+    held = [obj(NODE, i, place(x, y), more.get(i, b"")) for i, (x, y) in enumerate(HEX, 1)]
+    held.append(obj(NODE, 7, place(134.5, 80), prop(0x0402, i16(17)), prop(0x0420, i16(37))))
+    held += [
+        obj(BOND, 11, ends(1, 2), prop(0x0600, i16(2)), prop(0x0603, i16(257))),
+        obj(BOND, 12, ends(2, 3)),
+        obj(BOND, 13, ends(3, 4), prop(0x0600, i16(2)), prop(0x0603, i16(2))),
+        obj(BOND, 14, ends(4, 5)),
+        obj(BOND, 15, ends(5, 6)),
+        obj(BOND, 16, ends(6, 1)),
+        obj(BOND, 17, ends(2, 7), prop(0x0601, i16(6)), prop(0x0301, u16(4))),
+    ]
+    more = {1: 'Element="7" Charge="1" NumHydrogens="1"'}
+    xml = "".join(f'<n id="{i}" p="{x} {y}" {more.get(i, "")}/>' for i, (x, y) in enumerate(HEX, 1))
+    xml += '<n id="7" p="134.5 80" Element="17" Isotope="37"/>'
+    xml += '<b id="11" B="1" E="2" Order="2" DoublePosition="Right"/><b id="12" B="2" E="3"/><b id="13" B="3" E="4" Order="2" DoublePosition="Left"/>'
+    xml += '<b id="14" B="4" E="5"/><b id="15" B="5" E="6"/><b id="16" B="6" E="1"/><b id="17" B="2" E="7" Display="WedgeBegin" color="4"/>'
+    return obj(FRAGMENT, 50, *held), f'<fragment id="50">{xml}</fragment>'
+
+
+def pair(i, x):
+    return obj(FRAGMENT, i, obj(NODE, i + 1, place(x, 50)), obj(NODE, i + 2, place(x + 20, 50)), obj(BOND, i + 3, ends(i + 1, i + 2))), (
+        f'<fragment id="{i}"><n id="{i + 1}" p="{x} 50"/><n id="{i + 2}" p="{x + 20} 50"/><b id="{i + 3}" B="{i + 1}" E="{i + 2}"/></fragment>'
+    )
+
+
+def scheme():
+    """Two structures, a plus, an arrow with words of several looks over it, a turned text, and the step that names them."""
+    (a, a_xml), (b, b_xml), (c, c_xml) = pair(20, 0), pair(30, 60), pair(40, 160)
+    held = [
+        a, b, c,
+        obj(TEXT, 5, place(36, 53), box(36, 45, 44, 55), words((b"+", 3, 0, 12, 3))),
+        obj(GRAPHIC, 6, box(100, 50, 150, 50), prop(0x0A00, i16(1)), prop(0x0A02, i16(8)), prop(0x0A01, i16(1))),
+        obj(TEXT, 7, place(105, 40), box(105, 20, 145, 44), prop(0x080C, i8(1)), prop(0x0703, i16(40)), words((b"Qq", 3, 1, 12, 3), (b"2", 3, 32, 12, 3), (b"\r\xb5x", 4, 2, 12, 5))),
+        obj(TEXT, 8, box(105, 60, 145, 70), prop(0x0205, coord(90)), prop(0x0701, i8(-1)), plain(b"yy")),
+        obj(STEP, 9, prop(0x0C01, u32(20, 30)), prop(0x0C02, u32(40)), prop(0x0C03, u32(5)), prop(0x0C04, u32(6)), prop(0x0C00, u32(21, 41))),
+    ]
+    xml = (
+        f'{a_xml}{b_xml}{c_xml}<t id="5" p="36 53" BoundingBox="36 45 44 55"><s font="3" face="0" size="12" color="3">+</s></t>'
+        '<graphic id="6" BoundingBox="100 50 150 50" GraphicType="Line" ArrowType="Equilibrium" LineType="Dashed"/>'
+        '<t id="7" p="105 40" BoundingBox="105 20 145 44" CaptionJustification="Center" WordWrapWidth="40"><s font="3" face="1" size="12" color="3">Qq</s>'
+        '<s font="3" face="32" size="12" color="3">2</s><s font="4" face="2" size="12" color="5">\n\u00b5x</s></t>'
+        '<t id="8" BoundingBox="105 60 145 70" RotationAngle="90" Justification="Right"><s>yy</s></t>'
+        '<step id="9" ReactionStepReactants="20 30" ReactionStepProducts="40" ReactionStepPlusses="5" ReactionStepArrows="6" ReactionStepAtomMap="21 41"/>'
+    )
+    return b"".join(held), xml
+
+
+def shapes():
+    """Lines, arrows, rectangles, circles and brackets, and some that are only read nearly or not at all."""
+    rows = [
+        (0x0A01, 2, 'GraphicType="Line" LineType="Bold"', 1),
+        (0x0A02, 2, 'GraphicType="Line" ArrowType="FullHead"', 1),
+        (0x0A02, 4, 'GraphicType="Line" ArrowType="Resonance"', 1),
+        (0x0A02, 17, 'GraphicType="Line" ArrowType="HalfHead Hollow"', 1),
+        (0x0A02, 128, 'GraphicType="Line" ArrowType="Dipole"', 1),
+        (0x0A03, 1, 'GraphicType="Rectangle" RectangleType="RoundEdge"', 3),
+        (0x0A03, 24, 'GraphicType="Rectangle" RectangleType="Filled Dashed" color="4"', 3),
+        (0x0A04, 9, 'GraphicType="Oval" OvalType="Circle Dashed"', 4),
+        (0x0A04, 0, 'GraphicType="Oval"', 4),
+        (0x0A06, 0, 'GraphicType="Bracket" BracketType="RoundPair"', 6),
+        (0x0A06, 2, 'GraphicType="Bracket" BracketType="CurlyPair"', 6),
+        (0x0A06, 5, 'GraphicType="Bracket" BracketType="Round"', 6),
+        (0x0A07, 4, 'GraphicType="Symbol" SymbolType="Electron"', 7),
+    ]
+    held, xml = [], ""
+    for n, (tag, value, text, kind) in enumerate(rows):
+        at = (n * 30, 10.5, n * 30 + 20, 30.25)
+        more = prop(0x0301, u16(4)) if "color" in text else b""
+        held.append(obj(GRAPHIC, n + 1, box(*at), prop(0x0A00, i16(kind)), prop(tag, i16(value)), more))
+        xml += f'<graphic id="{n + 1}" BoundingBox="{at[0]} {at[1]} {at[2]} {at[3]}" {text}/>'
+    held.append(obj(GRAPHIC, 40, box(0, 60, 50, 60), prop(0x0A00, i16(1)), prop(0x0A02, i16(2)), prop(0x0207, coord(0, 60, 0)), prop(0x0208, coord(0, 60, 50))))
+    xml += '<graphic id="40" BoundingBox="0 60 50 60" GraphicType="Line" ArrowType="FullHead" Head3D="0 60 0" Tail3D="50 60 0"/>'
+    return b"".join(held), xml
+
+
+def query():
+    """A list of elements, one of elements not meant, a group's label, limits, a bond to any of three atoms, and bonds
+    of several orders; in a group."""
+    held = [
+        obj(NODE, 1, place(0, 0), prop(0x0400, i16(2)), prop(0x0403, i16(-2) + u16(9, 17)), prop(0x0425, i8(0)), prop(0x0438, i8(0))),
+        obj(NODE, 2, place(20, 0), prop(0x0400, i16(5)), obj(TEXT, 3, place(18, 3), box(18, -5, 40, 5), words((b"Zz", 3, 0, 10, 4), (b"3", 3, 32, 10, 4)))),
+        obj(NODE, 4, place(0, 20), prop(0x0400, i16(2)), prop(0x0403, i16(3) + u16(7, 8, 16)), prop(0x0424), prop(0x0446, i8(4)), prop(0x0447, u16(1)), prop(0x0441, i16(1) + u16(4) + u16(0) + b"Xq")),
+        obj(NODE, 5, place(20, 20), prop(0x0422, i8(2)), prop(0x0439, u16(0) + b"4"), prop(0x043F, i8(3)), prop(0x0423, i8(0))),
+        obj(NODE, 6, place(20, 40), prop(0x0400, i16(11)), prop(0x0432, u16(3) + u32(1, 4, 5))),
+        obj(NODE, 7, place(40, 40)),
+        obj(BOND, 11, ends(1, 2), prop(0x0600, i16(3)), prop(0x0606, i8(1))),
+        obj(BOND, 12, ends(1, 4), prop(0x0600, i16(0x1000)), prop(0x0607, i8(0))),
+        obj(BOND, 13, ends(4, 5), prop(0x0600, i16(5))),
+        obj(BOND, 14, ends(6, 7), prop(0x0601, i16(9))),
+        obj(BOND, 15, ends(5, 2), prop(0x0600, i16(-1))),
+        prop(0x0500, i8(1)), prop(0x0501, i8(0)),
+    ]
+    xml = (
+        '<n id="1" p="0 0" NodeType="ElementList" ElementList="NOT 9 17" RingBondCount="NoRingBonds" Translation="Equal"/>'
+        '<n id="2" p="20 0" NodeType="Fragment"><t id="3" p="18 3" BoundingBox="18 -5 40 5"><s font="3" face="0" size="10" color="4">Zz</s><s font="3" face="32" size="10" color="4">3</s></t></n>'
+        '<n id="4" p="0 20" NodeType="ElementList" ElementList="7 8 16" ImplicitHydrogens="yes" EnhancedStereoType="And" EnhancedStereoGroupNum="1" GenericList="Xq"/>'
+        '<n id="5" p="20 20" Radical="Doublet" AtomNumber="4" IsotopicAbundance="Enriched" FreeSites="0"/>'
+        '<n id="6" p="20 40" NodeType="VariableAttachment" Attachments="1 4 5"/><n id="7" p="40 40"/>'
+        '<b id="11" B="1" E="2" Order="1 2" Topology="Ring"/><b id="12" B="1" E="4" Order="dative" RxnParticipation="Unspecified"/>'
+        '<b id="13" B="4" E="5" Order="1 3"/><b id="14" B="6" E="7" Display="HollowWedgeBegin"/><b id="15" B="5" E="2"/>'
+    )
+    return obj(GROUP, 90, obj(FRAGMENT, 80, *held)), f'<group id="90"><fragment id="80" Racemic="yes" Absolute="no">{xml}</fragment></group>'
+
+
+DRAWINGS = {"a ring": ring, "a scheme": scheme, "shapes": shapes, "a query": query}
+
+
+def raw(data, kind="cdx"):
+    return worker.answer(json.dumps({"id": 1, "op": "read", "kind": kind, "name": "a.cdx", "bytes": base64.b64encode(data).decode()}))
+
+
+class Bytes(Reading):
+    def taken(self, data):
+        """(the same look at a drawing, by Meno's table of what one may hold, whichever form it came in)"""
+        if isinstance(data, str):
+            return super().taken(data)
+        self.answered = raw(data)
+        self.assertTrue(self.answered["ok"], self.answered)
+        given, was = self.answered, worker.answer
+        worker.answer = lambda _: given
+        try:
+            return super().taken("")
+        finally:
+            worker.answer = was
+
+    def page(self, *items, document=BOND_LENGTH):
+        return self.taken(file(*items, document=document))
+
+    def model(self, *items, document=b""):
+        return from_bytes.read(file(*items, document=document))
+
+    def props(self, *properties):
+        """What a node with these properties holds in the model."""
+        return self.model(obj(NODE, 1, *properties)).document.children[0].children[0].props
+
+
+class Protocol(Bytes):
+    def test_probe_tells_the_kind_by_its_signature(self):
+        def yes(head):
+            return worker.answer(json.dumps({"id": 1, "op": "probe", "kind": "cdx", "bytes": base64.b64encode(head).decode()}))["result"]["yes"]
+
+        self.assertTrue(yes(file()[:64]))
+        self.assertTrue(yes(HEADER))
+        self.assertFalse(yes(HEADER[1:]))
+        self.assertFalse(yes(b""))
+
+    def test_the_manifest_s_mark_is_the_signature(self):
+        kinds = {k["id"]: k for k in json.loads((FOLDER / "manifest.json").read_text(encoding="utf-8"))["kinds"]}
+        self.assertEqual((kinds["cdx"]["bytes"], kinds["cdx"]["gives"]), (True, "drawing"))
+        self.assertEqual([m["text"].encode() for m in kinds["cdx"]["marks"]], [HEADER[:8]])
+        self.assertEqual(from_bytes.SIGNATURE, HEADER[:8])
+
+    def test_what_is_no_such_file_is_refused_in_words(self):
+        for data, error in ((b"", "The file is empty."), (b"<CDXML/>", "The file is no CDX document."), (HEADER + obj(PAGE, 1), "The file is no CDX document."), (HEADER + prop(0x0805, coord(1)), "The file is no CDX document."), (HEADER + obj(0x8000, 0) + END, "The file holds no page.")):
+            self.assertEqual(raw(data)["error"], error)
+        a = worker.answer(json.dumps({"id": 1, "op": "read", "kind": "cdx", "bytes": "no!"}))
+        self.assertEqual(a["error"], "The file's bytes did not come as base64.")
+
+
+class BothForms(Bytes):
+    def test_one_drawing_in_both_forms_is_one_record_and_one_account(self):
+        for name, drawing in DRAWINGS.items():
+            with self.subTest(name):
+                held, xml = drawing()
+                d, notes = self.taken(file(held, document=TABLES))
+                other, others = self.taken(paper(xml, XML_SETTINGS, XML_TABLES))
+                self.assertEqual(d, other)
+                self.assertEqual(notes, others)
+
+    def test_the_ring_as_worked_out_by_hand(self):
+        d, notes = self.taken(file(ring()[0], document=TABLES))
+        self.assertEqual((notes, len(d["atoms"]), len(d["bonds"])), ([], 7, 7))
+        # (five of its bonds are 17.25 along and 10 down, two 20 down)
+        self.assertAlmostEqual(d["bondPt"], (17.25**2 + 10**2) ** 0.5)
+        nitrogen, chlorine = d["atoms"][0], d["atoms"][6]
+        self.assertEqual((nitrogen["el"], nitrogen["charge"], nitrogen["hydrogens"]), ("N", 1, 1))
+        self.assertEqual((chlorine["el"], chlorine["isotope"]), ("Cl", 37))
+        self.assertEqual([b.get("doubleMode") for b in d["bonds"]], ["right", None, "left", None, None, None, None])
+        self.assertEqual(d["bonds"][6], {"id": 7, "a": 2, "b": 7, "order": 1, "stereo": "up", "narrow": 2, "color": "#ff0000"})
+
+    def test_what_the_other_drawings_say_is_not_nothing(self):
+        # (two empty accounts would be the same as well)
+        for name, some in (("a scheme", {"atom map", "turned piece of text"}), ("shapes", {"half-headed arrow", "single bracket", "bold line"}), ("a query", {"enhanced stereo group", "hollow wedge", "mark of a racemate", "list of generic groups"})):
+            notes = self.taken(file(DRAWINGS[name]()[0], document=TABLES))[1]
+            self.assertLessEqual(some, {n["what"] for n in notes})
+
+
+class Framing(Bytes):
+    def test_an_object_holds_what_stands_before_its_end(self):
+        page = self.model(obj(GROUP, 5, obj(FRAGMENT, 6, obj(NODE, 7), obj(NODE, 8)), obj(TEXT, 9)), obj(TEXT, 10)).document.children[0]
+        self.assertEqual([(o.kind, o.id) for o in page.walk()], [("page", 900), ("group", 5), ("fragment", 6), ("n", 7), ("n", 8), ("t", 9), ("t", 10)])
+        # (28 bytes of header, 6 of the document's start, 6 of the page's)
+        self.assertEqual(page.children[0].where, "byte 40")
+
+    def test_an_id_of_0_is_none(self):
+        self.assertIsNone(self.model(obj(NODE, 0)).document.children[0].children[0].id)
+
+    def test_a_length_of_every_bit_is_followed_by_one_of_four_bytes(self):
+        letters = b"a" * 70_000
+        long = u16(0x0700, 0xFFFF) + u32(len(letters) + 2) + u16(0) + letters
+        d, notes = self.page(obj(TEXT, 1, box(0, 0, 9, 9), long))
+        self.assertEqual((len(d["captions"][0]["text"]), notes), (70_000, []))
+        # (also for a short one)
+        self.assertEqual(self.props(u16(0x0421, 0xFFFF) + u32(1) + i8(-1)), {"Charge": -1})
+
+    def test_items_not_listed_are_passed_over_whole_and_named(self):
+        # (bit 14: a user's own; the object holds what would be things of the page elsewhere)
+        own = obj(0xC001, 5, prop(0x0200, b"?"), obj(TEXT, 6, plain(b"no")), obj(0xC002, 7)) + obj(0x8ABC, 8)
+        d, notes = self.page(XX, own, obj(GROUP, 9, prop(0x4001, b"abc"), prop(0x4001), prop(0x0A38, i8(1))))
+        self.assertEqual(len(d["captions"]), 1)
+        self.assertEqual([(n["what"], n["count"], n["how"]) for n in notes], [("thing named 0xC001", 1, "left-out"), ("thing named 0x8ABC", 1, "left-out"), ("properties named 0x4001", 2, "left-out"), ("property named 0x0A38", 1, "left-out")])
+
+    def test_what_nothing_is_said_of_is_not_looked_into(self):
+        self.assertEqual(self.page(XX, obj(GROUP, 2, prop(0x0008, b"\1"), prop(0x0504, b"xyz")))[1], [])
+        self.assertEqual(self.page(XX, obj(SPECTRUM, 2, prop(0x0A86, bytes(24))))[1], [{"what": "spectrum", "count": 1, "how": "left-out"}])
+
+    def test_an_id_given_twice_means_the_nearer_one(self):
+        # (both molecules number their atoms 1 and 2)
+        def molecule(i, x):
+            return obj(FRAGMENT, i, obj(NODE, 1, place(x, 0)), obj(BOND, 3, ends(1, 2)), obj(NODE, 2, place(x + 20, 0)))
+
+        d, notes = self.page(molecule(10, 0), molecule(11, 100))
+        self.assertEqual(([(b["a"], b["b"]) for b in d["bonds"]], notes), ([(1, 2), (3, 4)], []))
+
+
+class Values(Bytes):
+    def test_places(self):
+        # (0x00100000 is 16 points, and the way down the page comes first)
+        self.assertEqual(self.props(prop(0x0200, bytes.fromhex("00001000 00008000"))), {"p": [128, 16]})
+        self.assertEqual(self.props(prop(0x0200, coord(-0.5, 1.25))), {"p": [1.25, -0.5]})
+        # (from the third to the first)
+        self.assertEqual(self.props(prop(0x0207, coord(3, 2, 1))), {"Head3D": [1, 2, 3]})
+        # (top, left, bottom, right)
+        self.assertEqual(self.props(prop(0x0204, coord(1, 2, 3, 4))), {"BoundingBox": [2, 1, 4, 3]})
+        self.assertEqual(self.props(prop(0x0205, struct.pack("<i", -90 * 65536))), {"RotationAngle": -90})
+
+    def test_the_drawing_runs_up_where_the_page_runs_down(self):
+        d, _ = self.page(obj(FRAGMENT, 1, obj(NODE, 2, place(100, 100)), obj(NODE, 3, place(100, 120)), obj(BOND, 4, ends(2, 3))))
+        self.assertEqual([(a["x"], a["y"]) for a in d["atoms"]], [(0, 0.9), (0, -0.9)])
+
+    def test_yes_and_no(self):
+        self.assertEqual(self.props(prop(0x0011, i8(0))), {"Visible": False})
+        self.assertEqual(self.props(prop(0x0011, i8(1))), {"Visible": True})
+        # (one that is there means yes, and holds nothing)
+        self.assertEqual(self.props(prop(0x042E)), {"HDot": True})
+        self.assertEqual(self.props(), {})
+
+    def test_whole_numbers_are_read_at_the_length_they_have(self):
+        for data in (i8(1), i16(1), u32(1)):
+            self.assertEqual(self.props(prop(0x0A00, data)), {"GraphicType": "Line"})
+        self.assertEqual(self.props(prop(0x0A02, b"\x80")), {"ArrowType": frozenset({"Dipole"})})
+        self.assertEqual(self.model(obj(NODE, 1, prop(0x0A00, b"\1\0\0"))).damaged, 1)
+
+    def test_named_values(self):
+        for tag, name, values in (
+            (0x0400, "NodeType", {0: "Unspecified", 1: "Element", 4: "Nickname", 10: "MultiAttachment", 13: "LinkNode"}),
+            (0x0601, "Display", {0: "Solid", 1: "Dash", 2: "Hash", 3: "WedgedHashBegin", 4: "WedgedHashEnd", 5: "Bold", 6: "WedgeBegin", 7: "WedgeEnd", 8: "Wavy", 14: "DashDot"}),
+            (0x0603, "DoublePosition", {0: "Center", 1: "Right", 2: "Left", 256: "Center", 257: "Right", 258: "Left"}),
+            (0x0701, "Justification", {-1: "Right", 0: "Left", 1: "Center", 2: "Full", 6: "Best"}),
+            (0x0A06, "BracketType", {0: "RoundPair", 1: "SquarePair", 5: "Round"}),
+        ):
+            for n, value in values.items():
+                self.assertEqual(self.props(prop(tag, i16(n))), {name: value})
+        self.assertEqual((self.model(obj(NODE, 1, prop(0x0601, i16(15)))).damaged, self.props(prop(0x0601, i16(15)))), (1, {}))
+
+    def test_bond_orders_are_bits(self):
+        for bits, orders in ((1, "1"), (2, "2"), (4, "3"), (8, "4"), (0x40, "0.5"), (0x80, "1.5"), (3, "1 2"), (0x1000, "dative"), (0x4000, "hydrogen"), (0x8000, "threecenter")):
+            self.assertEqual(self.props(prop(0x0600, u16(bits))), {"Order": frozenset(orders.split())})
+        # (every bit: the order is not told)
+        self.assertEqual(self.props(prop(0x0600, u16(0xFFFF))), {})
+
+    def test_lists(self):
+        self.assertEqual(self.props(prop(0x0C01, u32(7, 0, 9))), {"ReactionStepReactants": [7, 9]})
+        self.assertEqual(self.props(prop(0x0432, u16(2) + u32(7, 9))), {"Attachments": [7, 9]})
+        self.assertEqual(self.props(prop(0x0403, i16(-1) + u16(17))), {"ElementList": {"not": True, "symbols": ["Cl"]}})
+        for bad in (prop(0x0C01, b"abc"), prop(0x0432, u16(3) + u32(7)), prop(0x0432), prop(0x0403, i16(2) + u16(8)), prop(0x0403, i16(1) + u16(300))):
+            self.assertEqual(self.model(obj(NODE, 1, bad)).damaged, 1)
+
+
+class Words(Bytes):
+    def caption(self, *items, document=TABLES):
+        d, notes = self.page(obj(TEXT, 1, box(0, 0, 9, 9), *items), document=document)
+        return d["captions"][0], notes
+
+    def test_two_runs(self):
+        made, notes = self.caption(words((b"ab", 3, 1, 12, 3), (b"cde", 4, 0x42, 12, 4)))
+        # (the typeface of most of its letters is the whole text's)
+        self.assertEqual((made["text"], made["font"], notes), ("abcde", "Madeup Serif", []))
+        self.assertEqual(made["marks"], [{"from": 0, "to": 2, "bold": True, "font": "Madeup Sans"}, {"from": 2, "to": 5, "italic": True, "script": "sup", "color": "#ff0000"}])
+
+    def test_sizes_are_in_twentieths_of_a_point(self):
+        self.assertEqual(self.caption(words((b"ab", 3, 0, 7.5, 3)))[0]["size"], 7.5)
+        self.assertEqual(self.taken(file(XX, document=prop(0x081C, i16(150))))[0]["labelPt"], 7.5)
+
+    def test_the_tables_may_stand_after_what_names_them(self):
+        page = obj(PAGE, 900, obj(TEXT, 1, box(0, 0, 9, 9), words((b"ab", 4, 0, 12, 5))))
+        made = self.taken(HEADER + obj(0x8000, 0, page, TABLES) + END)[0]["captions"][0]
+        self.assertEqual((made["font"], made["marks"]), ("Madeup Serif", [{"from": 0, "to": 2, "color": "#0000ff"}]))
+
+    def test_the_older_way_of_the_styles_and_the_newer_before_it(self):
+        # (a font, a face, a size and a colour in one; a value with every bit set is not told)
+        old = prop(0x080A, u16(3, 1, 180, 3))
+        self.assertEqual(self.taken(file(XX, document=old))[0]["labelPt"], 9)
+        self.assertEqual(self.taken(file(XX, document=prop(0x081C, i16(240)) + old))[0]["labelPt"], 12)
+        self.assertNotIn("labelPt", self.taken(file(XX, document=prop(0x080A, u16(3, 1, 0xFFFF, 3))))[0])
+
+    def test_words_without_a_run_are_latin_letters(self):
+        made, notes = self.caption(plain(b"\xe9t\xe9 25 \xb0C\rx"))
+        self.assertEqual((made["text"], notes), ("\u00e9t\u00e9 25 \u00b0C\nx", []))
+
+    def test_letters_of_a_set_that_is_not_told_are_said(self):
+        made, notes = self.caption(words((b"ab\xe9", 6, 0, 12, 3)), document=TABLES.replace(u16(4, 1252), u16(6, 1251)))
+        self.assertEqual(made["text"], "ab\u00e9")
+        self.assertEqual(notes, [{"what": "piece of text in letters of a set that is not known", "count": 1, "how": "nearly", "as": "Latin letters", "on": {"captions": [1]}}])
+        # (nor is a byte that is no letter lost without a word)
+        made, notes = self.caption(plain(b"a\x93b"))
+        self.assertEqual((made["text"], len(notes)), ("a\ufffdb", 1))
+
+    def test_a_label_of_such_letters_is_said_on_its_atom(self):
+        label = obj(TEXT, 3, words((b"Zz", 6, 0, 10, 3)))
+        _, notes = self.page(obj(FRAGMENT, 1, obj(NODE, 2, place(0, 0), prop(0x0400, i16(0)), label)), document=fonts((6, 2, b"Madeup")))
+        self.assertEqual(notes, [{"what": "label in letters of a set that is not known", "count": 1, "how": "nearly", "as": "Latin letters", "on": {"atoms": [1]}}])
+
+    def test_a_typeface_s_name_in_letters_that_are_not_told_is_no_name(self):
+        _, notes = self.caption(words((b"ab", 6, 0, 12, 3)), document=fonts((6, 1251, b"\xc0\xc1")))
+        self.assertIn("typeface of a name that does not read", {n["what"] for n in notes})
+
+    def test_styles_that_do_not_read_leave_the_words_plain(self):
+        made, notes = self.caption(prop(0x0700, u16(1) + u16(9, 3, 1, 240, 3) + b"ab"))
+        self.assertEqual((made["text"], "marks" in made, notes), ("ab", False, [{"what": "value that does not read", "count": 1, "how": "damaged"}]))
+
+    def test_colours_start_at_2(self):
+        self.assertEqual(self.model(document=TABLES).colours, {2: (1, 1, 1), 3: (0, 0, 0), 4: (1, 0, 0), 5: (0, 0, 1)})
+
+    def test_tables_that_break_off_keep_what_reads(self):
+        held = self.model(document=prop(0x0300, u16(3, 65535, 0, 0, 1)) + prop(0x0100, u16(1, 2, 3, 1252, 2) + b"Ab" + u16(4, 1252, 9) + b"C"))
+        self.assertEqual((held.colours, held.fonts, held.damaged), ({2: (1, 0, 0)}, {3: "Ab"}, 2))
+
+
+class Damage(Bytes):
+    def test_a_file_cut_anywhere_never_fails_but_in_words(self):
+        for name, drawing in DRAWINGS.items():
+            whole = file(drawing()[0], document=TABLES)
+            for n in range(len(whole)):
+                a = raw(whole[:n])
+                if a["ok"]:
+                    note = a["result"]["notCarried"][-1]
+                    self.assertRegex(note["what"], r"^rest of the file, from byte \d+$", (name, n))
+                    self.assertLessEqual(int(note["what"].split()[-1]), n)
+                else:
+                    self.assertRegex(a["error"], r"^The file (is empty|is no CDX document|breaks off at byte \d+, before a page of it|holds no drawing that is read here)\.", (name, n))
+
+    def test_an_atom_or_bond_the_file_breaks_off_in_is_not_made_up(self):
+        # (without its element it would be a carbon; without its order, single)
+        first = obj(NODE, 2, place(0, 0)) + obj(NODE, 3, place(20, 0))
+        whole = HEADER + u16(0x8000) + u32(0) + u16(PAGE) + u32(1) + u16(FRAGMENT) + u32(4) + first
+        for item in (obj(NODE, 5, place(40, 0), prop(0x0402, i16(8))), obj(BOND, 6, ends(2, 3), prop(0x0600, i16(2)))):
+            d, notes = self.taken(whole + item[:-4])
+            self.assertEqual((len(d["atoms"]), d["bonds"]), (2, []))
+            self.assertEqual(notes, [{"what": f"rest of the file, from byte {len(whole)}", "count": 1, "how": "damaged"}])
+
+    def test_a_length_past_the_file_s_end_is_not_followed(self):
+        for bad in (u16(0x0700, 500), u16(0x0700, 0xFFFF) + u32(0xFFFFFFFF), u16(0x0700, 0xFFFF)):
+            whole = file(XX, obj(GROUP, 3))[:-8] + bad
+            notes = self.taken(whole)[1]
+            self.assertEqual(notes[-1]["what"], f"rest of the file, from byte {len(whole) - len(bad)}")
+
+    def test_bytes_changed_at_random_never_fail_but_in_words(self):
+        chance = random.Random(7)
+        for name, drawing in DRAWINGS.items():
+            whole = file(drawing()[0], document=TABLES)
+            for turn in range(1500):
+                data = bytearray(whole)
+                for _ in range(chance.randint(1, 6)):
+                    data[chance.randrange(28, len(data))] = chance.choice((0, 1, 0x80, 0xFF, chance.randrange(256)))
+                a = raw(bytes(data))
+                if not a["ok"]:
+                    self.assertRegex(a["error"], r"^The file ", (name, turn))
+
+    def test_depth_and_number_have_limits(self):
+        self.assertIn("64 deep", raw(HEADER + u16(0x8000) + u32(0) + (u16(GROUP) + u32(1)) * 80)["error"])
+        # (what is passed over is not held, so it may be deeper)
+        deep = (u16(0xC001) + u32(1)) * 5000 + END * 5000
+        self.assertEqual(self.page(XX, deep)[1], [{"what": "thing named 0xC001", "count": 1, "how": "left-out"}])
+        was = from_bytes.ITEMS_MOST
+        self.assertEqual(was, model.ITEMS_MOST)
+        from_bytes.ITEMS_MOST = 100
+        try:
+            self.assertEqual(raw(file(obj(GROUP, 1) * 200))["error"], "The file holds more than 100 things, the most that is read.")
+        finally:
+            from_bytes.ITEMS_MOST = was
+
+
+class Tables(unittest.TestCase):
+    def test_every_property_read_or_said_has_a_type_in_bytes(self):
+        for name in tables.PROPERTY_TAGS.values():
+            row = tables.PROPERTIES[name]
+            if row.then != "quiet":
+                with self.subTest(name):
+                    kind = tables.IN_BYTES.get(name, row.type)
+                    self.assertIn(kind, decode.BYTES)
+                    self.assertNotEqual(kind, "string")
+        self.assertLessEqual(set(tables.IN_BYTES), set(tables.PROPERTIES))
+
+    def test_a_tag_printed_for_two_properties_is_neither(self):
+        self.assertNotIn(0x0A38, tables.PROPERTY_TAGS)
+        # (and one name with three tags has all of them)
+        self.assertEqual([tables.PROPERTY_TAGS[t] for t in (0x020D, 0x020E, 0x020F)], ["Center3D"] * 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

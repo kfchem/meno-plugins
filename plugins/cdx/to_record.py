@@ -389,6 +389,8 @@ class _Walk:
             out.update(self.own_colour(colours.pop()))
         if bold == {True} and not plain & tables.BOLD:
             out["weight"] = "bold"
+        if any(r.get("unsure") for r, _ in runs):
+            self.say("labels in letters of a set that is not known", how="nearly", as_="Latin letters", atoms=i)
         if len(bold) > 1 or len(colours) > 1:
             self.say("labels in several colours or weights", how="nearly", as_="labels in one", atoms=i)
         return out
@@ -528,6 +530,8 @@ class _Walk:
             made.update(self.typeface(font))
         if marks := self.marks(runs, font):
             made["marks"] = marks
+        if any(r.get("unsure") for r in text.of("s")):
+            self.say("words in letters of a set that is not known", how="nearly", as_="Latin letters", captions=i)
         if len({r[1] for r in runs}) > 1:
             self.say("words in several sizes", how="nearly", as_="words in one size", captions=i)
         if any(r[3] & (tables.UNDERLINE | tables.OUTLINE | tables.SHADOW) for r in runs):

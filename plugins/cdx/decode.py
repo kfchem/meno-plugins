@@ -1,14 +1,16 @@
-"""The data types of the format, read from the text of an XML attribute.
+"""The data types of the format, read from the text of an XML attribute, and from the bytes of a property.
 
-Each decoder takes the attribute's text and gives its value, or raises ValueError where it is none. Numbers are read
-as any form of the same number ("255", "255.0"). The other form of the file, in bytes, will have its decoders here
-beside these.
+Each decoder takes the text, or the bytes, and gives the value, the same from both, or raises ValueError where it is
+none. In text, numbers are read as any form of the same number ("255", "255.0"); in bytes, whole ones are read at the
+length they are given in, whatever length their type has.
 
 (Not named types.py: Python's own module of that name is imported by the standard library, and a worker's folder
 comes first where Python looks.)
 """
 
 import math
+import re
+import struct
 
 import tables
 
@@ -65,9 +67,8 @@ def elements(text):
     return {"not": refused, "symbols": symbols}
 
 
-def one_of(names):
+def one_of(names, by_number):
     """A named value, given as its name, or as its number."""
-    by_number = {n: name for name, n in names.items()}
 
     def read(text):
         if text in names:
@@ -86,16 +87,18 @@ def some_of(names):
             if part in names:
                 out.add(part)
                 continue
-            left = integer(part)
-            for name, bit in names.items():
-                if bit and left & bit:
-                    out.add(name)
-                    left &= ~bit
-            if left:
-                _no(text)
+            out |= _bits(integer(part), names)
         return frozenset(n for n in out if names[n])
 
     return read
+
+
+def _bits(number, names):
+    """The names whose bits are set in a number; ValueError where another bit is."""
+    out = frozenset(name for name, bit in names.items() if number & bit)
+    if number & ~sum(names.values()):
+        _no(str(number))
+    return out
 
 
 def orders(text):
@@ -122,7 +125,7 @@ DECODERS = {
     "yes-no": yes_no,
     "elements": elements,
     "orders": orders,
-    **{f"one:{name}": one_of(values) for name, values in tables.ONE_OF.items()},
+    **{f"one:{name}": one_of(values, tables.NAMED[name]) for name, values in tables.ONE_OF.items()},
     **{f"some:{name}": some_of(values) for name, values in tables.SOME_OF.items()},
 }
 
@@ -130,3 +133,160 @@ DECODERS = {
 def decode(kind, text):
     """`text` as a value of the type `kind`."""
     return DECODERS[kind](text)
+
+
+# The form in bytes, its lowest byte first.
+
+
+def whole(signed):
+    def read(data):
+        if len(data) not in (1, 2, 4):
+            raise ValueError("not the length of a whole number")
+        return int.from_bytes(data, "little", signed=signed)
+
+    return read
+
+
+signed, unsigned = whole(True), whole(False)
+
+
+def coordinates(*order):
+    """Numbers held in 65536ths, four bytes each: `order` says which of them comes where in the value."""
+
+    def read(data):
+        if len(data) != 4 * len(order):
+            raise ValueError(f"not {len(order)} numbers")
+        held = [v / 65536 for v in struct.unpack(f"<{len(order)}i", data)]
+        return [held[n] for n in order]
+
+    return read
+
+
+def id_list(data):
+    if len(data) % 4:
+        raise ValueError("not ids")
+    return [v for (v,) in struct.iter_unpack("<I", data) if v]
+
+
+def counted(data):
+    """What follows a count of two bytes, and the count, below 0 for a list of what is not meant."""
+    if len(data) < 2:
+        raise ValueError("no count")
+    return int.from_bytes(data[:2], "little", signed=True), data[2:]
+
+
+def counted_ids(data):
+    count, rest = counted(data)
+    # (a count of these is never below 0)
+    if len(rest) != 4 * (count & 0xFFFF):
+        raise ValueError("not as many ids as it says")
+    return id_list(rest)
+
+
+def element_list(data):
+    count, rest = counted(data)
+    if not count or len(rest) != 2 * abs(count):
+        raise ValueError("not as many elements as it says")
+    return {"not": count < 0, "symbols": [tables.symbol(n) for (n,) in struct.iter_unpack("<H", rest)]}
+
+
+def order_bits(data):
+    """A bond's order; none, where every bit is set, which says that it is not told."""
+    number = unsigned(data)
+    if len(data) > 1 and number == (1 << 8 * len(data)) - 1:
+        return None
+    if not number:
+        _no("0")
+    return _bits(number, {name: 1 << n for n, name in enumerate(tables.BOND_ORDER_BITS)})
+
+
+def styled(data):
+    """A text's pieces, each `(style, bytes)`: the style a dict of its font, face, size and color, none where it has
+    none; and whether its styles read. Where they do not, its words are one piece without a style."""
+    if len(data) < 2:
+        raise ValueError("no count of its styles")
+    count = int.from_bytes(data[:2], "little")
+    words = data[2 + 10 * count:]
+    if len(data) < 2 + 10 * count:
+        raise ValueError("fewer styles than it says")
+    held = list(struct.iter_unpack("<5H", data[2:2 + 10 * count]))
+    starts = [h[0] for h in held]
+    if starts != sorted(starts) or starts and starts[-1] > len(words):
+        return [(None, words)], False
+    out = [(None, words[:starts[0] if starts else len(words)])]
+    for (start, *style), end in zip(held, [*starts[1:], len(words)]):
+        out.append((style_of(style), words[start:end]))
+    return [(style, piece) for style, piece in out if piece], True
+
+
+def style_of(held):
+    font, face, size, color = held
+    return {"font": font, "face": face, "size": size / 20, "color": color}
+
+
+def letters(data, charset=None):
+    """The words of these bytes, and whether they are surely those: they are read as ISO 8859-1, the one character set
+    whose number is told, and which a text without a typeface is in. A byte that is no letter there is shown as one
+    that does not read."""
+    words = re.sub("[\x80-\x9f]", "\ufffd", data.decode("latin-1"))
+    return words, charset in (None, tables.LATIN) and "\ufffd" not in words
+
+
+def colours(data):
+    """The colours of a table, each its red, green and blue from 0 to 1, and whether there are as many as it says."""
+    count, rest = counted(data)
+    held = [tuple(v / 65535 for v in c) for c in struct.iter_unpack("<3H", rest[: len(rest) // 6 * 6])]
+    return held[: count & 0xFFFF], len(rest) == 6 * (count & 0xFFFF)
+
+
+def typefaces(data):
+    """The typefaces of a table, each its id, character set and name in bytes, and whether they are as many as it
+    says."""
+    if len(data) < 4:
+        raise ValueError("no count of its typefaces")
+    out, at = [], 4
+    for _ in range(int.from_bytes(data[2:4], "little")):
+        if at + 6 > len(data):
+            return out, False
+        i, charset, length = struct.unpack_from("<3H", data, at)
+        at += 6 + length
+        if at > len(data):
+            return out, False
+        out.append((i, charset, data[at - length:at]))
+    return out, at == len(data)
+
+
+def _named_by(names):
+    return lambda data: names[n] if (n := signed(data)) in names else _no(str(n))
+
+
+BYTES = {
+    "words": lambda data: letters(b"".join(piece for _, piece in styled(data)[0]))[0],
+    "integer": signed,
+    "unsigned": unsigned,
+    "integer-text": lambda data: str(signed(data)),
+    "unsigned-text": lambda data: str(unsigned(data)),
+    "twentieths": lambda data: signed(data) / 20,
+    "coordinate": lambda data: coordinates(0)(data)[0],
+    # (down the page first, then along it; from the last of three to the first; top, left, bottom, right)
+    "point": coordinates(1, 0),
+    "point3": coordinates(2, 1, 0),
+    "rectangle": coordinates(1, 0, 3, 2),
+    # (one whose presence is all it says has no bytes, whatever it holds)
+    "present": lambda _: True,
+    "yes-no": lambda data: signed(data) != 0,
+    "id": lambda data: unsigned(data) or None,
+    "ids": id_list,
+    "counted-ids": counted_ids,
+    "elements": element_list,
+    # (how many names: that there are any is all that is asked)
+    "names": lambda data: str(abs(counted(data)[0])),
+    "orders": order_bits,
+    **{f"one:{name}": _named_by(names) for name, names in tables.NAMED.items()},
+    **{f"some:{name}": lambda data, names=names: _bits(unsigned(data), names) for name, names in tables.SOME_OF.items()},
+}
+
+
+def decode_bytes(kind, data):
+    """`data` as a value of the type `kind`; none where it says that nothing is told."""
+    return BYTES[kind](data)

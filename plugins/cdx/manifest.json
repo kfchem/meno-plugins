@@ -1,14 +1,15 @@
 {
   "id": "cdx",
-  "name": "CDXML drawings",
+  "name": "CDX and CDXML drawings",
   "version": "0.1.0",
   "contract": 2,
-  "description": "Opens drawings in the CDXML format: structures, words, arrows and shapes, where they were drawn. Says what it leaves out.",
+  "description": "Opens drawings in the CDX format and in CDXML, its XML form: structures, words, arrows and shapes, where they were drawn. Says what it leaves out.",
   "licence": "Apache-2.0",
   "homepage": "https://github.com/kfchem/meno-plugins",
   "environment": "uv",
   "kinds": [
-    {"id": "cdxml", "name": "CDXML drawing", "extensions": [".cdxml"], "marks": [{"text": "<!DOCTYPE CDXML"}], "probe": true, "gives": "drawing"}
+    {"id": "cdxml", "name": "CDXML drawing", "extensions": [".cdxml"], "marks": [{"text": "<!DOCTYPE CDXML"}], "probe": true, "gives": "drawing"},
+    {"id": "cdx", "name": "CDX drawing", "extensions": [".cdx"], "marks": [{"text": "VjCD0100", "at": "line-start"}], "gives": "drawing", "bytes": true}
   ],
-  "reads": ["cdxml"]
+  "reads": ["cdxml", "cdx"]
 }

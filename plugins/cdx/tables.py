@@ -390,7 +390,11 @@ ONE_OF = {
     "LabelAlignment": _named("Auto Left Center Right Above Below Best"),
     "GraphicType": _named("Undefined Line Arc Rectangle Oval Orbital Bracket Symbol"),
     "BracketType": _named(_BRACKETS),
+    "EnhancedStereoType": _named("Unspecified None Absolute Or And"),
 }
+# the name each number stands for (a second line put on its side by hand has 256 more)
+NAMED = {what: {n: name for name, n in names.items()} for what, names in ONE_OF.items()}
+NAMED["DoublePosition"].update({n + 256: name for n, name in list(NAMED["DoublePosition"].items())})
 SOME_OF = {
     "LineType": {"Solid": 0, "Dashed": 1, "Bold": 2, "Wavy": 4},
     "ArrowType": {
@@ -400,7 +404,39 @@ SOME_OF = {
     "RectangleType": {"Plain": 0, "RoundEdge": 1, "Shadow": 2, "Shaded": 4, "Filled": 8, "Dashed": 16, "Bold": 32},
     "OvalType": {"Plain": 0, "Circle": 1, "Shaded": 2, "Filled": 4, "Dashed": 8, "Bold": 16, "Shadowed": 32},
 }
-BOND_ORDERS = frozenset("1 2 3 4 5 6 0.5 1.5 2.5 3.5 4.5 5.5 dative ionic hydrogen threecenter".split())
+# (in the order of their bits, the lowest first)
+BOND_ORDER_BITS = "1 2 3 4 5 6 0.5 1.5 2.5 3.5 4.5 5.5 dative ionic hydrogen threecenter".split()
+BOND_ORDERS = frozenset(BOND_ORDER_BITS)
+
+# The form in bytes. An object is told by its tag; so is a property, and a tag printed for two properties is neither.
+OBJECT_TAGS = {tag: name for name, row in OBJECTS.items() for tag in row.tags if tag & 0x8000}
+PROPERTY_TAGS = {}
+for _name, _row in PROPERTIES.items():
+    for _tag in _row.tags:
+        PROPERTY_TAGS.setdefault(_tag, []).append(_name)
+PROPERTY_TAGS = {tag: names[0] for tag, names in PROPERTY_TAGS.items() if len(names) == 1}
+# the properties that only this form has: a text's words, the two styles in one value each, a spectrum's points
+WORDS_TAG, LABEL_STYLE_TAG, CAPTION_STYLE_TAG, POINTS_TAG = 0x0700, 0x080A, 0x080B, 0x0A86
+FONTS_TAG, COLOURS_TAG = 0x0100, 0x0300
+# the types (decode.py) of those that are held otherwise than as an attribute of the type in the table above
+IN_BYTES = {
+    **dict.fromkeys(("Comment", "Header", "Footer", "AtomNumber"), "words"),
+    **dict.fromkeys(("LabelSize", "CaptionSize"), "twentieths"),
+    **dict.fromkeys(("color", "LabelFont", "CaptionFont", "LabelFace", "CaptionFace", "NumHydrogens"), "unsigned"),
+    **dict.fromkeys(("FreeSites", "SubstituentsUpTo", "SubstituentsExactly"), "unsigned-text"),
+    **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "SymbolType"), "integer-text"),
+    **dict.fromkeys(("ImplicitHydrogens", "HDot", "HDash", "RxnChange"), "present"),
+    **dict.fromkeys(("ReactionStepAtomMap", "ReactionStepAtomMapManual", "ReactionStepAtomMapAuto"), "ids"),
+    "WordWrapWidth": "integer",
+    "BondLength": "coordinate",
+    "RotationAngle": "coordinate",
+    "Attachments": "counted-ids",
+    "AltGroupID": "id",
+    "GenericList": "names",
+    "EnhancedStereoType": "one:EnhancedStereoType",
+}
+# the character set whose letters are told (the number of ISO 8859-1 in a table of typefaces)
+LATIN = 0x04E4
 
 # the bits of a run's face
 BOLD, ITALIC, UNDERLINE, OUTLINE, SHADOW, LOW, HIGH = 1, 2, 4, 8, 16, 32, 64
@@ -459,6 +495,7 @@ ONE = {
     "isotopes out of range": "isotope out of range",
     "isotopes the labels do not show": "isotope the label does not show",
     "labels in several colours or weights": "label in several colours or weights",
+    "labels in letters of a set that is not known": "label in letters of a set that is not known",
     "letters of labels past the 200th": "letter of a label past the 200th",
     "points with no label": "point with no label",
     "radicals spread over several atoms": "radical spread over several atoms",
@@ -486,6 +523,7 @@ ONE = {
     "typefaces of names that do not read": "typeface of a name that does not read",
     "turned words": "turned piece of text",
     "underlined, outlined or shadowed words": "underlined, outlined or shadowed piece of text",
+    "words in letters of a set that is not known": "piece of text in letters of a set that is not known",
     "words in several sizes": "piece of text in several sizes",
     "words longer than 200000 letters": "piece of text longer than 200000 letters",
     "words whose box the file does not give": "piece of text whose box the file does not give",
@@ -520,6 +558,7 @@ ONE = {
     "bonds to a point": "a bond to a point",
     "dashed bonds": "a dashed bond",
     "labels in one": "a label in one",
+    "Latin letters": "Latin letters",
     "lines of the usual width": "a line of the usual width",
     "plain arrows": "a plain arrow",
     "plain bonds": "a plain bond",
