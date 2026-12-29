@@ -1496,6 +1496,79 @@
     }
    }
   },
+  "curvedArrows": {
+   "is": "object",
+   "must": {
+    "id": {
+     "is": "id"
+    },
+    "from": {
+     "is": "object",
+     "must": {
+      "x": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "y": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      }
+     }
+    },
+    "to": {
+     "is": "object",
+     "must": {
+      "x": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "y": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      }
+     }
+    }
+   },
+   "may": {
+    "heads": {
+     "is": "list",
+     "of": {
+      "is": "boolean"
+     },
+     "most": 2,
+     "least": 2,
+     "whole": true
+    },
+    "half": {
+     "is": "true"
+    },
+    "through": {
+     "is": "object",
+     "must": {
+      "x": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "y": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      }
+     }
+    },
+    "dash": {
+     "is": "true"
+    },
+    "color": {
+     "is": "colour"
+    }
+   }
+  },
   "aromaticRings": {
    "is": "rings",
    "of": {
@@ -1526,6 +1599,7 @@
   "A stroke's points are three numbers each: x, y and the pressure, from 0 to 1.",
   "Only an arrow of no kind with one head has branches.",
   "An orbital on an atom is of an atom's form, on a bond of a bond's; on neither, it has a place (at).",
+  "A curved arrow (curvedArrows) says a look: its line's two ends, which of them have a head (heads; unsaid, the one at to), half a head or a whole one, a point its line passes about halfway (through). One whose heads do not read, or are none, is left out. Meno ties its ends to the atoms and bonds under them, or leaves it out and says so.",
   "A ring's atoms are joined in it: each to two others of it at least.",
   "An entry of notCarried whose how is nearly may say which things of the drawing it is of, by their ids (on: a list for each kind, of those in notCarried.on): Meno marks them. An id that is none of the drawing's is let go.",
   "A picture (pictures) is given where the question says Meno takes them (takes), its bytes before the answer, in parts. One that is not as its fields say, or past a limit, is left out alone and counted as damaged."
@@ -1595,7 +1669,8 @@
    "bonds",
    "captions",
    "arrows",
-   "shapes"
+   "shapes",
+   "inks"
   ]
  }
 }
