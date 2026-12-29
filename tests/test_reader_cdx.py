@@ -88,6 +88,9 @@ class Reading(unittest.TestCase):
             self.assertEqual(len({t["id"] for t in things}), len(things))
             for thing in things:
                 self.assertTrue(fits(field, thing), f"{name}: {thing}")
+        for c in d.get("captions", []):
+            # (one place of the two, whole)
+            self.assertIn({"x", "y", "start"} & set(c), ({"x", "y"}, {"start"}), c)
         atoms = {t["id"] for t in d["atoms"]}
         for b in d["bonds"]:
             self.assertLessEqual({b["a"], b["b"]}, atoms)
@@ -190,7 +193,7 @@ class Counts(Reading):
         oval = '<graphic id="{}" GraphicType="Oval" BoundingBox="0 0 20 0"/>'
         atom = '<fragment><n p="{} 0" NumHydrogens="21"/></fragment>'
         bond = '<fragment><n id="{0}1" p="{0}0 0"/><n id="{0}2" p="{0}0 20"/><b B="{0}1" E="{0}2" Order="ionic"/></fragment>'
-        words = '<t id="{}" p="10 10"><s>Xx</s></t>'
+        words = '<t id="{}" p="10 10" Justification="Center"><s>Xx</s></t>'
         for inside, many, single in (
             (oval, ("ovals whose shorter axis the file does not give", None), ("oval whose shorter axis the file does not give", None)),
             (atom, ("hydrogen counts set on atoms", None), ("hydrogen count set on an atom", None)),
@@ -626,7 +629,7 @@ class Maps(Reading):
 
 
 class Words(Reading):
-    def test_words_stand_at_the_middle_of_their_box_with_their_runs(self):
+    def test_words_stand_where_the_file_has_them_with_their_runs(self):
         fonts = '<fonttable><font id="3" charset="iso-8859-1" name="Made Sans"/><font id="4" charset="iso-8859-1" name="Made Serif"/></fonttable>'
         d, notes = self.read(
             '<t id="1" p="0 10" BoundingBox="0 0 40 20" CaptionJustification="Center"><s font="3" size="12">\U0001d6fc in </s>'
@@ -635,7 +638,7 @@ class Words(Reading):
             'BondLength="18" LabelSize="10" CaptionSize="12" CaptionFont="3"', fonts,
         )
         first, second = d["captions"]
-        self.assertEqual((first["x"], first["y"], second["y"]), (0, 1, -1))
+        self.assertEqual((first["x"], first["y"], second["start"]), (0, 1, {"x": -2, "y": -2}))
         self.assertEqual(first["text"], "\U0001d6fc in Xx2+\nbH2")
         # (the first letter counts as two, as Meno counts)
         self.assertEqual(first["marks"], [
@@ -647,11 +650,38 @@ class Words(Reading):
         self.assertEqual(second["align"], "left")
         self.assertEqual(notes, [])
 
-    def test_words_with_no_box_are_put_about_their_place_and_it_is_said(self):
-        # (four letters of 10 points taken as 20 wide, the line's middle 3 above its foot)
-        d, notes = self.read('<t id="1" p="0 3"><s size="10">Xxxx</s></t><graphic id="2" GraphicType="Line" BoundingBox="-20 -10 20 10"/>', 'BondLength="18"')
-        self.assertEqual((d["captions"][0]["x"], d["captions"][0]["y"]), (1, 0))
-        self.assertEqual(self.said(notes, "piece of text whose box the file does not give")["on"], {"captions": [1]})
+    # words about a middle that a line of 40 by 40 points sets: a point is 0.1
+    ROUND = '<t id="1" {}><s size="10">{}</s></t><graphic id="2" GraphicType="Line" BoundingBox="-20 -20 20 20"/>'
+
+    def test_words_set_to_the_left_begin_at_their_place(self):
+        for more in ("", 'Justification="Left"', 'BoundingBox="1 -5 19 5"', 'BoundingBox="1 -5 19 5" WordWrapWidth="50"'):
+            for letters in ("Xxxx", "Xxxx\nx"):
+                with self.subTest(more=more, letters=letters):
+                    d, notes = self.read(self.ROUND.format('p="0 3" ' + more, letters), 'BondLength="18"')
+                    self.assertEqual((d["captions"][0]["start"], d["captions"][0]["align"], notes), ({"x": 0, "y": -0.3}, "left", []))
+
+    def test_words_that_do_not_say_where_they_begin_stand_at_the_middle_of_their_box(self):
+        box = 'BoundingBox="0 -6 20 10"'
+        for more in ('p="0 3" Justification="Right"', 'p="0 3" Justification="Center"', 'p="0 3" Justification="Full"', 'p="0 3" Justification="Auto"', ""):
+            for letters in ("Xxxx", "Xxxx\nx"):
+                with self.subTest(more=more, letters=letters):
+                    d, notes = self.read(self.ROUND.format(f"{more} {box}", letters), 'BondLength="18"')
+                    self.assertEqual((d["captions"][0]["x"], d["captions"][0]["y"], notes), (1, -0.2, []))
+
+    def test_words_with_no_box_that_are_not_set_to_the_left_are_put_about_their_place_and_it_is_said(self):
+        # (four letters of 10 points taken as 20 wide, a line's middle 3 above its foot, two lines' 3 below the first's)
+        for side, x in (("Right", -1), ("Center", 0), ("Full", 1)):
+            for letters, y in (("Xxxx", 0), ("Xxxx\nx", -0.6)):
+                with self.subTest(side=side, letters=letters):
+                    d, notes = self.read(self.ROUND.format(f'p="0 3" Justification="{side}"', letters), 'BondLength="18"')
+                    self.assertEqual((d["captions"][0]["x"], d["captions"][0]["y"]), (x, y))
+                    self.assertEqual(notes, [{"what": "piece of text whose box the file does not give", "count": 1, "how": "nearly", "as": "words at about their place", "on": {"captions": [1]}}])
+
+    def test_turned_words_stand_at_the_middle_of_their_box_and_with_none_begin_at_their_place(self):
+        for box, place in (('BoundingBox="0 -6 20 10"', {"x": 1, "y": -0.2}), ("", {"start": {"x": 0, "y": -0.3}})):
+            d, notes = self.read(self.ROUND.format(f'p="0 3" RotationAngle="90" {box}', "Xxxx"), 'BondLength="18"')
+            self.assertEqual({k: d["captions"][0][k] for k in ("x", "y", "start") if k in d["captions"][0]}, place)
+            self.assertEqual([n["what"] for n in notes], ["turned piece of text"])
 
     def test_turned_words_are_said_in_either_measure_of_an_angle(self):
         # (45 degrees in 65536ths of one are a whole number of times 360)
@@ -1034,7 +1064,7 @@ class FarOut(Reading):
                 self.assertEqual(([a["x"] for a in d["atoms"]], said), ([-15, -15, 15, 15], {far: 1}))
         other = "piece of text, line or shape placed too far out"
         for thing in (
-            '<t BoundingBox="0 90000 9 90009"><s>Xx</s></t>', '<t p="90000 0"><s>Xx</s></t>', '<t p="0 0"><s size="1e308">Xxxxxxxxxxxxx</s></t>',
+            '<t BoundingBox="0 90000 9 90009"><s>Xx</s></t>', '<t p="90000 0"><s>Xx</s></t>', '<t p="90000 0" BoundingBox="0 0 9 9"><s>Xx</s></t>', '<t p="0 0"><s size="1e308">Xxxxxxxxxxxxx</s></t>',
             '<graphic GraphicType="Line" BoundingBox="0 0 90000 0"/>', '<graphic GraphicType="Oval" OvalType="Circle" BoundingBox="0 0 6000 0"/>', '<arrow Head3D="0 1e308 0" Tail3D="0 -1e308 0"/>',
         ):
             with self.subTest(thing):

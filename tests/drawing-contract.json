@@ -557,6 +557,13 @@
     "id": {
      "is": "id"
     },
+    "text": {
+     "is": "text",
+     "most": 200000,
+     "lines": true
+    }
+   },
+   "may": {
     "x": {
      "is": "number",
      "least": -5000,
@@ -567,13 +574,21 @@
      "least": -5000,
      "most": 5000
     },
-    "text": {
-     "is": "text",
-     "most": 200000,
-     "lines": true
-    }
-   },
-   "may": {
+    "start": {
+     "is": "object",
+     "must": {
+      "x": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      },
+      "y": {
+       "is": "number",
+       "least": -5000,
+       "most": 5000
+      }
+     }
+    },
     "width": {
      "is": "number",
      "least": 0.001,
@@ -1504,12 +1519,25 @@
   "Stereo up, down and wavy are a single bond's, either and doubleMode a double bond's, quadruple a bond's of order 3.",
   "endpoints and attach are given together.",
   "list is given with the element L, rgroups with R#.",
+  "A caption has a place, one of two: its middle (x and y), or where its words start (start: the left end of the first line's baseline, however its lines are aligned). With neither it is left out; of one with both the start is dropped.",
   "A caption's marks lie inside its text, in order, none over another.",
   "A table (grid) has at most 10000 cells, its columns times its rows.",
   "A box's x0 is less than its x1, and its y0 than its y1; a line's two ends are apart.",
   "A stroke's points are three numbers each: x, y and the pressure, from 0 to 1.",
   "Only an arrow of no kind with one head has branches.",
   "An orbital on an atom is of an atom's form, on a bond of a bond's; on neither, it has a place (at).",
-  "A ring's atoms are joined in it: each to two others of it at least."
- ]
+  "A ring's atoms are joined in it: each to two others of it at least.",
+  "An entry of notCarried whose how is nearly may say which things of the drawing it is of, by their ids (on: a list for each kind, of those in notCarried.on): Meno marks them. An id that is none of the drawing's is let go."
+ ],
+ "notCarried": {
+  "most": 200,
+  "name": 60,
+  "on": [
+   "atoms",
+   "bonds",
+   "captions",
+   "arrows",
+   "shapes"
+  ]
+ }
 }
