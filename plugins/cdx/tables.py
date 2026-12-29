@@ -51,6 +51,16 @@ def _rows(text, typed):
     return out
 
 
+# the objects whose unlisted properties are settings of the file, of which nothing is said
+SETTINGS_OF = ("CDXML", "page", "colortable", "color", "fonttable", "font")
+# the objects whose own objects are read as if they stood on the page
+OPENED = ("page", "group", "fragment", "scheme", "step", "graphic", "altgroup")
+# the properties that put a thing on the page: an unlisted object with none of them, on it or on what it holds, shows nothing
+PLACES = frozenset((
+    "p", "xyz", "BoundingBox", "BoundsInParent", "Head3D", "Tail3D", "TopLeft", "TopRight", "BottomRight", "BottomLeft", "Center3D",
+    "CurvePoints", "CurvePoints3D", "TextFrame", "GroupFrame", "PositioningAngle", "PositioningOffset",
+))
+
 OBJECTS = _rows(
     """
 8000 CDXML read
@@ -61,7 +71,7 @@ OBJECTS = _rows(
 8005 b read
 8006 t read
 8007 graphic read
-8008 curve curves
+8008 curve read
 8009 embeddedobject pictures and other embedded objects
 800A altgroup read
 800B templategrid quiet
@@ -155,7 +165,7 @@ PROPERTIES = _rows(
 0430 Geometry string quiet
 0431 BondOrdering ids read
 0432 Attachments ids read
-0433 GenericNickname string quiet
+0433 GenericNickname string read
 0434 AltGroupID string quiet
 0435 SubstituentsUpTo string limits on substituents
 0436 SubstituentsExactly string limits on substituents
@@ -202,7 +212,7 @@ PROPERTIES = _rows(
 0702 LineHeight string quiet
 0703 WordWrapWidth number read
 0704 LineStarts string quiet
-0705 LabelAlignment one:LabelAlignment quiet
+0705 LabelAlignment one:LabelAlignment read
 0706 LabelLineHeight string quiet
 0707 CaptionLineHeight string quiet
 0708 InterpretChemically string quiet
@@ -255,11 +265,11 @@ PROPERTIES = _rows(
 0A05 OrbitalType string quiet
 0A06 BracketType one:BracketType read
 0A07 SymbolType one:SymbolType read
-0A08 CurveType integer read
+0A08 CurveType some:CurveType read
 0A20 HeadSize string quiet
 0A21 AngularSize number read
 0A22 LipSize string quiet
-0A23 CurvePoints string quiet
+0A23 CurvePoints points read
 0A24 BracketUsage one:BracketUsage read
 0A25 PolymerRepeatPattern string quiet
 0A26 PolymerFlipType string quiet
@@ -275,13 +285,13 @@ PROPERTIES = _rows(
 0A30 HeadCenterSize string quiet
 0A31 HeadWidth string quiet
 0A32 ShadowSize string quiet
-0A33 ArrowShaftSpacing string quiet
+0A33 ArrowShaftSpacing string read
 0A34 ArrowEquilibriumRatio string quiet
-0A35 ArrowHeadHead string quiet
-0A36 ArrowHeadTail string quiet
-0A37 FillType string quiet
+0A35 ArrowHeadHead string read
+0A36 ArrowHeadTail string read
+0A37 FillType string read
 0A38 CurveSpacing string quiet
-0A38 Closed string quiet
+0A38 Closed yes-no read
 0A3A Dipole yes-no read
 0A3B NoGo string read
 0A3C CornerRadius string quiet
@@ -368,6 +378,20 @@ ENTRIES = {
     "s": {"font": "integer", "size": "number", "face": "integer", "color": "integer"},
 }
 
+_SMALL = {}
+for _name in PROPERTIES:
+    _SMALL.setdefault(_name.lower(), []).append(_name)
+
+
+def attribute(name, kind):
+    """The name in these tables of an attribute of an object of this kind, whatever the case of its letters is in the
+    file; none where it is not listed, or where two names of the table differ by that alone and it is neither."""
+    own = ENTRIES.get(kind, {})
+    if name in own or name.lower() not in own and name in PROPERTIES:
+        return name
+    met = [name.lower()] if name.lower() in own else _SMALL.get(name.lower(), ())
+    return met[0] if len(met) == 1 else None
+
 
 def _named(text, first=0):
     return {name: n for n, name in enumerate(text.split(), first)}
@@ -397,9 +421,10 @@ ONE_OF = {
     ),
     "EnhancedStereoType": _named("Unspecified None Absolute Or And"),
 }
-# the name each number stands for (a second line put on its side by hand has 256 more; a lone pair drawn as a bar is 13)
+# the name each number stands for (a second line put on its side by hand has 256 more, and one that was not says nothing; a
+# lone pair drawn as a bar is 13)
 NAMED = {what: {n: name for name, n in names.items()} for what, names in ONE_OF.items()}
-NAMED["DoublePosition"].update({n + 256: name for n, name in list(NAMED["DoublePosition"].items())})
+NAMED["DoublePosition"] = {**dict.fromkeys(NAMED["DoublePosition"]), **{n + 256: name for n, name in NAMED["DoublePosition"].items()}}
 NAMED["SymbolType"][13] = "LonePair"
 SOME_OF = {
     "LineType": {"Solid": 0, "Dashed": 1, "Bold": 2, "Wavy": 4},
@@ -409,6 +434,11 @@ SOME_OF = {
     },
     "RectangleType": {"Plain": 0, "RoundEdge": 1, "Shadow": 2, "Shaded": 4, "Filled": 8, "Dashed": 16, "Bold": 32},
     "OvalType": {"Plain": 0, "Circle": 1, "Shaded": 2, "Filled": 4, "Dashed": 8, "Bold": 16, "Shadowed": 32},
+    # (in XML these are given by their numbers)
+    "CurveType": {
+        "Plain": 0, "Closed": 1, "Dashed": 2, "Bold": 4, "HeadAtEnd": 8, "HeadAtStart": 16, "HalfHeadAtEnd": 32, "HalfHeadAtStart": 64,
+        "Filled": 128, "Shaded": 256, "Doubled": 512,
+    },
 }
 # (in the order of their bits, the lowest first)
 BOND_ORDER_BITS = "1 2 3 4 5 6 0.5 1.5 2.5 3.5 4.5 5.5 dative ionic hydrogen threecenter".split()
@@ -424,21 +454,31 @@ PROPERTY_TAGS = {tag: names[0] for tag, names in PROPERTY_TAGS.items() if len(na
 # the properties that only this form has: a text's words, the two styles in one value each, a spectrum's points
 WORDS_TAG, LABEL_STYLE_TAG, CAPTION_STYLE_TAG, POINTS_TAG = 0x0700, 0x080A, 0x080B, 0x0A86
 FONTS_TAG, COLOURS_TAG = 0x0100, 0x0300
+# the objects that no part of this reader reads (an embedded object's pictures are read)
+NOT_READ = frozenset(name for name, row in OBJECTS.items() if row.then != "read") - {"embeddedobject"}
+
+
+def is_listed(tag):
+    """Whether an object or a property of this tag is in the published lists."""
+    return tag in OBJECT_TAGS or tag in (WORDS_TAG, LABEL_STYLE_TAG, CAPTION_STYLE_TAG, POINTS_TAG) or any(tag in row.tags for row in PROPERTIES.values())
+
+
 # what an embedded object's bytes may be: a picture that is handed over as it is, the first of these that the file holds;
 # or a form that is not
 PICTURES = {"PNG": "image/png", "JPEG": "image/jpeg"}
 OTHER_FORMS = ("MacPICT", "WindowsMetafile", "OLEObject", "EnhancedMetafile", "GIF", "TIFF", "BMP")
 # the types (decode.py) of those that are held otherwise than as an attribute of the type in the table above
 IN_BYTES = {
-    **dict.fromkeys(("Comment", "Header", "Footer", "AtomNumber"), "words"),
+    **dict.fromkeys(("Comment", "Header", "Footer", "AtomNumber", "GenericNickname"), "words"),
     **dict.fromkeys(("LabelSize", "CaptionSize"), "twentieths"),
     **dict.fromkeys(("color", "LabelFont", "CaptionFont", "LabelFace", "CaptionFace", "NumHydrogens"), "unsigned"),
     **dict.fromkeys(("FreeSites", "SubstituentsUpTo", "SubstituentsExactly"), "unsigned-text"),
     **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "NoGo"), "integer-text"),
+    **dict.fromkeys(("ArrowHeadHead", "ArrowHeadTail", "ArrowShaftSpacing", "FillType"), "integer-text"),
     **dict.fromkeys(("ImplicitHydrogens", "HDot", "HDash", "RxnChange"), "present"),
     "WordWrapWidth": "integer",
-    # (in tenths of a degree here and in degrees in XML: whether there is any is all that is asked)
-    "AngularSize": "integer",
+    # (in tenths of a degree here and in degrees in XML)
+    "AngularSize": "tenths",
     "BondLength": "coordinate",
     "RotationAngle": "coordinate",
     "Attachments": "counted-ids",
@@ -462,7 +502,6 @@ ONE = {
     "computed properties": "computed property",
     "constraints": "constraint",
     "cross-references": "cross-reference",
-    "curves": "curve",
     "enhanced stereo groups": "enhanced stereo group",
     "geometric features": "geometric feature",
     "hashed bonds behind labels": "hashed bond behind a label",
@@ -499,10 +538,12 @@ ONE = {
     # (one group has several)
     "separate structures": "separate structures",
     "atoms of no element": "atom of no element",
+    "charges on points with no element": "charge on a point with no element",
     "charges out of range": "charge out of range",
     "charges spread over several atoms": "charge spread over several atoms",
     "charges the labels do not show": "charge the label does not show",
     "hydrogen counts set on atoms": "hydrogen count set on an atom",
+    "isotopes on points with no element": "isotope on a point with no element",
     "isotopes out of range": "isotope out of range",
     "isotopes the labels do not show": "isotope the label does not show",
     "labels in several colours or weights": "label in several colours or weights",
@@ -510,6 +551,7 @@ ONE = {
     "letters of labels past the 200th": "letter of a label past the 200th",
     "pairs of mapped atoms": "pair of mapped atoms",
     "points with no label": "point with no label",
+    "radicals on points with no element": "radical on a point with no element",
     "radicals spread over several atoms": "radical spread over several atoms",
     "radicals the labels do not show": "radical the label does not show",
     "repeat counts of link atoms": "repeat count of a link atom",
@@ -548,12 +590,22 @@ ONE = {
     "arrows whose ends the file does not give": "arrow whose ends the file does not give",
     "arrows whose kind is not told": "arrow whose kind is not told",
     "atoms in brackets that are not in the drawing": "atom in brackets that is not in the drawing",
+    "bold curved arrows": "bold curved arrow",
     "bold lines": "bold line",
     "circles of no size": "circle of no size",
     "crossed-out arrows of another kind": "crossed-out arrow of another kind",
     "curly brackets": "pair of curly brackets",
     "curved arrows": "curved arrow",
+    "curved arrows that are closed, filled, shaded or doubled": "curved arrow that is closed, filled, shaded or doubled",
+    "curved arrows with a whole head and a half one": "curved arrow with a whole head and a half one",
+    "curved arrows with two heads at one end": "curved arrow with two heads at one end",
+    "curves": "curve",
+    "curves that may have a head or a fill": "curve that may have a head or a fill",
+    "curves that need more points than Meno's handwriting holds": "curve that needs more points than Meno's handwriting holds",
+    "curves whose points do not make whole pieces": "curve whose points do not make whole pieces",
     "daggers, plus and minus signs": "dagger, plus or minus sign",
+    "dashed curves": "dashed curve",
+    "filled, shaded or doubled curves": "filled, shaded or doubled curve",
     "graphics of no kind given": "graphic of no kind given",
     "groups in brackets, as a repeat unit": "group in brackets, as a repeat unit",
     "groups in brackets there a number of times": "group in brackets there a number of times",
@@ -589,13 +641,16 @@ ONE = {
     "background colours": "background colour",
     "colours the file does not list": "colour the file does not list",
     "pages past the last that a drawing has room for": "page past the last that a drawing has room for",
-    "properties": "property",
+    "settings this reader does not know": "setting this reader does not know",
     "things": "thing",
     "values that do not read": "value that does not read",
     # what a thing is drawn as (`as`)
     "arrows with no cross": "an arrow with no cross",
     "bonds to a point": "a bond to a point",
+    "curved arrows of the usual width": "a curved arrow of the usual width",
     "dashed bonds": "a dashed bond",
+    "handwriting": "handwriting",
+    "handwriting with no dashes": "handwriting with no dashes",
     "labels in one": "a label in one",
     "Latin letters": "Latin letters",
     "letters of the usual size": "a letter of the usual size",

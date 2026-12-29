@@ -23,8 +23,9 @@ class _Reader:
         self.file = None
         self.open = []
         self.items = 0
-        # how deep in an object the published text does not list: it is passed over with all it holds
-        self.passing = 0
+        # how deep in an object the published text does not list: it is passed over with all it holds; its name; and whether
+        # it, or a thing in it, has a place on the page
+        self.passing, self.passed, self.placed = 0, None, False
 
     def entity(self, *_):
         raise NotRead("The file declares an entity of its own, which is not read.")
@@ -42,7 +43,8 @@ class _Reader:
                 raise NotRead("The file is no CDXML document.")
         elif self.passing or name not in tables.OBJECTS:
             if not self.passing:
-                self.file.unknown_objects[name] = self.file.unknown_objects.get(name, 0) + 1
+                self.passed, self.placed = name, False
+            self.placed = self.placed or any(tables.attribute(given, name) in tables.PLACES for given in attributes)
             self.passing += 1
             return
         if len(self.open) >= DEEP_MOST:
@@ -63,12 +65,16 @@ class _Reader:
 
     def properties(self, made, attributes):
         own = tables.ENTRIES.get(made.kind, {})
-        for name, text in attributes.items():
+        for given, text in attributes.items():
+            name = tables.attribute(given, made.kind) or given
+            # (of one written twice, in letters of another case, the one written as the table has it is meant)
+            if name != given and name in attributes:
+                continue
             row = tables.PROPERTIES.get(name)
             kind = own.get(name) or (row and row.type)
             if kind is None:
                 # (a namespace is XML's own)
-                if not name.startswith("xml"):
+                if not name.startswith("xml") and made.kind not in tables.SETTINGS_OF:
                     self.file.unknown_props[name] = self.file.unknown_props.get(name, 0) + 1
                 continue
             try:
@@ -91,8 +97,15 @@ class _Reader:
     def end(self, name):
         if self.passing:
             self.passing -= 1
+            if not self.passing:
+                self.say_passed()
         else:
             self.open.pop()
+
+    def say_passed(self):
+        """An object the published text does not list, passed over: named, where it has a place on the page."""
+        if self.placed:
+            self.file.unknown_objects[self.passed] = self.file.unknown_objects.get(self.passed, 0) + 1
 
     def words(self, text):
         if self.open and not self.passing and self.open[-1].kind == "s":
@@ -110,6 +123,8 @@ def read(text):
         if reader.file is None:
             raise NotRead(f"The file is no XML that reads: line {e.lineno}.") from e
         reader.file.broken = f"line {e.lineno}"
+        if reader.passing:
+            reader.say_passed()
         for thing in reader.open:
             thing.cut = True
     except UnicodeEncodeError as e:
