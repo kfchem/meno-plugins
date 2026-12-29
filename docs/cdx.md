@@ -23,23 +23,28 @@ anything. A label is given as its words, for Meno to read as a typed one.
 | The scale | one for the whole file: the median length of the bonds between unlabelled atoms, three of them at least; else the file's own bond length; else 14.4 points |
 | An atom | its element, charge, isotope and radical; a list of elements as a list |
 | An atom with a label | the label's words, which win over the atom's properties. A charge, isotope or radical that the words do not show is said |
-| A bond | orders 1 to 4, dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind |
+| A bond | orders 1 to 4, dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
 | A bond to several atoms | a bond to all of them, or to any one of them |
 | Words | at the middle of their box, with bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
-| A line; a line with a head | a line; an arrow of its kind |
-| Rectangles, ovals, pairs of brackets | the same shapes |
+| A line; a line with a head | a line; an arrow of its kind, from the line's start to its end, or as the head and tail say that the file gives besides |
+| Rectangles, circles, pairs of brackets | the same shapes |
 | "+" that a reaction step names | a plus sign |
 
 **Said as read nearly:** aromatic, ionic and three-centre bonds and orders Meno
 does not have (single bonds), hollow and wavy wedges, dotted lines, half and
 hollow arrow heads, curly brackets, turned, underlined and outlined words,
-words of several sizes.
+words of several sizes. A bond of order 1.5 alone, an aromatic one, is drawn as a
+single bond: the double bonds of such a ring are not worked out.
 
-**Said as left out:** curves, arcs, orbitals, symbols, single brackets, arrows of
-the newer kind, pictures, spectra, tables, TLC plates, groups in brackets, the
-structures behind abbreviations, alternative groups, enhanced stereo groups,
-atom maps, atom numbers, query limits, and every page after the first. Things
-and properties the specification does not list are passed over and named.
+**Said as left out:** curves, arcs, orbitals, ovals that are no circles, symbols,
+single brackets, arrows of the newer kind, pictures, spectra, tables, TLC plates,
+groups in brackets, the structures behind abbreviations, alternative groups,
+enhanced stereo groups, hydrogens shown as a dot or a dash, atom maps, atom
+numbers, query limits, and every page after the first. Things and properties the
+specification does not list are passed over and named.
+
+A file of more than 20000 atoms, 40000 bonds or 10000 of another kind of thing is
+refused: a drawing in Meno holds no more.
 
 A structure with an atom that has no place is left out whole: without that atom
 it would be another compound.
@@ -48,8 +53,10 @@ it would be another compound.
 
 | What is not told | What the plugin does |
 | --- | --- |
-| Which of a line's two points its arrow head is at | takes it from the head and the tail where the file gives them, else from a reaction step, from what goes in to what comes out. Where neither tells, the arrow is drawn as a line, and it is said |
+| Which end of a line its arrow head is at: the two points are called its start and its end, and no sentence says more | puts the head at the end. Where the file gives a head and a tail besides, those win |
 | How values that go together are written (a bond of either of two orders, a crossed-out arrow of another kind) | takes names apart by spaces, or the number |
-| What an oval's two points are | draws the ellipse in the box between them, and says so |
+| How wide an oval is: its two points are its middle and the end of its longer axis | draws a circle, which needs no more, and leaves out any other oval, and says so |
+| What a pair of brackets' two points are: they are called the two ends of the bracket | takes them as opposite corners of the box the pair stands around |
+| In which measure the angle of turned words is | keeps such words upright, and says so |
 | Where words stand whose box is not given | puts them about their place, a letter taken as half as wide as its size, and says so |
 | What a later version of the format added | passes it over, and names it |

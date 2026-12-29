@@ -143,15 +143,15 @@ PROPERTIES = _rows(
 0421 Charge integer read
 0422 Radical one:Radical read
 0423 FreeSites string limits on free sites
-0424 ImplicitHydrogens string quiet
+0424 ImplicitHydrogens yes-no limits on hydrogens
 0425 RingBondCount string limits on ring bonds
 0426 UnsaturatedBonds string limits on unsaturation
 0427 RxnChange string marks of a reaction's change
 0428 RxnStereo string marks of a reaction's stereochemistry
 0429 AbnormalValence string quiet
 042B NumHydrogens integer read
-042E HDot yes-no hydrogens shown as a dot
-042F HDash yes-no hydrogens shown as a dash
+042E HDot yes-no wedged hydrogens shown as a dot
+042F HDash yes-no hashed hydrogens shown as a dash
 0430 Geometry string quiet
 0431 BondOrdering string quiet
 0432 Attachments ids read
@@ -196,13 +196,13 @@ PROPERTIES = _rows(
 060B BondCircularOrdering string quiet
 060C ShowBondQuery string quiet
 060D ShowBondStereo string quiet
-060E CrossingBonds ids read
+060E CrossingBonds ids quiet
 060F ShowBondRxn string quiet
 0701 Justification one:Justification read
 0702 LineHeight string quiet
 0703 WordWrapWidth number read
 0704 LineStarts string quiet
-0705 LabelAlignment one:LabelAlignment read
+0705 LabelAlignment one:LabelAlignment quiet
 0706 LabelLineHeight string quiet
 0707 CaptionLineHeight string quiet
 0708 InterpretChemically string quiet
@@ -236,8 +236,8 @@ PROPERTIES = _rows(
 081D CaptionSize number read
 081E LabelFace integer read
 081F CaptionFace integer read
-0820 LabelColor integer read
-0821 CaptionColor integer read
+0820 LabelColor integer quiet
+0821 CaptionColor integer quiet
 0822 BondSpacingAbs string quiet
 0823 LabelJustification string quiet
 0824 FixInPlaceExtent string quiet
