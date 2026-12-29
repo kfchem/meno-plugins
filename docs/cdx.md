@@ -58,6 +58,7 @@ Of a CDX file:
 | A named group of alternatives (R1 is one of these) | its name in words, and its structures, each where the file has it |
 | A bond | orders 1 to 4, aromatic (Meno gives the ring its single and double bonds, and says so where it cannot), dative, hydrogen, four kinds of query; wedges with the end they are narrow at; bold, hashed, dashed and wavy; the side of a double bond's second line; which of two crossing bonds is behind, by the depths the file gives them (none given is 0) |
 | A bond to several atoms | a bond to all of them, or to any one of them |
+| The side a label runs to, where the file gives it | the label's side: one aligned at its left end runs to the right, one aligned at its right end to the left; above and below as they are. One aligned automatically, in the middle or as is best gives none. Meno draws a side only where it can (Meno's docs/EDITOR-2D.md, *A label's side, set by hand*) |
 | Words | set to the left: beginning where the file begins them, at the left end of their first line's baseline. Set another way, or turned: at the middle of their box. With bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
 | A line; a line with a head | a line; an arrow of its kind, with its head at the first of the line's two points, or as the head and tail say that the file gives besides |
 | An arrow of the newer kind, an object of its own | by the heads it is given: an arrow from its tail to its head, one the other way where the head is at its tail alone, one with two heads, or a line where it has none; dashed or heavy as its line is, or a dipole's. Half a head is a whole one, and said. What else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells; where the line tells no head, with the heads of the newer form |
@@ -134,8 +135,8 @@ place from the label, and for each bond to the label the atom it goes to.
 - A label inside such a structure that holds a structure of its own is replaced
   by it, to eight deep.
 - What is said of an atom or a bond in there is said on the label. Colours, the
-  weight of letters and the side of a double bond's second line are the look of
-  what is not drawn, and are passed over; a hashed bond is a plain one, and
+  weight of letters, a label's side and the side of a double bond's second line are
+  the look of what is not drawn, and are passed over; a hashed bond is a plain one, and
   said.
 
 The label is kept alone, and its structure said as left out, where the file does

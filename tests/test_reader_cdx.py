@@ -266,6 +266,18 @@ class Structures(Reading):
         self.assertNotIn("charge", d["atoms"][0])
         self.assertEqual({n["what"] for n in notes}, {f"{w} the label does not show" for w in ("charge", "isotope", "radical")})
 
+    def test_the_side_a_label_runs_to(self):
+        # (one aligned at its left end has that at the atom, and runs to the right)
+        for says, side in (("Left", "right"), ("Right", "left"), ("Above", "above"), ("Below", "below"), ("4", "above"), ("Auto", None), ("Best", None), ("Center", None)):
+            with self.subTest(says):
+                d, notes = self.read(f'<fragment><n id="1" p="0 0" NodeType="Nickname"><t LabelAlignment="{says}" LineStarts="1 4"><s>NMOM</s></t></n><n id="2" p="20 0"/><b B="1" E="2"/></fragment>')
+                self.assertEqual((d["atoms"][0]["el"], d["atoms"][0].get("labelSide"), notes), ("NMOM", side, []))
+        # (of a label that is not drawn it says nothing)
+        inner = '<n id="11" p="0 0" NodeType="ExternalConnectionPoint"/><n id="12" p="20 0" NodeType="Nickname"><t LabelAlignment="Left"><s>Me</s></t></n><b B="11" E="12"/>'
+        d, _ = self.read(f'<fragment><n id="1" p="0 0"/><n id="2" p="20 0" NodeType="Fragment"><t><s>Xy</s></t><fragment>{inner}</fragment></n><b B="1" E="2"/></fragment>')
+        self.assertEqual([a["el"] for a in d["atoms"][1]["abbrev"]["atoms"]], ["Me"])
+        self.assertNotIn("labelSide", json.dumps(d))
+
     def test_a_label_s_colour_and_weight(self):
         table = '<colortable><color r="1" g="1" b="1"/><color r="0" g="0" b="0"/><color r="1" g="0" b="0"/></colortable>'
         text = '<fragment id="1"><n id="2" p="10 10"><t id="3">{}</t></n></fragment>'

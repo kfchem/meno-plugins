@@ -202,7 +202,7 @@ PROPERTIES = _rows(
 0702 LineHeight string quiet
 0703 WordWrapWidth number read
 0704 LineStarts string quiet
-0705 LabelAlignment one:LabelAlignment quiet
+0705 LabelAlignment one:LabelAlignment read
 0706 LabelLineHeight string quiet
 0707 CaptionLineHeight string quiet
 0708 InterpretChemically string quiet

@@ -83,6 +83,9 @@ BEHIND_ATOMS, BEHIND_BONDS, BEHIND_WAYS = 500, 1000, 24
 # what the words and the numbers of an arrow's newer properties say there is at an end of it: of half a head there are
 # several words, each with "half" in it, and of any other word or number it is not told
 HEADS_GIVEN = {**dict.fromkeys(("", "none", "unspecified", "0", "1"), "none"), **dict.fromkeys(("full", "2"), "whole")}
+# the side of its atom a label runs to, by how the file says it is aligned there: one aligned at its left end runs to the
+# right
+LABEL_SIDES = {"Left": "right", "Right": "left", "Above": "above", "Below": "below"}
 # how far from the middle a drawing goes
 FAR = 5000
 # the shortest an arrow is, and the least width of words
@@ -641,8 +644,8 @@ class _Walk:
                 atoms += its
                 held += [{**b, **{key: b[key] + first for key in ("a1", "a2", "narrow") if key in b}} for b in its_bonds]
             else:
-                # (its colour and its weight are the look of a label that is not drawn)
-                atoms.append((n, {key: v for key, v in atom.items() if key not in ("color", "weight")}))
+                # (its colour, its weight and its side are the look of a label that is not drawn)
+                atoms.append((n, {key: v for key, v in atom.items() if key not in ("color", "weight", "labelSide")}))
                 its_ways = [0] * len(met[id(n)])
             for bond, way in zip(met[id(n)], its_ways):
                 place[id(n), id(bond)] = first + way
@@ -857,6 +860,8 @@ class _Walk:
             out.update(self.own_colour(colours.pop()))
         if bold == {True} and not plain & tables.BOLD:
             out["weight"] = "bold"
+        if side := LABEL_SIDES.get(text.get("LabelAlignment")):
+            out["labelSide"] = side
         if any(r.get("unsure") for r, _ in runs):
             self.say("labels in letters of a set that is not known", how="nearly", as_="Latin letters", atoms=i)
         if len(bold) > 1 or len(colours) > 1:
