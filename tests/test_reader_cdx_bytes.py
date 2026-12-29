@@ -198,7 +198,7 @@ def shapes():
         more = prop(0x0301, u16(4)) if "color" in text else b""
         held.append(obj(GRAPHIC, n + 1, box(*at), prop(0x0A00, i16(kind)), prop(tag, i16(value)), more))
         xml += f'<graphic id="{n + 1}" BoundingBox="{at[0]} {at[1]} {at[2]} {at[3]}" {text}/>'
-    held.append(obj(GRAPHIC, 40, box(0, 60, 50, 60), prop(0x0A00, i16(1)), prop(0x0A02, i16(2)), prop(0x0207, coord(0, 60, 0)), prop(0x0208, coord(0, 60, 50))))
+    held.append(obj(GRAPHIC, 40, box(0, 60, 50, 60), prop(0x0A00, i16(1)), prop(0x0A02, i16(2)), prop(0x0207, coord(0, 60, 0)), prop(0x0208, coord(50, 60, 0))))
     xml += '<graphic id="40" BoundingBox="0 60 50 60" GraphicType="Line" ArrowType="FullHead" Head3D="0 60 0" Tail3D="50 60 0"/>'
     return b"".join(held), xml
 
@@ -338,7 +338,7 @@ def newer():
     """Arrows of the newer kind: one alone, a dashed one of a dipole, one that may be crossed out, one given in both forms,
     a curved one and one with no tail; curves with a head and with none; a picture; and an arc given as a curve too."""
     def ends(x, y, z=0):
-        return (0x0207, coord(z, y, x + 30), "Head3D", f"{x + 30} {y} {z}"), (0x0208, coord(z, y, x), "Tail3D", f"{x} {y} {z}")
+        return (0x0207, coord(x + 30, y, z), "Head3D", f"{x + 30} {y} {z}"), (0x0208, coord(x, y, z), "Tail3D", f"{x} {y} {z}")
 
     def arrow(i, *given):
         return thing(0x8027, "arrow", i, given)
@@ -366,7 +366,7 @@ def by_what_they_hold():
     one that a line names as its newer form, one that a line has the ends of. Two lines on the same ends; and an object that
     shows nothing. In XML, where a thing has a name, each arrow is called one."""
     def ends(head, tail, y):
-        return (0x0207, coord(0, y, head), "Head3D", f"{head} {y} 0"), (0x0208, coord(0, y, tail), "Tail3D", f"{tail} {y} 0")
+        return (0x0207, coord(head, y, 0), "Head3D", f"{head} {y} 0"), (0x0208, coord(tail, y, 0), "Tail3D", f"{tail} {y} 0")
 
     def line(i, y, *given):
         return thing(GRAPHIC, "graphic", i, [(0x0A00, i16(1), "GraphicType", "Line"), (0x0204, coord(y, 0, y, 30), "BoundingBox", f"0 {y} 30 {y}"), *given])
@@ -390,7 +390,7 @@ def curves():
     def arc(i, *more):
         return thing(GRAPHIC, "graphic", i, [(0x0A00, i16(2), "GraphicType", "Arc"), (0x0A02, i16(2), "ArrowType", "FullHead"), (0x0204, coord(0, 0, 0, 30), "BoundingBox", "0 0 30 0"), *more])
 
-    arch, ends = [(0, 0), (0, -40), (60, -40.5), (60, 0)], ((0x0207, coord(0, 0, 30), "Head3D", "30 0 0"), (0x0208, coord(0, -30, 0), "Tail3D", "0 -30 0"))
+    arch, ends = [(0, 0), (0, -40), (60, -40.5), (60, 0)], ((0x0207, coord(30, 0, 0), "Head3D", "30 0 0"), (0x0208, coord(0, -30, 0), "Tail3D", "0 -30 0"))
     return together(
         thing(FRAGMENT, "fragment", 1, [], atom(2, -100, -100), atom(3, 100, 100)), curve(4, 0, arch, (0x0301, u16(4), "color", 4)), curve(5, 6, arch + [(60, 9), (30, 9.25), (0, 0)]),
         curve(6, 1, arch), curve(7, 8, arch, (0x0301, u16(5), "color", 5)), curve(8, 64, arch), curve(9, 26, arch), curve(10, 12, arch + arch[2::-1]),
@@ -422,7 +422,7 @@ def ordinary():
         return thing(GRAPHIC, "graphic", i, [(0x0A00, i16(1), "GraphicType", "Line"), (0x0204, coord(y, 60, y, 100), "BoundingBox", f"60 {y} 100 {y}"), *given])
 
     def arrow(i, y, *given):
-        return thing(0x8027, "arrow", i, [(0x0207, coord(0, y, 60), "Head3D", f"60 {y} 0"), (0x0208, coord(0, y, 100), "Tail3D", f"100 {y} 0"), *given])
+        return thing(0x8027, "arrow", i, [(0x0207, coord(60, y, 0), "Head3D", f"60 {y} 0"), (0x0208, coord(100, y, 0), "Tail3D", f"100 {y} 0"), *given])
 
     return together(
         thing(
@@ -988,10 +988,10 @@ class Framing(Bytes):
         # (those of the document and of a page are not said)
         self.assertEqual(self.page(XX, prop(0x4001), document=BOND_LENGTH + prop(0x4002, b"x"))[1], [])
 
-    HEAD, TAIL = prop(0x0207, coord(0, 0, 36)), prop(0x0208, coord(0, 0, 0))
+    HEAD, TAIL = prop(0x0207, coord(36, 0, 0)), prop(0x0208, coord(0, 0, 0))
 
     def test_an_arrow_is_told_by_its_head_and_its_tail_whatever_its_number(self):
-        back = prop(0x0207, coord(0, 0, 0)) + prop(0x0208, coord(0, 0, 36))
+        back = prop(0x0207, coord(0, 0, 0)) + prop(0x0208, coord(36, 0, 0))
         inside = prop(0x4001, b"a") + obj(0x8011, 3, prop(0x0D00, i16(1)))
         for given in (self.HEAD + self.TAIL, self.TAIL + self.HEAD, back, self.HEAD + prop(0x0A01, i16(3)) + prop(0x4002) + self.TAIL + prop(0x0301, u16(9)), inside + back, prop(0x0011, i8(0)) + back):
             wanted = self.page(XX, obj(0x8027, 2, given))
@@ -1067,7 +1067,7 @@ class Values(Bytes):
         self.assertEqual(self.props(prop(0x0200, bytes.fromhex("00001000 00008000"))), {"p": [128, 16]})
         self.assertEqual(self.props(prop(0x0200, coord(-0.5, 1.25))), {"p": [1.25, -0.5]})
         # (from the third to the first)
-        self.assertEqual(self.props(prop(0x0207, coord(3, 2, 1))), {"Head3D": [1, 2, 3]})
+        self.assertEqual(self.props(prop(0x0207, coord(1, 2, 3))), {"Head3D": [1, 2, 3]})
         # (top, left, bottom, right)
         self.assertEqual(self.props(prop(0x0204, coord(1, 2, 3, 4))), {"BoundingBox": [2, 1, 4, 3]})
         self.assertEqual(self.props(prop(0x0205, struct.pack("<i", -90 * 65536))), {"RotationAngle": -90})

@@ -361,9 +361,10 @@ class _Walk:
     def older_tells(self, graphic, later):
         """Whether a graphic is read, and not the newer form of it that the file gives too: of an arrow the older form
         tells the kind, where the published text leaves the newer one's open; but not that it is curved. A line that does not
-        name its newer form tells it only where it has a head: of one with none the arrow says more."""
+        name its newer form tells it but where it has no head and the arrow is a dipole's, or may have a cross or a shaft of
+        two lines."""
         if later.id is None or graphic.get("SupersededBy") != later.id:
-            return bool(graphic.get("ArrowType"))
+            return bool(graphic.get("ArrowType")) or not later.get("Dipole") and all(later.get(name) in NOTHING for name in ("NoGo", "ArrowShaftSpacing"))
         if later.kind == "curve" or later.get("AngularSize"):
             return False
         box = graphic.get("BoundingBox")

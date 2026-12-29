@@ -1271,10 +1271,16 @@ class NewerArrows(Reading):
             for kind, made in kinds.items():
                 for inside in (line + f"<arrow {self.ENDS}/>", f"<arrow {self.ENDS}/>" + line):
                     self.assertEqual(self.arrows(inside.format(*at, f'ArrowType="{kind}"')), ([{**self.PLAIN, **made}], none))
-            # (beside a line that tells no head the arrow is all that it is by itself)
-            for more in ("", 'ArrowheadHead="Full"', 'ArrowheadHead="None" ArrowheadTail="Full"', 'ArrowheadHead="None"', 'ArrowheadHead="7"', 'Dipole="yes"', 'NoGo="2"', 'LineType="Dashed" id="4"'):
+            # (beside a line that tells no head the arrow is all that it says of itself, and a line where it says nothing of a head)
+            for more in ('ArrowheadHead="Full"', 'ArrowheadHead="None" ArrowheadTail="Full"', 'ArrowheadHead="Full" ArrowheadTail="Full"', 'Dipole="yes"', 'NoGo="2"', 'ArrowShaftSpacing="9"'):
                 arrow = f"<arrow {more} {self.ENDS}/>"
                 self.assertEqual(self.read(line.format(*at, "") + arrow, 'BondLength="18"'), self.read(arrow, 'BondLength="18"'), more)
+            alone = self.read(line.format(*at, ""), 'BondLength="18"')
+            self.assertEqual(alone[1], [])
+            for more in ("", 'ArrowheadHead="None"'):
+                self.assertEqual(self.read(line.format(*at, "") + f"<arrow {more} {self.ENDS}/>", 'BondLength="18"'), alone, more)
+            untold = [{"what": "arrow whose kind is not told", "count": 1, "how": "nearly", "as": "a plain line", "on": {"shapes": [1]}}]
+            self.assertEqual(self.read(line.format(*at, "") + f'<arrow ArrowheadHead="7" {self.ENDS}/>', 'BondLength="18"'), (alone[0], untold))
             # (and an end may be a hundredth of a point off, one way or the other, and no more)
             for n in range(4):
                 for off, count in ((0.01, 1), (-0.01, 1), (0.012, 2), (-0.012, 2)):

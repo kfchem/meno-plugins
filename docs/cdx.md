@@ -30,7 +30,8 @@ form.
 Of a CDX file:
 
 - What follows the first 28 bytes is in the document, whether or not the
-  document's own tag comes first there.
+  document's own tag comes first there: the specification's text has it there, its
+  examples do not.
 - Every item says how long it is, so one the specification does not list, a
   user's own among them, is passed over whole; a thing is named by its number
   ("thing named 0xC001").
@@ -66,7 +67,7 @@ Of a CDX file:
 | The side a label runs to, where the file gives it | the label's side: one aligned at its left end runs to the right, one aligned at its right end to the left; above and below as they are. One aligned automatically, in the middle or as is best gives none. Meno draws a side only where it can (Meno's docs/EDITOR-2D.md, *A label's side, set by hand*) |
 | Words | set to the left: beginning where the file begins them, at the left end of their first line's baseline. Set another way, or turned: at the middle of their box. With bold, italic, raised and lowered letters (in letters the file says are a formula, the digits after a letter or a closing bracket), colours, typefaces, size and alignment |
 | A line; a line with a head | a line; an arrow of its kind, with its head at the first of the line's two points, or as the head and tail say that the file gives besides |
-| An arrow of the newer kind, an object of its own | by the heads it is given: an arrow from its tail to its head, one the other way where the head is at its tail alone, one with two heads, or a line where it has none; dashed or heavy as its line is, or a dipole's. Half a head is a whole one, and said. What else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells; where the line tells no head, with the heads of the newer form. The two are one where the line names the arrow as its newer form, or where they have the same two ends, either way round and each within a hundredth of a point: one line is then one arrow's, and where that line tells no head the arrow is drawn alone, as it would be without the line. Lines with the same ends and no arrow there stay as many as they are |
+| An arrow of the newer kind, an object of its own | by the heads it is given: an arrow from its tail to its head, one the other way where the head is at its tail alone, one with two heads, or a line where it has none; dashed or heavy as its line is, or a dipole's. Half a head is a whole one, and said. What else it may be is said (*Where the specification leaves something open*, below). One the file gives as a line with a head as well is drawn once, of the kind the line tells; where the line tells no head, with the heads of the newer form. The two are one where the line names the arrow as its newer form, or where they have the same two ends, either way round and each within a hundredth of a point: one line is then one arrow's, and where that line tells no head it stays a line, unless the arrow tells one, or is a dipole's, or may have a cross or a shaft of two lines. Lines with the same ends and no arrow there stay as many as they are |
 | A curve with no head (*Curves*, below) | a stroke of a pen, Meno's handwriting, along it |
 | A curve with a head; an arc with one, where the file gives both its ends | a curved arrow, given to Meno as a line with its heads: Meno ties its ends to the atoms and bonds under them, or leaves it out and says so |
 | Rectangles, circles, pairs of brackets | the same shapes |
@@ -285,6 +286,6 @@ What is left out takes no room on the page, but for a picture of no size.
 | Which number in a CDX file stands for which character set: only that of ISO 8859-1 is given (1252) | takes the basic Latin letters (bytes below 128) as they are in every set, and says nothing of them; reads any other byte of another set as ISO 8859-1 too, and says so; a byte that is no letter in it is shown as one that does not read |
 | In which measure the sizes of a CDX file's label and caption settings are | takes them in twentieths of a point, as a run's size is |
 | A run's size in a CDX file: the text gives twentieths of a point, and an example beside it whole points | takes twentieths |
-| The order of a head's and a tail's three numbers in a CDX file: one page gives the first to the last, another the last to the first | takes the last first, as the page of that data type says, with an example |
+| The order of a head's and a tail's three numbers in a CDX file: one page gives the first to the last, another the last to the first | takes the first to the last, along the page, down it and out of it, as the pages of a head and a tail say |
 | One number of the CDX form that is given to two properties of different types (0x0A38) | reads it as neither, a setting that is not known |
 | What a thing or a property is that the specification does not list | passes it over, and says so where it has a place on the page; in a CDX file one with an arrow's two places is an arrow |

@@ -311,9 +311,9 @@ BYTES = {
     "twentieths": lambda data: signed(data) / 20,
     "tenths": lambda data: signed(data) / 10,
     "coordinate": lambda data: coordinates(0)(data)[0],
-    # (down the page first, then along it; from the last of three to the first; top, left, bottom, right)
+    # (down the page first, then along it; of three, along it, down it and out of it; top, left, bottom, right)
     "point": coordinates(1, 0),
-    "point3": coordinates(2, 1, 0),
+    "point3": coordinates(0, 1, 2),
     "rectangle": coordinates(1, 0, 3, 2),
     "points": counted_points,
     # (one whose presence is all it says has no bytes, whatever it holds)
