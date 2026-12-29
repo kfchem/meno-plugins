@@ -48,6 +48,9 @@ NOTHING_OF = {
     "RingBondCount": (None, "", "Unspecified", "-1"),
     "Translation": (*NOTHING, "Equal"),
 }
+# the pairs of atoms that a reaction step says are one: each may stand in more than one of these
+ATOM_MAPS = ("ReactionStepAtomMap", "ReactionStepAtomMapManual", "ReactionStepAtomMapAuto")
+MAPS_MOST = 9999
 # how deep in one another the structures behind labels are read, and the most atoms, bonds and ways out behind one
 BEHIND_DEEP = 8
 BEHIND_ATOMS, BEHIND_BONDS, BEHIND_WAYS = 500, 1000, 24
@@ -99,7 +102,13 @@ class _Walk:
         self.settings = (self.page, file.document)
         self.fragments, self.texts, self.graphics, self.steps, self.newer = [], [], [], [], []
         self.by_id = {}
+        self.nested = []
         self.gather(self.page)
+        # (what stands behind a label comes after what is on the page, where both have one id)
+        for node in self.nested:
+            for thing in node.walk():
+                if thing.id is not None:
+                    self.by_id.setdefault(thing.id, thing)
         replaced = {g.get("SupersededBy") for g in self.graphics} - {None}
         for thing in self.newer:
             # (an object a graphic names as its newer form is that graphic again)
@@ -109,6 +118,8 @@ class _Walk:
         self.atoms, self.bonds, self.captions, self.arrows, self.pluses, self.shapes = [], [], [], [], [], []
         # each atom's id in the drawing, by its node; and each bond drawn, with its two places in the file and its depth
         self.atom_ids, self.laid = {}, []
+        # each atom of the drawing by its node, those behind labels too
+        self.made = {}
 
     # what is not carried
 
@@ -166,6 +177,8 @@ class _Walk:
                 self.gather(thing)
             elif thing.kind == "n":
                 self.gather_tags(thing)
+                if thing.of("fragment"):
+                    self.nested.append(thing)
             elif thing.kind in ("t", "b"):
                 self.gather_tags(thing)
 
@@ -194,6 +207,7 @@ class _Walk:
         for fragment in placed:
             self.structure(fragment)
         self.crossings()
+        self.maps()
         for graphic in self.graphics:
             self.graphic(graphic)
         for text in self.texts:
@@ -289,6 +303,7 @@ class _Walk:
                 near.setdefault(node.id, node)
             x, y = self.at(node.get("p"))
             self.atoms.append({"id": i, "x": x, "y": y, **self.stated_atom(node, i)})
+            self.made[id(node)] = self.atoms[-1]
         joined, met = set(), {}
         for bond in fragment.of("b"):
             ends = [near.get(bond.get(e)) or self.by_id.get(bond.get(e)) for e in "BE"]
@@ -324,6 +339,7 @@ class _Walk:
         for inner, given in atoms:
             x, y = self.at(inner.get("p"))
             made.append({**given, "x": round(x - label["x"], 6) + 0.0, "y": round(y - label["y"], 6) + 0.0})
+            self.made[id(inner)] = made[-1]
         label["abbrev"] = {"atoms": made, "bonds": bonds, "attach": ways}
         if met:
             x, y = self.at(met[0][1].get("p"))
@@ -622,6 +638,48 @@ class _Walk:
                 made["attach"] = "all" if kind == "MultiAttachment" else "any"
             else:
                 self.say("bonds to several atoms", how="nearly", as_="bonds to a point", bonds=made["id"])
+
+    def maps(self):
+        """The atoms a reaction's steps say are one, before and after, have one number. Where the numbers would say a
+        pair more than the file does - of an atom that two others become, one of them from a third - none is given."""
+        stated, lost, of = [], 0, {}
+
+        def first(n):
+            while of[n] != n:
+                of[n] = n = of[of[n]]
+            return n
+
+        for step in self.steps:
+            pairs = []
+            for given in dict.fromkeys(pair for name in ATOM_MAPS for pair in step.get(name, ())):
+                a, b = (id(self.by_id.get(i)) for i in given)
+                if a in self.made and b in self.made and a != b:
+                    pairs.append((a, b))
+                    of.setdefault(a, a)
+                    of.setdefault(b, b)
+                    of[first(b)] = first(a)
+                else:
+                    lost += 1
+            stated.append(pairs)
+        # by set of atoms that are one, and by step: which of them are before it, which after, and how many pairs it says
+        told = {}
+        for n, pairs in enumerate(stated):
+            for a, b in pairs:
+                before, after, count = told.setdefault(first(a), {}).setdefault(n, (set(), set(), []))
+                before.add(a)
+                after.add(b)
+                count.append(1)
+        number = 0
+        for steps in told.values():
+            if number == MAPS_MOST or any(len(before) * len(after) != len(count) for before, after, count in steps.values()):
+                lost += sum(len(count) for *_, count in steps.values())
+                continue
+            number += 1
+            for before, after, _ in steps.values():
+                for atom in before | after:
+                    self.made[atom]["map"] = number
+        if lost:
+            self.say("pairs of mapped atoms", lost)
 
     def crossings(self):
         """Of two bonds that cross, the one further back in the file is drawn behind. One the file gives no depth is at

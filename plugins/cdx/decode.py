@@ -51,6 +51,17 @@ def ids(text):
     return [v for v in map(object_id, text.split()) if v is not None]
 
 
+def pairs(text):
+    """Ids two by two; none for an id of 0, so that the others keep their places."""
+    return _two_by_two([object_id(p) for p in text.split()])
+
+
+def _two_by_two(held):
+    if len(held) % 2:
+        raise ValueError("an id without its other")
+    return list(zip(held[::2], held[1::2]))
+
+
 def yes_no(text):
     if text not in ("yes", "no"):
         raise ValueError("neither yes nor no")
@@ -119,6 +130,7 @@ DECODERS = {
     "integer": integer,
     "id": object_id,
     "ids": ids,
+    "pairs": pairs,
     "point": numbers(2),
     "point3": numbers(3),
     "rectangle": numbers(4),
@@ -278,6 +290,7 @@ BYTES = {
     "yes-no": lambda data: signed(data) != 0,
     "id": lambda data: unsigned(data) or None,
     "ids": id_list,
+    "pairs": lambda data: _two_by_two([v or None for (v,) in struct.iter_unpack("<I", data)]) if len(data) % 4 == 0 else _no("ids"),
     "counted-ids": counted_ids,
     "elements": element_list,
     # (how many names: that there are any is all that is asked)

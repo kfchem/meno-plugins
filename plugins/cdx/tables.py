@@ -330,15 +330,15 @@ PROPERTIES = _rows(
 0BB0 ChemicalPropertyType string quiet
 0BB1 ChemicalPropertyDisplayID string quiet
 0BB2 ChemicalPropertyIsActive string quiet
-0C00 ReactionStepAtomMap string atom maps
+0C00 ReactionStepAtomMap pairs read
 0C01 ReactionStepReactants ids read
 0C02 ReactionStepProducts ids read
 0C03 ReactionStepPlusses ids read
 0C04 ReactionStepArrows ids read
 0C05 ReactionStepObjectsAboveArrow string quiet
 0C06 ReactionStepObjectsBelowArrow string quiet
-0C07 ReactionStepAtomMapManual string atom maps
-0C08 ReactionStepAtomMapAuto string atom maps
+0C07 ReactionStepAtomMapManual pairs read
+0C08 ReactionStepAtomMapAuto pairs read
 0D00 TagType string quiet
 0D03 Tracking string quiet
 0D04 Persistent string quiet
@@ -426,7 +426,6 @@ IN_BYTES = {
     **dict.fromkeys(("FreeSites", "SubstituentsUpTo", "SubstituentsExactly"), "unsigned-text"),
     **dict.fromkeys(("RingBondCount", "UnsaturatedBonds", "RxnStereo", "Translation", "IsotopicAbundance", "Topology", "RxnParticipation", "SymbolType"), "integer-text"),
     **dict.fromkeys(("ImplicitHydrogens", "HDot", "HDash", "RxnChange"), "present"),
-    **dict.fromkeys(("ReactionStepAtomMap", "ReactionStepAtomMapManual", "ReactionStepAtomMapAuto"), "ids"),
     "WordWrapWidth": "integer",
     "BondLength": "coordinate",
     "RotationAngle": "coordinate",
@@ -447,7 +446,6 @@ BOLD, ITALIC, UNDERLINE, OUTLINE, SHADOW, LOW, HIGH = 1, 2, 4, 8, 16, 32, 64
 ONE = {
     # objects and properties of the tables above
     "arrows of the newer kind": "arrow of the newer kind",
-    "atom maps": "atom map",
     "atom numbers": "atom number",
     "borders": "border",
     "comments": "comment",
@@ -498,6 +496,7 @@ ONE = {
     "labels in several colours or weights": "label in several colours or weights",
     "labels in letters of a set that is not known": "label in letters of a set that is not known",
     "letters of labels past the 200th": "letter of a label past the 200th",
+    "pairs of mapped atoms": "pair of mapped atoms",
     "points with no label": "point with no label",
     "radicals spread over several atoms": "radical spread over several atoms",
     "radicals the labels do not show": "radical the label does not show",

@@ -557,6 +557,51 @@ class Structures(Reading):
         self.assertIn("structure with an atom that has no place", a["error"])
 
 
+class Maps(Reading):
+    def mapped(self, *steps):
+        """The numbers of six atoms with the ids 1 to 6, in the drawing's order, and what is said."""
+        atoms = "".join(f'<fragment><n id="{i}" p="{i * 30} 0"/></fragment>' for i in range(1, 7))
+        d, notes = self.read(atoms + "".join(f"<step {s}/>" for s in steps))
+        return [a.get("map") for a in d["atoms"]], [(n["what"], n["count"]) for n in notes]
+
+    def test_the_atoms_of_a_pair_have_one_number(self):
+        self.assertEqual(self.mapped('ReactionStepAtomMap="1 4 2 5"'), ([1, 2, None, 1, 2, None], []))
+        # (a pair may be said in two of the three lists, or in one alone)
+        self.assertEqual(self.mapped('ReactionStepAtomMap="1 4" ReactionStepAtomMapManual="1 4" ReactionStepAtomMapAuto="2 5"'), ([1, 2, None, 1, 2, None], []))
+
+    def test_an_atom_keeps_its_number_from_step_to_step(self):
+        self.assertEqual(self.mapped('ReactionStepAtomMap="1 3"', 'ReactionStepAtomMap="2 4 3 5"'), ([1, 2, 1, 2, 1, None], []))
+
+    def test_numbers_say_no_pair_the_file_does_not(self):
+        # (1 becomes both 3 and 4: one number says just that. With 2 becoming 4 as well, it would say 2 becomes 3)
+        self.assertEqual(self.mapped('ReactionStepAtomMap="1 3 1 4"'), ([1, None, 1, 1, None, None], []))
+        self.assertEqual(self.mapped('ReactionStepAtomMap="1 3 1 4 2 4 5 6"'), ([None] * 4 + [1, 1], [("pairs of mapped atoms", 3)]))
+        self.assertEqual(self.mapped('ReactionStepAtomMap="1 2 2 3"'), ([None] * 6, [("pairs of mapped atoms", 2)]))
+
+    def test_a_pair_that_names_no_two_atoms_is_said(self):
+        self.assertEqual(self.mapped('ReactionStepAtomMap="1 77 0 3 2 2 4 5"'), ([None, None, None, 1, 1, None], [("pairs of mapped atoms", 3)]))
+        self.assertEqual(self.mapped('ReactionStepAtomMap="1 4 2"'), ([None] * 6, [("value that does not read", 1)]))
+
+    def test_there_are_no_more_numbers_than_a_drawing_has(self):
+        most = to_record.MAPS_MOST
+        self.assertEqual(most, CONTRACT["fields"]["atoms"]["may"]["map"]["most"])
+        to_record.MAPS_MOST = 1
+        try:
+            self.assertEqual(self.mapped('ReactionStepAtomMap="1 4 2 5"'), ([1, None, None, 1, None, None], [("pair of mapped atoms", 1)]))
+        finally:
+            to_record.MAPS_MOST = most
+
+    def test_an_atom_behind_a_label_has_its_number_there(self):
+        inner = Structures.INNER
+        d, notes = self.read(
+            f'<fragment><n id="2" p="100 100"/><n id="3" p="120 100" NodeType="Nickname"><t><s>Xy</s></t><fragment>{inner}</fragment></n><b B="2" E="3"/></fragment>'
+            '<fragment><n id="50" p="200 100"/><n id="51" p="220 100"/></fragment><step ReactionStepAtomMap="12 50 13 51"/>'
+        )
+        self.assertEqual([a.get("map") for a in d["atoms"][1]["abbrev"]["atoms"]], [None, 1])
+        # (the way out is no atom)
+        self.assertEqual(([a.get("map") for a in d["atoms"]], notes), ([None, None, 1, None], [{"what": "pair of mapped atoms", "count": 1, "how": "left-out"}]))
+
+
 class Words(Reading):
     def test_words_stand_at_the_middle_of_their_box_with_their_runs(self):
         fonts = '<fonttable><font id="3" charset="iso-8859-1" name="Made Sans"/><font id="4" charset="iso-8859-1" name="Made Serif"/></fonttable>'

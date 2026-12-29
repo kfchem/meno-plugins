@@ -52,6 +52,7 @@ Of a CDX file:
 | Words | at the middle of their box, with bold, italic, raised and lowered letters, colours, typefaces, size and alignment |
 | A line; a line with a head | a line; an arrow of its kind, from the line's start to its end, or as the head and tail say that the file gives besides |
 | Rectangles, circles, pairs of brackets | the same shapes |
+| Pairs of atoms a reaction step says are one | one atom-map number for each such atom, the same from step to step |
 | "+" that a reaction step names | a plus sign |
 
 **Said as read nearly:** ionic and three-centre bonds and orders Meno does not
@@ -65,9 +66,13 @@ set the specification gives no number for.
 single brackets, arrows of the newer kind, pictures, spectra, tables, TLC plates,
 groups in brackets, alternative groups,
 enhanced stereo groups, hydrogens shown as a dot or a dash, a stated number of
-hydrogens over 20, atom maps, atom numbers, query limits, and every page after
+hydrogens over 20, atom numbers, query limits, and every page after
 the first. Things and properties the specification does not list are passed
 over and named.
+
+An atom has one map number in Meno. Where the pairs a file states cannot be told by
+one - two atoms become a third, and one of them a fourth as well - or one of a
+pair is no atom of the drawing, the pairs are left out, counted and said.
 
 A number of hydrogens stated on an atom whose label is more than an element's
 symbol, or on a query atom, is passed over without a word: the label writes its

@@ -348,6 +348,10 @@ class BothForms(Bytes):
         self.assertEqual([b.get("doubleMode") for b in d["bonds"]], ["right", None, "left", None, None, None, None])
         self.assertEqual(d["bonds"][6], {"id": 7, "a": 2, "b": 7, "order": 1, "stereo": "up", "narrow": 2, "color": "#ff0000"})
 
+    def test_the_scheme_s_mapped_atoms(self):
+        d, _ = self.taken(file(scheme()[0], document=TABLES))
+        self.assertEqual([a.get("map") for a in d["atoms"]], [1, None, None, None, 1, None])
+
     def test_what_stands_behind_the_labels_as_worked_out_by_hand(self):
         d, notes = self.taken(file(behind()[0], document=TABLES))
         self.assertEqual([a["el"] for a in d["atoms"]], ["C", "Xy", "C", "Qq"])
@@ -360,7 +364,7 @@ class BothForms(Bytes):
 
     def test_what_the_other_drawings_say_is_not_nothing(self):
         # (two empty accounts would be the same as well)
-        for name, some in (("a scheme", {"atom map", "turned piece of text"}), ("shapes", {"half-headed arrow", "single bracket", "bold line"}), ("a query", {"enhanced stereo group", "hollow wedge", "mark of a racemate", "list of generic groups"})):
+        for name, some in (("a scheme", {"turned piece of text"}), ("shapes", {"half-headed arrow", "single bracket", "bold line"}), ("a query", {"enhanced stereo group", "hollow wedge", "mark of a racemate", "list of generic groups"})):
             notes = self.taken(file(DRAWINGS[name]()[0], document=TABLES))[1]
             self.assertLessEqual(some, {n["what"] for n in notes})
 
@@ -448,6 +452,15 @@ class Values(Bytes):
             self.assertEqual(self.props(prop(0x0600, u16(bits))), {"Order": frozenset(orders.split())})
         # (every bit: the order is not told)
         self.assertEqual(self.props(prop(0x0600, u16(0xFFFF))), {})
+
+    def test_pairs_of_ids(self):
+        def held(data):
+            read = self.model(obj(STEP, 1, prop(0x0C00, data)))
+            return read.document.children[0].children[0].get("ReactionStepAtomMap"), read.damaged
+
+        self.assertEqual(held(u32(5, 6, 0, 7)), ([(5, 6), (None, 7)], 0))
+        self.assertEqual(held(u32(5, 6, 7)), (None, 1))
+        self.assertEqual(held(u32(5, 6)[:-1]), (None, 1))
 
     def test_lists(self):
         self.assertEqual(self.props(prop(0x0C01, u32(7, 0, 9))), {"ReactionStepReactants": [7, 9]})
