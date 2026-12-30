@@ -195,6 +195,15 @@ def _given_twice(graphics, newer):
     return pairs
 
 
+def _chained(points, closed):
+    """A curve's points as a chain of cubic pieces. In threes, from two threes on, they are the places it goes through, each
+    between the point it comes in by and the one it leaves by: what comes before the first place and after the last is of no
+    piece, but in a `closed` one, which goes back to its first place by them. In any other number, as they are."""
+    if not points or len(points) < 6 or len(points) % 3:
+        return points
+    return [*points[1:], *points[:2]] if closed and points[1] != points[-2] else points[1:-1]
+
+
 def _along(piece, t):
     """The place at `t`, from 0 to 1, on a cubic piece of a curve, given by its four points."""
     s = 1 - t
@@ -1769,9 +1778,11 @@ class _Walk:
         """Where a curve goes, in the file's places: the points of a pen's stroke along it; or, of one with a head, where it
         comes from, a point about halfway and where it goes to, with its heads. None where it is left out, and said.
 
-        Its points are taken as a chain of cubic pieces, each of four points, the last of one the first of the next."""
-        types, heads, points = curve.get("CurveType", frozenset()), self.heads_of(curve), curve.get("CurvePoints")
+        Its points are taken as a chain of cubic pieces, each of four points, the last of one the first of the next
+        (`_chained`)."""
+        types, heads = curve.get("CurveType", frozenset()), self.heads_of(curve)
         closed = "Closed" in types or curve.get("Closed") is True
+        points = _chained(curve.get("CurvePoints"), closed)
         if any(heads) and (closed or types & NO_STROKES):
             # (the published text rules these out, and an arrow with two heads at one end)
             self.say("curved arrows that are closed, filled, shaded or doubled")
