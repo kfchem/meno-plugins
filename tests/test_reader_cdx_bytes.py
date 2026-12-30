@@ -422,12 +422,13 @@ def by_what_they_hold():
     )
 
 
+def curve(i, kind, at, *more):
+    return thing(0x8008, "curve", i, [(0x0A08, i16(kind), "CurveType", kind), (0x0A23, u16(len(at)) + coord(*(n for x, y in at for n in (y, x))), "CurvePoints", " ".join(f"{x} {y}" for x, y in at)), *more])
+
+
 def curves():
     """Curves of each kind that is put down, and of some that are not; and arcs with a head, whose ends are given and not.
     Beside two atoms that make the middle of the page the drawing's."""
-    def curve(i, kind, at, *more):
-        return thing(0x8008, "curve", i, [(0x0A08, i16(kind), "CurveType", kind), (0x0A23, u16(len(at)) + coord(*(n for x, y in at for n in (y, x))), "CurvePoints", " ".join(f"{x} {y}" for x, y in at)), *more])
-
     def arc(i, *more):
         return thing(GRAPHIC, "graphic", i, [(0x0A00, i16(2), "GraphicType", "Arc"), (0x0A02, i16(2), "ArrowType", "FullHead"), (0x0204, coord(0, 0, 0, 30), "BoundingBox", "0 0 30 0"), *more])
 
@@ -669,6 +670,17 @@ class BothForms(Bytes):
             self.assertAlmostEqual(abs(a["angle"]), math.pi * back)
         self.assertEqual([(s["kind"], round(s["y0"], 6)) for s in d["shapes"]], [("line", -3.6)] * 2)
         self.assertEqual(notes, [{"what": "arrows whose kind is not told", "count": 2, "how": "nearly", "as": "plain arrows", "on": {"arrows": [4, 6]}}])
+
+    def test_a_curve_whose_points_come_in_threes_is_the_one_between_the_first_and_the_last(self):
+        arch = [(0, 0), (0, -40), (60, -40.5), (60, 0)]
+        for kind in (0, 8):
+            for at in (arch, arch + [(60, 9), (30, 9.25), (0, 0)]):
+                with self.subTest((kind, len(at))):
+                    one, other = (self.taken(file(together(
+                        thing(FRAGMENT, "fragment", 1, [], atom(2, -100, -100), atom(3, 100, 100)), curve(4, kind, points),
+                    )[0], document=TABLES)) for points in (at, [(-7, 31), *at, (99, -12)]))
+                    self.assertEqual(one, other)
+                    self.assertTrue(one[0].get("curvedArrows" if kind else "inks"))
 
     def test_the_curves_as_worked_out_by_hand(self):
         d, notes = self.taken(file(curves()[0], document=TABLES))

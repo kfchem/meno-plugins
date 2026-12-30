@@ -203,15 +203,19 @@ not mark as one, is put down as a letter beside the atom's own charge.
 
 A curve's points are read as a chain of cubic pieces, each given by four of them:
 where it begins, two that say which way it leaves and comes in, and where it ends,
-which is where the next one begins. So a curve of n pieces has 3n + 1 points. One
-with any other number is left out and said, not drawn some other way.
+which is where the next one begins. So a curve of n pieces has 3n + 1 points.
+Points in threes, 3n of them for n at least 2, are the n places the curve goes
+through, each between the point it comes in by and the one it leaves by. That is the
+same chain, of n - 1 pieces, with a point more at each end, which no piece takes; a
+closed curve goes back to its first place by those two. One with any other number is
+left out and said, not drawn some other way.
 
 | The curve | What becomes of it |
 | --- | --- |
 | has no head | a stroke of a pen along it, in its colour, and said as nearly: Meno has no curve, and a stroke's ends are tapered |
 | is bold | the same, in the pen's second width; any other is as wide as the drawing's bonds |
 | is dashed | the same, unbroken, and said as a dashed curve |
-| is closed | the same, back to its first point |
+| is closed | the same, back to its first point: straight, or, its points being in threes, by the two at the ends |
 | is filled, shaded or doubled | left out, and said: a stroke would be another thing |
 | has no head by its type, but a value in one of the newer properties of a head or a fill | a stroke, and said as a curve that may have a head or a fill |
 | has a head at its end, at its start or at both, whole or half | a curved arrow, from its tail to its head |
@@ -316,7 +320,7 @@ and a unit there "n" times has none.
 | What is not told | What the plugin does |
 | --- | --- |
 | Which end of a line its arrow head is at: the two points are called its start and its end, and no sentence says more | puts the head at the first of the two points. Where the file gives a head and a tail besides, those win |
-| Which of a curve's points lie on it, and of what degree its pieces are: only that it is a Bezier curve, with the places of its control points | reads them as a chain of cubic pieces, 3n + 1 points, and leaves out a curve of any other number, and says so. This is Meno's reading |
+| Which of a curve's points lie on it, and of what degree its pieces are: only that it is a Bezier curve, with the places of its control points | reads 3n + 1 points as a chain of cubic pieces, and 3n points as n places, each between the two points it is come to and left by; leaves out a curve of any other number, and says so. This is Meno's reading |
 | Which of the two numbers of a curve's point comes first in a CDX file: a point's page gives how far down first, and the example of a curve's points has the numbers in one order in both forms, and not to scale | takes how far down first, as of every other point |
 | Which of a curve's points its start and its end are | takes the first and the last |
 | How a closed curve goes back to its start | by a straight line, where its last point is not its first |

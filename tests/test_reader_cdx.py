@@ -1754,8 +1754,26 @@ class Curves(Reading):
             held = self.curve("0", points)[0][0]["strokes"][0]["points"]
             self.assertEqual([n for i, n in enumerate(held) if i % 3 < 2], places)
 
+    def test_points_in_threes_are_places_each_between_the_points_it_is_come_to_and_left_by(self):
+        # (the arch, and two pieces one after the other: the same with a point before the first place and one after the last)
+        for chain in (self.ARCH, "0 0 10 -20 20 -20 30 0 40 20 50 20 60 0"):
+            for kind in ("0", "4", "8", "16", "24"):
+                with self.subTest((chain, kind)):
+                    self.assertEqual(self.curve(kind, f"-7 31 {chain} 99 -12"), self.curve(kind, chain))
+        # (two places, each its own two points as well: a straight line)
+        self.assertEqual(self.curve("0", "0 0 0 0 0 0 30 0 30 0 30 0")[0][0]["strokes"][0]["points"][:2], [0, 0])
+        self.assertEqual(self.curve("0", "0 0 0 0 0 0 30 0 30 0 30 0")[0][0]["strokes"][0]["points"][-3:], [3, 0, 0.5])
+
+    def test_a_closed_one_in_threes_goes_back_by_its_first_and_last_points(self):
+        # (back from 60, 0 by the point after it, 60 40, and the one before the first, 0 40: the arch below)
+        closed = self.curve("1", "0 40 0 0 0 -40 60 -40 60 0 60 40")
+        self.assertEqual(closed, self.curve("0", f"{self.ARCH} 60 40 0 40 0 0"))
+        self.assertEqual(self.drawn('<curve CurvePoints="0 40 0 0 0 -40 60 -40 60 0 60 40" Closed="yes"/>'), closed)
+        # (one that is back at its first place already goes no further)
+        self.assertEqual(self.curve("1", f"-7 31 {self.ARCH} 60 40 0 40 0 0 99 -12"), closed)
+
     def test_any_other_number_of_points_is_left_out_and_said(self):
-        for n in (1, 2, 3, 5, 6, 8, 9, 11):
+        for n in (1, 2, 3, 5, 8, 11):
             points = " ".join(f"{k} {k * k}" for k in range(n))
             for kind in ("0", "8"):
                 with self.subTest((n, kind)):
