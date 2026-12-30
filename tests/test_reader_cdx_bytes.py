@@ -692,7 +692,7 @@ class BothForms(Bytes):
             {"from": a, "to": b, "through": top, "heads": [True, True], "dash": True}, {"from": a, "to": a, "through": b},
         ])
         self.assertEqual([(k.get("width"), k.get("color"), k["strokes"][0]["points"][:3], k["strokes"][0]["points"][-3:]) for k in d["inks"]], [
-            (None, "#ff0000", [0, 0, 0.5], [5.4, 0, 0.5]), (1, None, [0, 0, 0.5], [0, 0, 0.5]), (None, None, [0, 0, 0.5], [0, 0, 0.5]), (None, None, [0, 0, 0.5], [5.4, 0, 0.5]),
+            (0, "#ff0000", [0, 0, 0.5], [5.4, 0, 0.5]), (1, None, [0, 0, 0.5], [0, 0, 0.5]), (0, None, [0, 0, 0.5], [0, 0, 0.5]), (0, None, [0, 0, 0.5], [5.4, 0, 0.5]),
         ])
         self.assertEqual({n["what"]: (n["count"], n["how"], n.get("on")) for n in notes}, {
             "curves": (2, "nearly", {"inks": [1, 3]}), "dashed curve": (1, "nearly", {"inks": [2]}), "curve that may have a head or a fill": (1, "nearly", {"inks": [4]}),

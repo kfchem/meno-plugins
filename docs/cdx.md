@@ -213,7 +213,7 @@ left out and said, not drawn some other way.
 | The curve | What becomes of it |
 | --- | --- |
 | has no head | a stroke of a pen along it, in its colour, and said as nearly: Meno has no curve, and a stroke's ends are tapered |
-| is bold | the same, in the pen's second width; any other is as wide as the drawing's bonds |
+| is bold | the same, in the pen's second width, 1.5 points (`width` 1); any other is as wide as the drawing's bonds (`width` 0) |
 | is dashed | the same, unbroken, and said as a dashed curve |
 | is closed | the same, back to its first point: straight, or, its points being in threes, by the two at the ends |
 | is filled, shaded or doubled | left out, and said: a stroke would be another thing |
@@ -224,12 +224,12 @@ left out and said, not drawn some other way.
 | has no points | left out, and said as having no place |
 | stands behind a label | left out, and said |
 
-A stroke's points are laid so that no part of the curve is further than 0.005
-units, a 360th of a usual bond, from the lines between them. A piece is followed in
-n even steps, n the root of 3/4 of its bend by that distance, rounded up: the bend
-is the larger of the two lengths |a - 2b + c| and |b - 2c + d| of its four points.
-So a straight piece has its two ends alone, and a wide one more points than a
-small one.
+A stroke's points are laid so that no part of the curve is further than 0.0005
+units, a 3600th of a usual bond, from the lines between them, so that no corner is
+seen on a page looked at closely. A piece is followed in n even steps, n the root of
+3/4 of its bend by that distance, rounded up: the bend is the larger of the two
+lengths |a - 2b + c| and |b - 2c + d| of its four points. So a straight piece has its
+two ends alone, and a wide one more points than a small one.
 
 A curved arrow is given to Meno as a look and no more (`curvedArrows`, in Meno's
 docs/PLUGINS.md, *Curved arrows*): its two ends, which of them have a head, whether
