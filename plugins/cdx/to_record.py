@@ -1864,9 +1864,10 @@ class _Walk:
             self.say("lines of no length", how="damaged")
             return
         i, dashed = len(self.inks) + 1, "Dashed" in types
+        # (the first width is as wide as the drawing's bonds; one not given is the second)
         self.inks.append({
             "id": i, "pen": "pen", "strokes": [{"points": [n for x, y in places for n in (x, y, PRESSED)]}],
-            **({"width": 1} if "Bold" in types else {}), **self.own_colour(curve.get("color")),
+            "width": int("Bold" in types), **self.own_colour(curve.get("color")),
         })
         kind = "untold" if not set(self.heads_given(curve)) <= {None, "none"} or curve.get("FillType") not in NOTHING else "dashed" if dashed else "plain"
         self.say(

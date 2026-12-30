@@ -213,7 +213,7 @@ left out and said, not drawn some other way.
 | The curve | What becomes of it |
 | --- | --- |
 | has no head | a stroke of a pen along it, in its colour, and said as nearly: Meno has no curve, and a stroke's ends are tapered |
-| is bold | the same, in the pen's second width; any other is as wide as the drawing's bonds |
+| is bold | the same, in the pen's second width, 1.5 points (`width` 1); any other is as wide as the drawing's bonds (`width` 0) |
 | is dashed | the same, unbroken, and said as a dashed curve |
 | is closed | the same, back to its first point: straight, or, its points being in threes, by the two at the ends |
 | is filled, shaded or doubled | left out, and said: a stroke would be another thing |

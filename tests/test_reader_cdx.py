@@ -1730,7 +1730,7 @@ class Curves(Reading):
 
     def test_a_straight_one_is_its_two_ends(self):
         inks, arrows, notes = self.curve("0", "-15 5 -5 5 5 5 15 5")
-        self.assertEqual((inks, arrows, notes), ([{"id": 1, "pen": "pen", "strokes": [{"points": [-1.5, -0.5, 0.5, 1.5, -0.5, 0.5]}]}], [], [self.NEAR]))
+        self.assertEqual((inks, arrows, notes), ([{"id": 1, "pen": "pen", "width": 0, "strokes": [{"points": [-1.5, -0.5, 0.5, 1.5, -0.5, 0.5]}]}], [], [self.NEAR]))
         # (one of no type given is a plain one)
         self.assertEqual(self.drawn('<curve CurvePoints="-15 5 -5 5 5 5 15 5"/>'), (inks, arrows, notes))
 
