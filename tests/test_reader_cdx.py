@@ -1734,9 +1734,9 @@ class Curves(Reading):
         # (one of no type given is a plain one)
         self.assertEqual(self.drawn('<curve CurvePoints="-15 5 -5 5 5 5 15 5"/>'), (inks, arrows, notes))
 
-    def test_a_stroke_is_no_further_from_the_curve_than_a_360th_of_a_bond(self):
-        # (its bend is the root of 60 and 40 squared, 7.2111 units: the root of 3/4 of it by 0.005 is 32.9, and 33 steps)
-        for by, count in ((1, 34), (0.01, 5), (1.5, 42)):
+    def test_a_stroke_is_no_further_from_the_curve_than_a_3600th_of_a_bond(self):
+        # (its bend is the root of 60 and 40 squared, 7.2111 units: the root of 3/4 of it by 0.0005 is 104.003, and 105 steps)
+        for by, count in ((1, 106), (0.01, 12), (1.5, 129)):
             with self.subTest(by):
                 held = self.curve("0", " ".join(str(by * float(n)) for n in self.ARCH.split()))[0][0]["strokes"][0]["points"]
                 places = list(zip(held[::3], held[1::3]))
@@ -1746,7 +1746,7 @@ class Curves(Reading):
                 # (and with half as many it would be further)
                 rough = places[:-1][::2] + places[-1:]
                 self.assertGreater(max(min(self.away(self.on_arch(k / 2000, by), a, b) for a, b in zip(rough, rough[1:])) for k in range(2001)), to_record.STROKE_WITHIN)
-        self.assertEqual(to_record.STROKE_WITHIN, to_record.BOND / 360)
+        self.assertAlmostEqual(to_record.STROKE_WITHIN, to_record.BOND / 3600)
 
     def test_pieces_follow_one_another(self):
         # (7 points and 10: each piece is straight, from one knot to the next)

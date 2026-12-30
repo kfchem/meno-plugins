@@ -85,9 +85,9 @@ R_ALONE = re.compile("R[0-9]+(?:,[0-9]+)*")
 CURVE_HEADS = (frozenset(("HeadAtStart", "HalfHeadAtStart")), frozenset(("HeadAtEnd", "HalfHeadAtEnd")))
 # what a curve is besides that a pen's stroke is not, nor a curved arrow
 NO_STROKES = frozenset(("Filled", "Shaded", "Doubled"))
-# the furthest a stroke along a curve is from the curve, in a drawing's units: a 360th of a usual bond, far less than its
-# line is wide
-STROKE_WITHIN = 0.005
+# the furthest a stroke along a curve is from the curve, in a drawing's units: a 3600th of a usual bond, so that it has no
+# corners to be seen on a page looked at closely
+STROKE_WITHIN = 0.0005
 # how hard a pen presses that does not say
 PRESSED = 0.5
 # the most points Meno takes in one stroke, and in all the strokes of a drawing
