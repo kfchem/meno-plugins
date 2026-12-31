@@ -1769,16 +1769,23 @@ CHUNKS_EACH = 4
 _pool = {"size": 0, "pool": None}
 
 
+def windowless_python():
+    """The Python without a console that the processes are started with on Windows: the one beside the Python this environment
+    was made from. Not the environment's own `pythonw.exe`: that starts the other and only waits for it, so that the pool
+    waits for a process that never answers it, and takes all of them for broken. None where there is none."""
+    found = os.path.join(os.path.dirname(getattr(sys, "_base_executable", None) or sys.executable), "pythonw.exe")
+    return found if os.path.isfile(found) else None
+
+
 def tight_pool(n):
     """Processes of their own, `n` of them, to optimise conformers in (`shared_out`): the same ones while `n` is the same."""
     if _pool["pool"] is None or _pool["size"] != n:
         if _pool["pool"] is not None:
             _pool["pool"].shutdown(wait=False, cancel_futures=True)
         context = multiprocessing.get_context("spawn")
-        # (on Windows, the worker has no console, and a process of Python's own would open one of its own: Python's windowless
-        #  one where it is beside it)
-        windowless = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-        if os.name == "nt" and os.path.isfile(windowless):
+        # (on Windows, the worker has no console, and a process of Python's own would open one of its own)
+        windowless = windowless_python() if os.name == "nt" else None
+        if windowless:
             context.set_executable(windowless)
         # (each ended once the worker is gone, however it went: mmff_tight `watch`)
         _pool["pool"] = ProcessPoolExecutor(max_workers=n, mp_context=context, initializer=mmff_child.watch, initargs=(os.getpid(),))
