@@ -13,6 +13,7 @@ import importlib.util
 import math
 import os
 import pathlib
+import sys
 import time
 import unittest
 import unittest.mock
@@ -1582,6 +1583,27 @@ class SecondPassInProcesses(unittest.TestCase):
         self.assertAlmostEqual(math.dist(places[0:3], places[6:9]), 2.2, delta=0.1)
         self.worker.put_in(mol, [places])
         self.assertAlmostEqual(energy, rdForceFieldHelpers.UFFGetMoleculeForceField(mol).CalcEnergy(), places=6)
+
+    def test_starts_them_on_windows_with_the_windowless_python_the_environment_was_made_from(self):
+        # (an environment's own is a launcher that starts that one, which then cannot use the pool's handles and dies: looked
+        #  at here without a Windows to start them on)
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            base, own = os.path.join(folder, "base"), os.path.join(folder, "environment")
+            for d in (base, own):
+                os.mkdir(d)
+                open(os.path.join(d, "pythonw.exe"), "w").close()
+            with mock.patch.object(sys, "_base_executable", os.path.join(base, "python.exe")), mock.patch.object(sys, "executable", os.path.join(own, "python.exe")):
+                self.assertEqual(self.worker.windowless_python(), os.path.join(base, "pythonw.exe"))
+                for name, asked in (("nt", [mock.call(os.path.join(base, "pythonw.exe"))]), ("posix", [])):
+                    with mock.patch.object(self.worker, "ProcessPoolExecutor"), mock.patch.object(self.worker.multiprocessing, "get_context") as context, \
+                            mock.patch.object(self.worker.os, "name", name), mock.patch.dict(self.worker._pool, {"size": 0, "pool": None}):
+                        self.worker.tight_pool(2)
+                    self.assertEqual(context.return_value.set_executable.call_args_list, asked)
+                os.remove(os.path.join(base, "pythonw.exe"))
+                # (none beside it: Python's own way)
+                self.assertIsNone(self.worker.windowless_python())
 
     def test_keeps_its_processes_while_as_many_are_asked_and_starts_others_for_another_number(self):
         two = self.worker.tight_pool(2)
