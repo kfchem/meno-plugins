@@ -1771,8 +1771,8 @@ _pool = {"size": 0, "pool": None}
 
 def windowless_python():
     """The Python without a console that the processes are started with on Windows: the one beside the Python this environment
-    was made from. Not the environment's own `pythonw.exe`: that starts the other and only waits for it, so that the pool
-    waits for a process that never answers it, and takes all of them for broken. None where there is none."""
+    was made from. Not the environment's own `pythonw.exe`, which is a launcher that starts the other: the pool's
+    handles are given to the launcher, and the Python behind it cannot use them and dies. None where there is none."""
     found = os.path.join(os.path.dirname(getattr(sys, "_base_executable", None) or sys.executable), "pythonw.exe")
     return found if os.path.isfile(found) else None
 

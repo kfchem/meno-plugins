@@ -1585,8 +1585,8 @@ class SecondPassInProcesses(unittest.TestCase):
         self.assertAlmostEqual(energy, rdForceFieldHelpers.UFFGetMoleculeForceField(mol).CalcEnergy(), places=6)
 
     def test_starts_them_on_windows_with_the_windowless_python_the_environment_was_made_from(self):
-        # (an environment's own only starts that one, and the pool takes such a process for one that broke: looked at here
-        #  without a Windows to start them on)
+        # (an environment's own is a launcher that starts that one, which then cannot use the pool's handles and dies: looked
+        #  at here without a Windows to start them on)
         import tempfile
         from unittest import mock
         with tempfile.TemporaryDirectory() as folder:
