@@ -794,7 +794,7 @@ def lay_flat(mol, ids, threads):
 #: How strongly the two ends of a chain of cumulated double bonds are held as they must stand (`ends_held`), in
 #: kcal/mol/deg^2 as RDKit's torsion constraints take it, shared among the torsions from the one end to the other: neither
 #: MMFF94 nor UFF has a term across the chain, and either turns 2,3-pentadienedioic acid's ends into one plane. As stiff as
-#: an allene itself, and no more: about 46 kcal/mol turns 1,3-dimethylallene's ends through one plane, and V sin^2 of the
+#: an allene itself, and no more: turning a dialkylallene's ends through one plane takes some 45 kcal/mol, and V sin^2 of the
 #: angle off is, close to square, V (pi/180)^2 times its square. Measured: of the open chains tried none is 2.5 degrees off
 #: square, and one in a ring comes as far off as its ring bends it - 1,2-cyclononadiene 14 degrees in MMFF94, its C=C=C 167.
 HOLD_ENDS = 0.014
