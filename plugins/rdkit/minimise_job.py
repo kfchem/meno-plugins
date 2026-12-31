@@ -39,6 +39,9 @@ def main():
     start = given.get("start") if options.get("start") == "first" else None
     print(f"RDKit {rdBase.rdkitVersion}: {mol.GetNumAtoms()} atoms, {len(rows)} restraints, {field}, at most {iters} steps"
           f"{', from where its restraints were first held' if start is not None else ''}", flush=True)
+    ends = worker.ends_words(mol, worker.cumulated(mol, rows))
+    if ends:
+        print(f"with {ends} held", flush=True)
     made = worker.minimised(mol, rows, field=field, iters=iters, start=start, fallback=fallback)
     print(f"{made['field']}: {'converged' if made['converged'] else f'not converged in {iters} steps'}", flush=True)
     with open(worker.MINIMISE_OUT, "w", encoding="utf-8") as f:

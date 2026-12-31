@@ -431,8 +431,9 @@ def axes_given(mol, axes):
     a wedge at an N of three bonds that is no stereocentre can be read as
     one of the bond beside it, a carbamate's N-C(=O) - and each axis given
     whose two atoms are bonded (a biaryl's) is made RDKit's, its sense
-    Meno's; an allene's, its ends not bonded, is not one RDKit holds, and
-    Meno keeps among what is made those that have it. Meno's sense is the
+    Meno's; an allene's, its ends not bonded, is not one RDKit holds: a
+    search holds its ends to it (`ends_asked`), and Meno keeps among what is
+    made those that have it. Meno's sense is the
     sign of the torsion refs[0]-atoms[0]-atoms[1]-refs[1]; RDKit's
     STEREOATROPCW is the one whose torsion from each end's lowest-numbered
     other neighbour to the other's is positive, whichever end the bond
@@ -771,8 +772,9 @@ def lay_flat(mol, ids, threads):
     embedded without ETKDG's torsion preferences one is as much as 70
     degrees off flat (measured), from where MMFF94 takes an azo compound's N=N over to
     the other configuration as readily as back. Each is optimised in MMFF94
-    for a few steps with those torsions held (mmff_tight `laid_flat`); it is
-    then optimised as any other, nothing held. A trans one in a ring is left
+    for a few steps with those torsions held (mmff_tight `laid_flat`), and
+    the ends of its cumulated double bonds as they stand (`ends_held`); it is
+    then optimised as any other, those torsions not held. A trans one in a ring is left
     as its ring bends it, and a molecule MMFF94 has no parameters for as it
     was embedded."""
     torsions = []
@@ -783,10 +785,160 @@ def lay_flat(mol, ids, threads):
     if not ids or not torsions or not rdForceFieldHelpers.MMFFHasAllMoleculeParams(mol):
         return
     binary = Chem.Mol(mol, confId=ids[0]).ToBinary()
-    places = [mol.GetConformer(cid).GetPositions().flatten().tolist() for cid in ids]
+    places = list(zip([mol.GetConformer(cid).GetPositions().flatten().tolist() for cid in ids], ends_held(mol, ids, cumulated(mol))))
     laid = shared_out(mmff_child.laid_flat, (binary, torsions, HOLD_FLAT, FLAT_STEPS), places, threads, POOL_LEAST)
     for cid, xyz in zip(ids, laid):
         put_at(mol, cid, xyz)
+
+
+#: How strongly the two ends of a chain of cumulated double bonds are held as they must stand (`ends_held`), in
+#: kcal/mol/deg^2 as RDKit's torsion constraints take it, shared among the torsions from the one end to the other: neither
+#: MMFF94 nor UFF has a term across the chain, and either turns 2,3-pentadienedioic acid's ends into one plane. As stiff as
+#: an allene itself, and no more: turning a dialkylallene's ends through one plane takes some 45 kcal/mol, and V sin^2 of the
+#: angle off is, close to square, V (pi/180)^2 times its square. Measured: of the open chains tried none is 2.5 degrees off
+#: square, and one in a ring comes as far off as its ring bends it - 1,2-cyclononadiene 14 degrees in MMFF94, its C=C=C 167.
+HOLD_ENDS = 0.014
+#: The smallest ring all of a chain may be in and still be held. Held in one of seven atoms or more, an allene's ends stand
+#: nearer square than flat (53 degrees at seven, 68 at eight, MMFF94); in one of six (43) the hold would only pull at a
+#: ring that does not let them: left to the force field.
+LEAST_RING = 7
+#: How far, in degrees, a geometry's ends stand from a chain with neither hand (even) or with neither E nor Z (odd), at the
+#: least, for it to be said to have one.
+LEAST_TURN = 10
+
+
+def cumulated(mol, rows=()):
+    """The chains of cumulated double bonds in `mol` whose ends stand some way
+    to each other: every atom between the ends a carbon or nitrogen bonded to
+    its two neighbours alone, by double bonds - so linear - and each end a
+    trigonal carbon or nitrogen with one or two atoms besides (a ketene's
+    oxygen has none). Not one all of which is in a ring of fewer than
+    LEAST_RING atoms, nor one a dihedral of `rows` is held about: that is
+    where the chemist puts its ends. Each its `atoms` in order, those bonded
+    to each end (`on`), whether its double bonds are even in number
+    (`square`: its ends at right angles; else in one plane) and whether all
+    of it is in a ring."""
+    def next_to(atom, but=None):
+        return [b.GetOtherAtomIdx(atom.GetIdx()) for b in atom.GetBonds() if b.GetBondType() == Chem.BondType.DOUBLE and b.GetOtherAtomIdx(atom.GetIdx()) != but]
+
+    between = {a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() in (6, 7) and a.GetDegree() == 2 and len(next_to(a)) == 2}
+    chains = []
+    for end in mol.GetAtoms():
+        for second in next_to(end) if between and end.GetIdx() not in between else ():
+            chain = [end.GetIdx(), second]
+            while chain[-1] in between:
+                chain.append(next_to(mol.GetAtomWithIdx(chain[-1]), chain[-2])[0])
+            # (each found from both its ends: taken from the lower-numbered)
+            if len(chain) < 3 or chain[0] > chain[-1]:
+                continue
+            on = [[n for n in neighbours_of(mol.GetAtomWithIdx(x)) if n not in chain] for x in (chain[0], chain[-1])]
+            trigonal = all(mol.GetAtomWithIdx(x).GetAtomicNum() in (6, 7) and len(next_to(mol.GetAtomWithIdx(x))) == 1 for x in (chain[0], chain[-1]))
+            rings = [len(ring) for ring in mol.GetRingInfo().AtomRings() if set(chain) <= set(ring)]
+            driven = any(r["kind"] == "dihedral" and set(r["atoms"][1:3]) <= set(chain) for r in rows)
+            if trigonal and all(len(x) in (1, 2) for x in on) and not driven and min(rings, default=LEAST_RING) >= LEAST_RING:
+                chains.append({"atoms": chain, "on": on, "square": len(chain) % 2 == 1, "ring": bool(rings)})
+    return chains
+
+
+def turn_of(places, chain):
+    """How far one end of a chain (`cumulated`) is turned from the other, in
+    degrees: the torsion from the first atom on the one to the first on the
+    other, a mean over every pair, each second atom's taken half a turn on."""
+    a, c = chain["atoms"][0], chain["atoms"][-1]
+    turns = [math.radians(dihedral_deg(places, i, a, c, j) + 180 * (p + q)) for p, i in enumerate(chain["on"][0]) for q, j in enumerate(chain["on"][1])]
+    return math.degrees(math.atan2(sum(map(math.sin, turns)), sum(map(math.cos, turns))))
+
+
+def has_a_side(turn, square):
+    """Whether ends turned so have a hand (`square`), or are E or Z: LEAST_TURN or more from where they would have neither."""
+    return abs((math.sin if square else math.cos)(math.radians(turn))) >= math.sin(math.radians(LEAST_TURN))
+
+
+def as_ends_stand(turn, square):
+    """How ends that must stand square, or in one plane, stand nearest `turn`: 90 or -90, 0 or 180 degrees."""
+    return (90 if math.sin(math.radians(turn)) >= 0 else -90) if square else (0 if math.cos(math.radians(turn)) >= 0 else 180)
+
+
+def ends_asked(mol, chains, axes):
+    """How the ends of each chain are asked to stand, or None: an allene's
+    hand as Meno gives it (`axes`, as `axes_given` takes them); else, where
+    `mol` is a molecule in 3D and its ends are carbons, the hand it has, or
+    its E or Z - not a chain's that ends in a nitrogen, which turns over by
+    itself."""
+    asked = []
+    given = mol.GetConformer() if mol.GetNumConformers() and mol.GetConformer().Is3D() else None
+    for chain in chains:
+        ends, how = (chain["atoms"][0], chain["atoms"][-1]), None
+        for x in axes or [] if chain["square"] else ():
+            at = {int(a): int(r) for a, r in zip(x["atoms"], x["refs"])}
+            if set(at) == set(ends):
+                for end, on in zip(ends, chain["on"]):
+                    if at[end] not in on:
+                        raise ValueError(f"atom {at[end]} is not bonded to atom {end}, an end of the axis {ends[0]}-{ends[1]}")
+                how = 90 * (1 if int(x["sense"]) > 0 else -1) * (-1) ** sum(on.index(at[end]) for end, on in zip(ends, chain["on"]))
+        if how is None and given is not None and all(mol.GetAtomWithIdx(x).GetAtomicNum() == 6 for x in ends):
+            turn = turn_of(given.GetPositions().flatten().tolist(), chain)
+            how = as_ends_stand(turn, chain["square"]) if has_a_side(turn, chain["square"]) else None
+        asked.append(how)
+    return asked
+
+
+def turned_over(mol, cid, chain):
+    """Conformer `cid` with one end of a chain, and all it carries, given half
+    a turn about the chain: the other hand, or E for Z. One in a ring is not."""
+    last, end = chain["atoms"][-2:]
+    side, more = {end}, [end]
+    while more:
+        for n in neighbours_of(mol.GetAtomWithIdx(more.pop())):
+            if n not in side and n != last:
+                side.add(n)
+                more.append(n)
+    places = mol.GetConformer(cid).GetPositions()
+    at, along = places[end], places[end] - places[chain["atoms"][0]]
+    along = along / math.sqrt(along @ along)
+    for i in side:
+        places[i] = 2 * (at + ((places[i] - at) @ along) * along) - places[i]
+    put_at(mol, cid, places.flatten().tolist())
+
+
+def ends_held(mol, ids, chains, asked=(), given=False):
+    """For each conformer of `ids`, how the ends of the chains (`cumulated`)
+    are held while it is optimised: [(i, j, k, l, degrees, strength)], every
+    torsion from an atom on the one end to one on the other, as RDKit's
+    torsion constraint takes it - an even number of double bonds' at right
+    angles, an odd number's in one plane, by the hand, the E or the Z
+    `asked`, where one is, else by the one the conformer has. One embedded
+    the other way than asked is turned over first (`turned_over`; one in a
+    ring is drawn over by the hold); a geometry `given` is not: it is held
+    as it is, unless it has neither."""
+    held = []
+    for cid in ids:
+        torsions = []
+        for chain, how in zip(chains, asked or [None] * len(chains)):
+            turn = turn_of(mol.GetConformer(cid).GetPositions().flatten().tolist(), chain)
+            stands = as_ends_stand(turn, chain["square"])
+            if how is not None and how != stands:
+                if given and has_a_side(turn, chain["square"]):
+                    how = stands
+                elif not chain["ring"]:
+                    turned_over(mol, cid, chain)
+            stands = stands if how is None else how
+            a, c = chain["atoms"][0], chain["atoms"][-1]
+            pairs = [(i, j, (stands + 180 * (p + q) + 180) % 360 - 180) for p, i in enumerate(chain["on"][0]) for q, j in enumerate(chain["on"][1])]
+            torsions += [(i, a, c, j, float(degrees), HOLD_ENDS / len(pairs)) for i, j, degrees in pairs]
+        held.append(torsions)
+    return held
+
+
+def ends_words(mol, chains):
+    """What was held of the chains' ends, in plain words: "the ends of C=C=C at right angles"; nothing where there is none."""
+    said = ["the ends of " + "=".join(mol.GetAtomWithIdx(i).GetSymbol() for i in chain["atoms"]) + (" at right angles" if chain["square"] else " in one plane") for chain in chains]
+    return ", ".join(dict.fromkeys(said))
+
+
+def ends_as_rows(ends):
+    """Ends held (`ends_held`, one conformer's) as restraints are (`restraint_rows`), for a force field made with those (`restrained_field`)."""
+    return [{"kind": "dihedral", "atoms": list(four), "value": degrees, "strength": strength / TORSION_K} for *four, degrees, strength in ends]
 
 
 def stated_by(mol, but=()):
@@ -1603,7 +1755,7 @@ def bridge_angles(mol, cid, holds):
     return held
 
 
-def uff_with_metals(mol, ids, holds, iters, ff_mol=None, bonds=(), apart=(), interfrag=False, threads=THREADS):
+def uff_with_metals(mol, ids, holds, iters, ff_mol=None, bonds=(), apart=(), interfrag=False, threads=THREADS, ends=None):
     """UFF's optimisation of each conformer of a molecule with metals: its
     metals' ligands kept apart, its square-planar metals' angles held
     (planar_angles), a halogen bridging two metals given UFF's linear form
@@ -1613,8 +1765,9 @@ def uff_with_metals(mol, ids, holds, iters, ff_mol=None, bonds=(), apart=(), int
     `bonds` held at their lengths and `apart` [(i, j, low, high)] kept so -
     done on `ff_mol`, the molecule with stand-ins, where one is given, and
     the places taken back; with `interfrag`, nothing between its fragments
-    counted but these (an eta system's metal and ring are). As
-    UFFOptimizeMoleculeConfs answers: (not converged, energy) each, the
+    counted but these (an eta system's metal and ring are); and the ends of
+    each conformer's cumulated double bonds held as `ends` says (`ends_held`).
+    As UFFOptimizeMoleculeConfs answers: (not converged, energy) each, the
     energy UFF's own, without the holding terms."""
     ff_mol = ff_mol or mol
     apart = ligands_apart(holds) + list(apart)
@@ -1636,14 +1789,8 @@ def uff_with_metals(mol, ids, holds, iters, ff_mol=None, bonds=(), apart=(), int
 
     distances = [(i, j, d, d, HOLD_BOND) for i, j, d in bonds] + [(j, k, low, high, HOLD_APART) for j, k, low, high in apart]
     angles = {cid: planar_angles(ff_mol, cid, holds) + bridge_angles(ff_mol, cid, holds) for cid in ids}
-    if any(angles.values()):
-        # (each conformer's angles its own: each optimised alone, in processes of their own where there are many - uff_held.py)
-        binary = Chem.Mol(ff_mol, confId=ids[0]).ToBinary()
-        each = [(ff_mol.GetConformer(cid).GetPositions().flatten().tolist(), angles[cid]) for cid in ids]
-        done = shared_out(uff_child.optimised, (binary, iters, interfrag, distances), each, threads, UFF_POOL_LEAST)
-        for cid, (_, _, xyz) in zip(ids, done):
-            put_at(mol, cid, xyz)
-        return [(more, energy) for more, energy, _ in done]
+    if any(angles.values()) or any(ends or ()):
+        return uff_each(mol, ids, iters, ff_mol, interfrag, distances, [angles[cid] for cid in ids], ends, threads)
 
     def uff(cid):
         return rdForceFieldHelpers.UFFGetMoleculeForceField(ff_mol, confId=cid, ignoreInterfragInteractions=interfrag)
@@ -1659,7 +1806,19 @@ def uff_with_metals(mol, ids, holds, iters, ff_mol=None, bonds=(), apart=(), int
     return [(more, uff(cid).CalcEnergy()) for cid, (more, _) in zip(ids, done)]
 
 
-def uff_stood_in(mol, ids, holds, iters, threads=THREADS):
+def uff_each(mol, ids, iters, ff_mol, interfrag, distances, angles, ends, threads):
+    """Each conformer optimised in UFF alone, its `angles` and its `ends` its
+    own, in processes of their own where there are many (uff_held.py): on
+    `ff_mol`, the places taken back. As `uff_with_metals` answers."""
+    binary = Chem.Mol(ff_mol, confId=ids[0]).ToBinary()
+    each = [(ff_mol.GetConformer(cid).GetPositions().flatten().tolist(), a, e) for cid, a, e in zip(ids, angles, ends or [[]] * len(ids))]
+    done = shared_out(uff_child.optimised, (binary, iters, interfrag, distances), each, threads, UFF_POOL_LEAST)
+    for cid, (_, _, xyz) in zip(ids, done):
+        put_at(mol, cid, xyz)
+    return [(more, energy) for more, energy, _ in done]
+
+
+def uff_stood_in(mol, ids, holds, iters, threads=THREADS, ends=None):
     """Each conformer optimised by UFF with the metals Meno lets stand in
     (`standIn`: a lighter one of the group) for those it has no type for,
     their bonds held at their own lengths; and each eta system's star taken
@@ -1706,7 +1865,7 @@ def uff_stood_in(mol, ids, holds, iters, threads=THREADS):
                     apart.append((c, k, holds["eta_clear"], 100.0))
     # (and its systems kept from overlapping, as while embedding: the force field counts nothing between them)
     apart += [(i, j, low, 100.0) for i, j, low in eta_apart(holds)]
-    return uff_with_metals(mol, ids, holds, iters, ff_mol=ff_mol, bonds=bonds, apart=apart, interfrag=bool(eta), threads=threads)
+    return uff_with_metals(mol, ids, holds, iters, ff_mol=ff_mol, bonds=bonds, apart=apart, interfrag=bool(eta), threads=threads, ends=ends)
 
 
 def typed_for_uff(mol, holds, sites=None):
@@ -1740,7 +1899,7 @@ def typed_for_uff(mol, holds, sites=None):
     return said
 
 
-def method_of(mol, ids, field, stood_in, metals, holds, embedded):
+def method_of(mol, ids, field, stood_in, metals, holds, embedded, chains=()):
     """How a structure's conformers were made, in one line: what they were
     `embedded` with (`embedding`), the force field, and each thing held while
     it optimised that is no term of the force field's - so that a shape is
@@ -1756,12 +1915,14 @@ def method_of(mol, ids, field, stood_in, metals, holds, embedded):
         held.append("square-planar angles")
     if holds and holds["bridges"]:
         held.append("bridging halides' angles as embedded")
+    if chains and (field or stood_in):
+        held.append(ends_words(mol, chains))
     return made + ("; restrained: " + ", ".join(held) if held else "")
 
 
 #: Fewer conformers than this are optimised on in MMFF here, not in processes of their own: starting them would take longer.
 POOL_LEAST = 32
-#: And in UFF with angles held, each from its embedding on and not from close to its minimum: fewer than this.
+#: And in UFF with angles held, or in either with ends held (`ends_held`), each from its embedding on and not from close to its minimum: fewer than this.
 UFF_POOL_LEAST = 8
 #: How many chunks each process is given in a round, about: so that one slow chunk does not hold the rest back.
 CHUNKS_EACH = 4
@@ -1816,17 +1977,20 @@ def put_at(mol, cid, xyz):
         conf.SetAtomPosition(i, Point3D(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]))
 
 
-def mmff_tight(mol, ids, field, iters, threads=THREADS):
+def mmff_tight(mol, ids, field, iters, threads=THREADS, ends=None):
     """Each conformer of `mol` optimised in MMFF (`field`, MMFF94 or MMFF94s) to FORCE_TOL and ENERGY_TOL: all of them
     as RDKit optimises them at once, on as many threads as it may use, at most `iters` steps; then each on from there,
     at most `iters` steps more (mmff_tight.py) - in as many processes of their own, where there are many: its
     ForceField.Minimize holds Python's lock, so threads would take turns. Each conformer is optimised alike, here or
     in a process: the answer is the same. As MMFFOptimizeMoleculeConfs answers: (not converged, energy) each, in the
-    order of `ids`, the places where they ended."""
-    rdForceFieldHelpers.MMFFOptimizeMoleculeConfs(mol, numThreads=threads, maxIters=iters, mmffVariant=field)
+    order of `ids`, the places where they ended. Where the ends of cumulated double bonds are held (`ends_held`, for
+    each conformer), which RDKit's optimisation of them all cannot, both are done in mmff_tight.py: the energy MMFF's own."""
+    held = any(ends or ())
+    if not held:
+        rdForceFieldHelpers.MMFFOptimizeMoleculeConfs(mol, numThreads=threads, maxIters=iters, mmffVariant=field)
     binary = Chem.Mol(mol, confId=ids[0]).ToBinary()
-    places = [mol.GetConformer(cid).GetPositions().flatten().tolist() for cid in ids]
-    done = shared_out(mmff_child.tightened, (binary, field, iters, FORCE_TOL, ENERGY_TOL), places, threads, POOL_LEAST)
+    each = list(zip([mol.GetConformer(cid).GetPositions().flatten().tolist() for cid in ids], ends or [[]] * len(ids)))
+    done = shared_out(mmff_child.tightened, (binary, field, iters, FORCE_TOL, ENERGY_TOL), each, threads, UFF_POOL_LEAST if held else POOL_LEAST)
     for cid, (_, _, xyz) in zip(ids, done):
         put_at(mol, cid, xyz)
     return [(more, energy) for more, energy, _ in done]
@@ -1843,7 +2007,7 @@ def conformers_of(iso, how, made):
     return made[which]
 
 
-def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(), holds=None, fallback="UFF", threads=THREADS, free=0, starts=None):
+def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(), holds=None, fallback="UFF", threads=THREADS, free=0, starts=None, axes=()):
     """A stereoisomer's conformers, embedded (ETKDG v3 - the share `free` of
     them without its rules for torsions: `free_of_rules`) and optimised (MMFF94,
     MMFF94s or UFF, as asked - UFF where MMFF has no parameters, or the
@@ -1862,7 +2026,11 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
     group stands in where Meno allows it: its energies are given as the
     model's (`modelEnergies`), none as the molecule's; where none may, the
     embedded shapes are kept as they are, with no energies, and the rows say
-    why. Each is looked at as it came out (`is_as_configured`): one a force
+    why. The two ends of cumulated double bonds, across which no force field
+    here has a term, are held as they must stand while it is optimised - an
+    allene's at right angles, by the hand of `axes`, or that of the molecule
+    in 3D it is searched from (`ends_asked`), or each conformer's own
+    (`ends_held`) - the energies without it, and said. Each is looked at as it came out (`is_as_configured`): one a force
     field took over to another stereoisomer - Z-1-phenyl-3,3-dimethyltriazene
     has no minimum in MMFF94, every try is E - is no conformer of the
     molecule asked for, and is left out, how many said (`setAside`, and in
@@ -1874,6 +2042,9 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
     eta = holds["eta"] if holds else []
     mol = with_held(Chem.AddHs(mol))
     holds = with_hydrides(mol, holds)
+    # (an eta system's are where its metal holds them)
+    chains = [c for c in cumulated(mol, rows) if not any(set(c["atoms"]) & set(atoms) for _, _, atoms in eta)]
+    chains_asked = ends_asked(mol, chains, axes)
     refused_without_mmff(mol, field, fallback)
     if rows:
         # (refused before anything is embedded: none fixed - a search moves every atom - and only where it has no
@@ -1884,6 +2055,7 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
             raise ValueError("A conformer search holds restraints only where the molecule has no metal: search without them, then minimise with them")
     # (from random coordinates, where it was: said on its row)
     ids, randomly = (put_in(mol, starts), False) if starts is not None else embed(mol, count, seed, threads, free, [r for r in rows if r["kind"] == "distance"], holds)
+    ends = ends_held(mol, ids, chains, chains_asked, starts is not None) if chains else None
     asked = field
     metals = typed_for_uff(mol, holds)
     stand_in = holds["stand_in"] if holds else {}
@@ -1894,8 +2066,8 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
         # (its restraints held while each conformer is optimised, as Minimise with restraints holds them)
         field, make = restrained_field(mol, rows, field, fallback)
         stood_in, results = False, []
-        for cid in ids:
-            ff = make(cid, rows)
+        for k, cid in enumerate(ids):
+            ff = make(cid, list(rows) + ends_as_rows(ends[k] if ends else ()))
             more = ff.Minimize(maxIts=iters, forceTol=FORCE_TOL, energyTol=ENERGY_TOL) if field.startswith("MMFF") else ff.Minimize(maxIts=iters)
             places = list(ff.Positions())
             conf = mol.GetConformer(cid)
@@ -1906,27 +2078,28 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
     elif eta:
         # (the stars and the systems' bonds are not UFF's: held, as uff_stood_in holds them, with no energies)
         field, results = None, None
-        stood = uff_stood_in(mol, ids, holds, iters, threads)
+        stood = uff_stood_in(mol, ids, holds, iters, threads, ends)
         stood_in = stood is not None
         untyped = sorted({el for el, digit in metals if digit is None and el in stand_in})
     elif field in ("MMFF94", "MMFF94s") and rdForceFieldHelpers.MMFFHasAllMoleculeParams(mol):
         stood_in = False
-        results = mmff_tight(mol, ids, field, iters, threads)
+        results = mmff_tight(mol, ids, field, iters, threads, ends)
     elif not untyped and rdForceFieldHelpers.UFFHasAllMoleculeParams(mol):
         field, stood_in = "UFF", False
-        results = uff_with_metals(mol, ids, holds, iters, threads=threads) if metals and holds else rdForceFieldHelpers.UFFOptimizeMoleculeConfs(mol, numThreads=threads, maxIters=iters)
+        results = uff_with_metals(mol, ids, holds, iters, threads=threads, ends=ends) if metals and holds else uff_each(
+            mol, ids, iters, mol, True, [], [[]] * len(ids), ends, threads) if ends else rdForceFieldHelpers.UFFOptimizeMoleculeConfs(mol, numThreads=threads, maxIters=iters)
     else:
         # (UFF with no terms for an atom pushed it far off, or stopped on a missing parameter: it is not used
         # as it is - a lighter metal of the group stands in where one may, and no energies are given)
         field, results = None, None
-        stood = uff_stood_in(mol, ids, holds, iters, threads) if holds else None
+        stood = uff_stood_in(mol, ids, holds, iters, threads, ends) if holds else None
         stood_in = stood is not None
     energy = {cid: e for cid, (_, e) in zip(ids, results)} if results else None
     # (the energies of the model they were optimised in, where that is not the molecule - a lighter metal of the
     # group standing in, eta rings held: not the molecule's, so not given as its energies, but given as the
     # model's, and the model said in the line that says how they were made)
     model = {cid: e for cid, (_, e) in zip(ids, stood)} if stood else None
-    method = method_of(mol, ids, field, stood_in, metals, holds, embedding(free, starts))
+    method = method_of(mol, ids, field, stood_in, metals, holds, embedding(free, starts), chains)
     if stood:
         method += "; modelled: " + ", ".join([f"{stand_in[el]} for {el}" for el in untyped] + (["the \u03b7 rings held"] if eta else []))
     for _, star, atoms in eta:
@@ -1947,6 +2120,9 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
     # (how far the conformers kept missed what their restraints hold, the largest of each kind over them all)
     misses = [restraints_missed([v for p in mol.GetConformer(cid).GetPositions() for v in p], rows) for cid in kept] if rows else []
     missed = [max((m[k] for m in misses if m[k] is not None), default=None) for k in (0, 1)]
+    held = [w for w in (restraints_words(rows), missed_words(missed)) if w] if rows else []
+    if chains and (field or stood_in):
+        held.append(f"{ends_words(mol, chains)}, the energies without it")
     shown = Chem.Mol(mol)
     Chem.Kekulize(shown, clearAromaticFlags=True)
     return {
@@ -1980,7 +2156,7 @@ def conformers(mol, count=None, seed=SEED, field="MMFF94", iters=STEPS, rows=(),
                  else "none: UFF has no parameters for " + " or ".join(untyped or ["it"])},
             ]),
             *([{"label": "Asked for", "text": f"{asked}, which has no parameters for this molecule"}] if field and field != asked else []),
-            *([{"label": "Held", "text": "; ".join(w for w in (restraints_words(rows), missed_words(missed)) if w)}] if rows else []),
+            *([{"label": "Held", "text": "; ".join(held)}] if held else []),
             *([{"label": "Coordination bonds", "text": dipolar_words(mol)}] if dipolar_words(mol) else []),
             *[{"label": el, "text": ("bonds at covalent lengths, \u03b7 rings held over it" if el in eta_metals
                else f"bonds at covalent lengths, {GEOMETRY_WORDS[d]} in UFF" if d and field == "UFF" else "bonds at covalent lengths")
@@ -2006,12 +2182,13 @@ def op_conformers(m):
     them led to - those of one stereoisomer, so of one at a time.
     Its axes held as Meno gives them (`axes`: those it reads from the
     drawing's wedges), and no others (`axes_given`): none given - by a
-    Meno that sends none - and none is held."""
+    Meno that sends none - and none is held. An allene's is the hand its
+    ends are held to (`ends_held`)."""
     drawn = read(m["molblock"], axes=m.get("axes"))
     holds = holds_of(m)
     as_ligand_anions(drawn, holds)
     made, cache = [], {}
-    how = {**options_of(m), "holds": holds}
+    how = {**options_of(m), "holds": holds, "axes": m.get("axes") or []}
     isomers = m.get("isomers") or [None]
     if how["starts"] is not None and len(isomers) > 1:
         raise ValueError("The geometries to start from are one stereoisomer's: ask for each stereoisomer by itself")
@@ -2236,7 +2413,8 @@ def minimised(mol, rows, field="MMFF94", iters=STEPS, start=None, fallback="UFF"
     with restraints): a distance by RDKit's distance constraint, k d^2 / 2 as
     the record has it (kcal mol-1 A-2, the same k); a dihedral by RDKit's
     torsion constraint, its k the record's times TORSION_K; atoms fixed as
-    fixed points. MMFF94 or MMFF94s as asked, UFF where MMFF has no
+    fixed points. The ends of cumulated double bonds are held as they stand
+    where it starts (`ends_held`). MMFF94 or MMFF94s as asked, UFF where MMFF has no
     parameters (or refused, as `fallback` says); none where UFF has none
     either - said. From `start`, the
     places the restraints were first held at, where given; else from where
@@ -2251,7 +2429,8 @@ def minimised(mol, rows, field="MMFF94", iters=STEPS, start=None, fallback="UFF"
         for i in range(mol.GetNumAtoms()):
             conf.SetAtomPosition(i, Point3D(float(start[3 * i]), float(start[3 * i + 1]), float(start[3 * i + 2])))
     field, make = restrained_field(mol, rows, field, fallback)
-    ff = make(-1, rows)
+    (ends,) = ends_held(mol, [conf.GetId()], cumulated(mol, rows))
+    ff = make(-1, list(rows) + ends_as_rows(ends))
     converged = ff.Minimize(maxIts=iters) == 0
     places = list(ff.Positions())
     # (its energy the force field's own, at the places reached: the restraints' not counted in)

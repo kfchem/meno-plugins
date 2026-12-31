@@ -44,6 +44,9 @@ def main():
         # (what it cannot do, in plain words: the log's last line is what the step says of it)
         print(e, flush=True)
         sys.exit(1)
+    if worker.cumulated(mol, rows):
+        # (how they were made, the ends of its cumulated double bonds held)
+        print(made["method"], flush=True)
     print(f"{len(made['frames'])} made" + (f"; {made['setAside']} {worker.SET_ASIDE}" if made.get("setAside") else ""), flush=True)
     with open(worker.CONFORMERS_OUT, "w", encoding="utf-8") as f:
         json.dump({"version": rdBase.rdkitVersion, "embedded": embedded, **made}, f)

@@ -1578,7 +1578,7 @@ class SecondPassInProcesses(unittest.TestCase):
         mol = Chem.AddHs(Chem.MolFromSmiles("CCC"))
         rdDistGeom.EmbedMolecule(mol, randomSeed=1)
         start = mol.GetConformer().GetPositions().flatten().tolist()
-        [(more, energy, places)] = self.worker.uff_child.optimised((mol.ToBinary(), 2000, False, [(0, 2, 2.2, 2.2, 500.0)], [(start, [(0, 1, 2, (80, 90))])]))
+        [(more, energy, places)] = self.worker.uff_child.optimised((mol.ToBinary(), 2000, False, [(0, 2, 2.2, 2.2, 500.0)], [(start, [(0, 1, 2, (80, 90))], [])]))
         self.assertEqual(more, 0)
         self.assertAlmostEqual(math.dist(places[0:3], places[6:9]), 2.2, delta=0.1)
         self.worker.put_in(mol, [places])
@@ -3400,6 +3400,271 @@ class MinimiseWithRestraints(unittest.TestCase):
         self.assertEqual((job["args"][1].endswith("minimise_job.py"), job["reads"]), (True, ["minimised.json"]))
         self.assertEqual(given["restraints"][0]["strength"], 50.0)
         self.assertEqual(len(given["start"]), 3 * mol.GetNumAtoms())
+
+
+@unittest.skipUnless(Chem, "RDKit is not installed here")
+class CumulatedEndsHeld(unittest.TestCase):
+    """The two ends of a chain of cumulated double bonds stand as they must in all the plugin makes (worker `cumulated`,
+    `ends_held`): an allene's at right angles, a butatriene's in one plane - known geometry, which neither MMFF94 nor UFF
+    has a term for: MMFF94 alone lays 2,3-pentadienedioic acid flat. How they stand is worked out here, by hand, from the
+    places given back."""
+
+    ACID = "OC(=O)C=C=CC(=O)O"
+    #: Each with its chain's two ends, by the SMILES' atoms.
+    OPEN = {"allene": ("C=C=C", 0, 2), "2,3-pentadiene": ("CC=C=CC", 1, 3), "the acid": (ACID, 3, 5), "its esters": ("COC(=O)C=C=CC(=O)OC", 4, 6),
+            "tetramethylallene": ("CC(C)=C=C(C)C", 1, 4), "one with two tert-butyls": ("CC(C(C)(C)C)=C=C(C)C(C)(C)C", 1, 7),
+            "1,2-butadiene, one end bare": ("C=C=CC", 0, 2), "a carbodiimide": ("CC(C)N=C=NC(C)C", 3, 5), "a ketenimine": ("CC(C)=C=NC", 1, 4),
+            "four double bonds": ("CC=C=C=C=CC", 1, 5)}
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("plugin_rdkit", WORKER)
+        cls.worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.worker)
+
+    def block(self, smiles):
+        from rdkit.Chem import AllChem
+        mol = Chem.MolFromSmiles(smiles)
+        AllChem.Compute2DCoords(mol)
+        return Chem.MolToMolBlock(mol)
+
+    def made(self, smiles, count=10, field="MMFF94", threads=1, **more):
+        return self.worker.op_conformers({"molblock": self.block(smiles), "count": count, "options": {"field": field, "threads": threads}, **more})["isomers"][0]
+
+    def dihedral(self, frame, i, a, c, j):
+        import numpy as np
+        P = np.array(frame).reshape(-1, 3)
+        axis = (P[c] - P[a]) / np.linalg.norm(P[c] - P[a])
+        u, v = ((P[x] - P[y]) - ((P[x] - P[y]) @ axis) * axis for x, y in ((i, a), (j, c)))
+        return math.degrees(math.atan2(np.cross(u, v) @ axis, u @ v))
+
+    def on(self, made, end, chain_next):
+        return sorted({b["a1"] + b["a2"] - end for b in made["bonds"] if end in (b["a1"], b["a2"])} - {chain_next})
+
+    def turns(self, made, a, c):
+        """Every torsion from an atom on the one end to one on the other, for each conformer."""
+        order2 = {(b["a1"], b["a2"]) for b in made["bonds"] if b["order"] == 2}
+        beside = lambda x: next(p + q - x for p, q in order2 if x in (p, q))
+        return [[self.dihedral(f, i, a, c, j) for i in self.on(made, a, beside(a)) for j in self.on(made, c, beside(c))] for f in made["frames"]]
+
+    def bend(self, frame, a, b, c):
+        import numpy as np
+        P = np.array(frame).reshape(-1, 3)
+        u, v = P[a] - P[b], P[c] - P[b]
+        return math.degrees(math.acos(u @ v / np.linalg.norm(u) / np.linalg.norm(v)))
+
+    def test_the_ends_of_an_allene_stand_at_right_angles_in_every_field(self):
+        for name, (smiles, a, c) in self.OPEN.items():
+            for field in ("MMFF94", "MMFF94s", "UFF"):
+                for free in (0, 1):
+                    with self.subTest(name, field=field, free=free):
+                        made = self.made(smiles, field=field, free=free)
+                        self.assertEqual((len(made["frames"]), made["field"]), (10, field))
+                        for turns in self.turns(made, a, c):
+                            for t in turns:
+                                self.assertAlmostEqual(abs(t), 90, delta=2.5)
+
+    def test_without_the_hold_the_acid_is_laid_flat(self):
+        # (what is held is what makes it so: the force field alone turns the ends into one plane)
+        import unittest.mock as mock
+        with mock.patch.object(self.worker, "cumulated", return_value=[]):
+            made = self.made(self.ACID)
+        self.assertLess(min(abs(math.sin(math.radians(t))) for turns in self.turns(made, 3, 5) for t in turns), 0.1)
+        self.assertNotIn("Held", [r["label"] for r in made["how"]])
+
+    def test_an_allene_has_the_hand_asked_for_in_every_conformer_and_both_where_none_is(self):
+        for smiles, ends, refs in (("CC=C=CC", (1, 3), (0, 4)), (self.ACID, (3, 5), (1, 6)), ("CC(C(C)(C)C)=C=C(C)C(C)(C)C", (1, 7), (2, 8)),
+                                   ("CC(C(C)(C)C)=C=C(C)C(C)(C)C", (1, 7), (0, 8)), ("CC=C=CC", (3, 1), (4, 0))):
+            for field in ("MMFF94", "UFF"):
+                for sense in (1, -1):
+                    with self.subTest(smiles, refs=refs, field=field, sense=sense):
+                        made = self.made(smiles, field=field, axes=[{"atoms": list(ends), "refs": list(refs), "sense": sense}])
+                        self.assertEqual(len(made["frames"]), 10)
+                        for f in made["frames"]:
+                            self.assertAlmostEqual(self.dihedral(f, refs[0], *ends, refs[1]), 90 * sense, delta=2.5)
+        signs = {self.dihedral(f, 0, 1, 3, 4) > 0 for f in self.made("CC=C=CC")["frames"]}
+        self.assertEqual(signs, {True, False})
+
+    def test_one_turned_to_the_hand_asked_keeps_its_other_centres(self):
+        for sense in (1, -1):
+            made = self.made("C[C@H](O)C=C=C[C@@H](C)Cl", count=12, axes=[{"atoms": [3, 5], "refs": [1, 6], "sense": sense}])
+            self.assertEqual(len(made["frames"]), 12)
+            for f in made["frames"]:
+                self.assertAlmostEqual(self.dihedral(f, 1, 3, 5, 6), 90 * sense, delta=2.5)
+
+    def test_an_axis_whose_neighbour_is_not_on_its_end_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "atom 4 is not bonded to atom 1"):
+            self.made("CC=C=CC", axes=[{"atoms": [1, 3], "refs": [4, 0], "sense": 1}])
+
+    def test_a_butatrienes_ends_stand_in_one_plane_e_or_z(self):
+        for field in ("MMFF94", "UFF"):
+            made = self.made("CC=C=C=CC", count=20, field=field)
+            turned = [self.dihedral(f, 0, 1, 4, 5) for f in made["frames"]]
+            for t in turned:
+                self.assertLess(min(abs(t), 180 - abs(t)), 2.5, field)
+            self.assertEqual({abs(t) > 90 for t in turned}, {True, False}, field)
+
+    def in_3d(self, smiles, turn, i, a, c, j):
+        """A molecule in 3D with its ends turned so, as a step is given one: put there by hand, one end turned about the chain."""
+        import numpy as np
+        mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+        rdDistGeom.EmbedMolecule(mol, randomSeed=7)
+        P = mol.GetConformer().GetPositions()
+        axis = (P[c] - P[a]) / np.linalg.norm(P[c] - P[a])
+        by = math.radians(turn - self.dihedral(P, i, a, c, j))
+        side, more = {c}, [c]
+        chain = Chem.GetShortestPath(mol, a, c)
+        while more:
+            for n in mol.GetAtomWithIdx(more.pop()).GetNeighbors():
+                if n.GetIdx() not in side and n.GetIdx() != chain[-2]:
+                    side.add(n.GetIdx())
+                    more.append(n.GetIdx())
+        for k in side:
+            v = P[k] - P[c]
+            P[k] = P[c] + v * math.cos(by) + np.cross(axis, v) * math.sin(by) + axis * (axis @ v) * (1 - math.cos(by))
+            mol.GetConformer().SetAtomPosition(k, P[k].tolist())
+        self.assertAlmostEqual((self.dihedral(P, i, a, c, j) - turn + 180) % 360 - 180, 0, delta=1e-3)
+        return mol
+
+    def test_a_search_from_a_molecule_in_3d_keeps_its_hand_and_its_e_or_z(self):
+        for smiles, turn, four in (("CC=C=CC", 90, (0, 1, 3, 4)), ("CC=C=CC", -70, (0, 1, 3, 4)), ("CC=C=C=CC", 0, (0, 1, 4, 5)), ("CC=C=C=CC", 160, (0, 1, 4, 5))):
+            frames = self.worker.conformers(self.in_3d(smiles, turn, *four), count=12, threads=1)["frames"]
+            to = {90: 90, -70: -90, 0: 0, 160: 180}[turn]
+            for f in frames:
+                self.assertAlmostEqual((self.dihedral(f, *four) - to + 180) % 360 - 180, 0, delta=2.5, msg=(smiles, turn))
+        # (one laid flat has neither hand: both are looked for - and so in a carbodiimide, whose ends turn over by themselves)
+        for smiles, turn, four in (("CC=C=CC", 180, (0, 1, 3, 4)), ("CN=C=NC", 90, (0, 1, 3, 4))):
+            frames = self.worker.conformers(self.in_3d(smiles, turn, *four), count=12, threads=1)["frames"]
+            self.assertEqual({self.dihedral(f, *four) > 0 for f in frames}, {True, False}, smiles)
+
+    def test_an_allene_in_a_ring_is_held_as_far_as_its_ring_lets_it(self):
+        # (1,2-cyclononadiene, the smallest that can be kept: bent, C=C=C near 170 degrees, its ends short of square; the
+        #  force field alone lays it flat - 1,2-cyclohexadiene is left to it, its ring too small to let its ends stand square)
+        turn = lambda f: abs(self.dihedral(f, 8, 0, 2, 3))
+        for f in self.made("C1=C=CCCCCCC1")["frames"]:
+            self.assertGreater(turn(f), 60)
+            self.assertTrue(155 < self.bend(f, 0, 1, 2) < 178, self.bend(f, 0, 1, 2))
+        self.assertTrue(70 < min(map(turn, self.made("C1=C=CCCCCCC1")["frames"])) < 88)
+        for sense in (1, -1):
+            for f in self.made("C1=C=CCCCCCC1", axes=[{"atoms": [0, 2], "refs": [8, 3], "sense": sense}])["frames"]:
+                self.assertGreater(self.dihedral(f, 8, 0, 2, 3) * sense, 60)
+        sizes = {n: len(self.worker.cumulated(Chem.AddHs(Chem.MolFromSmiles("C1=C=C" + "C" * (n - 3) + "1")))) for n in range(5, 12)}
+        self.assertEqual(sizes, {5: 0, 6: 0, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1})
+        self.assertNotIn("Held", [r["label"] for r in self.made("C1=C=CCCC1", count=2)["how"]])
+
+    def test_only_a_chain_with_atoms_on_both_ends_is_held(self):
+        for smiles in ("CC=C=O", "CN=C=O", "CN=[N+]=[N-]", "CN=S=NC", "O=C=O", "CS(=O)(=O)C", "C=CC=C", "CP(C)(C)=C=C=O", "CC#CC", "c1ccccc1"):
+            self.assertEqual(self.worker.cumulated(Chem.AddHs(Chem.MolFromSmiles(smiles))), [], smiles)
+        # (nor one a metal is bonded to at the middle, which bends it, or at an end, which is trigonal no more)
+        for smiles in ("CC=C(->[Pd])=CC", "CC(C)(->[Pd])=C=CC"):
+            self.assertEqual(self.worker.cumulated(Chem.MolFromSmiles(smiles)), [], smiles)
+        two = self.worker.cumulated(Chem.AddHs(Chem.MolFromSmiles("CC=C=CCC=C=C=CC")))
+        self.assertEqual([(c["atoms"], c["square"]) for c in two], [([1, 2, 3], True), ([5, 6, 7, 8], False)])
+
+    def test_the_energy_is_the_force_fields_without_the_hold_and_what_was_held_is_said(self):
+        from rdkit.Chem import rdForceFieldHelpers as F
+        for field in ("MMFF94", "UFF"):
+            made = self.made("CC(C(C)(C)C)=C=C(C)C(C)(C)C", count=3, field=field)
+            mol = Chem.AddHs(Chem.MolFromSmiles("CC(C(C)(C)C)=C=C(C)C(C)(C)C"))
+            for f, e in zip(made["frames"], made["energies"]):
+                conf = Chem.Conformer(mol.GetNumAtoms())
+                for i in range(mol.GetNumAtoms()):
+                    conf.SetAtomPosition(i, f[3 * i : 3 * i + 3])
+                mol.RemoveAllConformers()
+                mol.AddConformer(conf)
+                ff = F.UFFGetMoleculeForceField(mol) if field == "UFF" else F.MMFFGetMoleculeForceField(mol, F.MMFFGetMoleculeProperties(mol))
+                # (the places are given to 0.0001 A)
+                self.assertAlmostEqual(e * self.worker.KCAL_PER_HARTREE, ff.CalcEnergy(), delta=2e-3)
+            self.assertIn({"label": "Held", "text": "the ends of C=C=C at right angles, the energies without it"}, made["how"])
+            self.assertEqual(made["method"], f"ETKDG v3 + {field}; restrained: the ends of C=C=C at right angles")
+        made = self.made("CC=C=C=CC", count=2)
+        self.assertIn({"label": "Held", "text": "the ends of C=C=C=C in one plane, the energies without it"}, made["how"])
+
+    def test_the_same_in_processes_of_their_own_as_here(self):
+        import unittest.mock as mock
+        for smiles, field in ((self.ACID, "MMFF94"), (self.ACID, "UFF"), ("CC=C=C=CC", "MMFF94")):
+            here = self.made(smiles, count=12, field=field)
+            with mock.patch.object(self.worker, "tight_pool", side_effect=self.worker.tight_pool) as pool:
+                there = self.made(smiles, count=12, field=field, threads=2)
+            self.assertTrue(pool.called)
+            self.assertEqual((there["frames"], there["energies"]), (here["frames"], here["energies"]), (smiles, field))
+
+    def test_an_allene_beside_a_metal_is_held_in_uff(self):
+        # (a metal's own holds and the ends' together: an allenylzinc)
+        holds = {"bridges": [], "bridge_slack": 0, "geometry": {}}
+        mol = Chem.AddHs(Chem.MolFromSmiles("CC=C=C[Zn]C"))
+        ids = list(rdDistGeom.EmbedMultipleConfs(mol, 4, randomSeed=5))
+        self.worker.typed_for_uff(mol, holds)
+        with unittest.mock.patch.object(self.worker, "ligands_apart", return_value=[]), unittest.mock.patch.object(self.worker, "planar_angles", return_value=[]):
+            self.worker.uff_with_metals(mol, ids, holds, 2000, threads=1, ends=self.worker.ends_held(mol, ids, self.worker.cumulated(mol)))
+        for cid in ids:
+            self.assertAlmostEqual(abs(self.dihedral(mol.GetConformer(cid).GetPositions(), 0, 1, 3, 4)), 90, delta=2.5)
+
+    def test_double_bonds_laid_flat_leave_the_ends_as_they_stand(self):
+        mol = Chem.AddHs(Chem.MolFromSmiles("OC(=O)C=C=C/C=C/C(=O)O"))
+        ids = list(rdDistGeom.EmbedMultipleConfs(mol, 10, randomSeed=3))
+        self.worker.lay_flat(mol, ids, 1)
+        for cid in ids:
+            self.assertAlmostEqual(abs(self.dihedral(mol.GetConformer(cid).GetPositions(), 1, 3, 5, 6)), 90, delta=5)
+
+    def test_a_geometry_given_keeps_its_own_hand_and_one_laid_flat_takes_the_one_asked(self):
+        made = self.made("CC=C=CC", count=8)
+        start = next(f for f in made["frames"] if self.dihedral(f, 0, 1, 3, 4) < 0)
+        flat = self.in_3d("CC=C=CC", 180, 0, 1, 3, 4).GetConformer().GetPositions().flatten().tolist()
+        for sense in (1, -1):
+            got = self.made("CC=C=CC", starts=[start, flat], axes=[{"atoms": [1, 3], "refs": [0, 4], "sense": sense}])["frames"]
+            self.assertAlmostEqual(self.dihedral(got[0], 0, 1, 3, 4), -90, delta=2.5)
+            self.assertAlmostEqual(self.dihedral(got[1], 0, 1, 3, 4), 90 * sense, delta=2.5)
+
+    def test_minimise_holds_them_too_and_leaves_them_to_a_dihedral_of_the_chemists(self):
+        from rdkit.Chem import rdForceFieldHelpers as F
+        four = (1, 3, 5, 6)
+        for field in ("MMFF94", "UFF"):
+            for turn, to in ((40, 90), (-100, -90), (179, 90)):
+                mol = self.in_3d(self.ACID, turn, *four)
+                got = self.worker.minimised(mol, [], field=field)
+                self.assertTrue(got["converged"])
+                self.assertAlmostEqual(self.dihedral(got["frame"], *four), to, delta=2.5, msg=(field, turn))
+                self.assertEqual(got["missed"], [None, None])
+            rows = self.worker.restraint_rows([{"kind": "dihedral", "atoms": list(four), "value": 30.0, "strength": 500.0}], mol.GetNumAtoms())
+            self.assertAlmostEqual(self.dihedral(self.worker.minimised(self.in_3d(self.ACID, 60, *four), rows, field=field)["frame"], *four), 30, delta=2.5)
+        # (a restraint elsewhere is held beside them: in a search too)
+        rows = self.worker.restraint_rows([{"kind": "dihedral", "atoms": [0, 1, 3, 4], "value": 60.0, "strength": 500.0}], mol.GetNumAtoms())
+        frames = [self.worker.minimised(self.in_3d(self.ACID, 90, *four), rows)["frame"], *self.worker.conformers(self.in_3d(self.ACID, 90, *four), count=4, rows=rows)["frames"]]
+        for f in frames:
+            # (the acid held out of the allene's plane draws its end's other atoms a little out of theirs)
+            self.assertAlmostEqual(self.dihedral(f, *four), 90, delta=5)
+            self.assertAlmostEqual(self.dihedral(f, 0, 1, 3, 4), 60, delta=2.5)
+
+    def test_the_jobs_hold_them_and_say_so(self):
+        import json, subprocess, tempfile
+        mol = self.in_3d(self.ACID, 60, 1, 3, 5, 6)
+        Chem.Kekulize(mol)
+        places = mol.GetConformer().GetPositions().tolist()
+        entry = {"atoms": [{"el": a.GetSymbol(), "x": x, "y": y, "z": z} for a, (x, y, z) in zip(mol.GetAtoms(), places)],
+                 "bonds": [{"a1": b.GetBeginAtomIdx(), "a2": b.GetEndAtomIdx(), "order": int(b.GetBondTypeAsDouble())} for b in mol.GetBonds()], "count": 9}
+        for step in ("conformers", "minimise"):
+            (job,) = self.worker.op_prepare({"step": step, "entries": [entry], "options": {}})["jobs"]
+            with tempfile.TemporaryDirectory() as folder:
+                pathlib.Path(folder, "molecule.json").write_text(job["files"][0]["text"], encoding="utf-8")
+                ran = subprocess.run([sys.executable, "-B", *job["args"]], cwd=folder, capture_output=True, text=True, timeout=120)
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                files = {name: pathlib.Path(folder, name).read_text(encoding="utf-8") for name in job["reads"]}
+            self.assertIn("the ends of C=C=C at right angles", ran.stdout)
+            (out,) = self.worker.op_collect({"step": step, "entries": [entry], "ended": "done", "files": files})["outputs"]
+            for f in out["frames"]:
+                self.assertAlmostEqual(self.dihedral(f, 1, 3, 5, 6), 90, delta=2.5)
+
+    def test_a_molecule_without_such_a_chain_is_optimised_as_it_was(self):
+        import unittest.mock as mock
+        from rdkit.Chem import rdForceFieldHelpers
+        real = rdForceFieldHelpers.MMFFOptimizeMoleculeConfs
+        with mock.patch.object(rdForceFieldHelpers, "MMFFOptimizeMoleculeConfs", side_effect=real) as at_once, mock.patch.object(self.worker, "uff_each") as alone:
+            made = self.made("CC=CC(=O)NC", count=3)
+            self.made("CC=CC(=O)NC", count=3, field="UFF")
+        self.assertEqual((at_once.call_count, alone.call_count), (1, 0))
+        self.assertNotIn("Held", [r["label"] for r in made["how"]])
+        self.assertEqual(made["method"], "ETKDG v3 + MMFF94")
 
 
 @unittest.skipUnless(Chem, "RDKit is not installed here")
